@@ -2381,28 +2381,19 @@ Future<void> main() async {
     );
   });
 
-  test(
-    'профиль: кликабельный BBCode в О себе, UserCP и DevDB-вкладки',
-    () async {
-      final profHtml = File(fx('profile_excerpt.html')).readAsStringSync();
-      final wp = WebProfile.parse(profHtml)!;
-      final aboutUrls =
-          wp.aboutNodes
-              .whereType<BbTag>()
-              .where((t) => t.name == 'url')
-              .toList();
-      expectEq(
-        aboutUrls.length,
-        2,
-        'обе ссылки в «О себе» сохранены как BbTag',
-      );
-      expectEq(
-        aboutUrls.first.arg,
-        'https://4pda.to/forum/index.php?showtopic=566122&view=findpost&p=1',
-      );
+  test('профиль: кликабельный BBCode в О себе, UserCP и DevDB-вкладки', () async {
+    final profHtml = File(fx('profile_excerpt.html')).readAsStringSync();
+    final wp = WebProfile.parse(profHtml)!;
+    final aboutUrls =
+        wp.aboutNodes.whereType<BbTag>().where((t) => t.name == 'url').toList();
+    expectEq(aboutUrls.length, 2, 'обе ссылки в «О себе» сохранены как BbTag');
+    expectEq(
+      aboutUrls.first.arg,
+      'https://4pda.to/forum/index.php?showtopic=566122&view=findpost&p=1',
+    );
 
-      final cpForm =
-          ProfileEditForm.parse('''
+    final cpForm =
+        ProfileEditForm.parse('''
       <form action="https://4pda.to/forum/index.php" method="post">
         <input type="hidden" name="act" value="UserCP" />
         <input type="hidden" name="CODE" value="21" />
@@ -2419,16 +2410,16 @@ Future<void> main() async {
         </table>
       </form>
     ''', code: '01')!;
-      expectEq(cpForm.hiddenFields['auth_key'], 'abcdef0123456789');
-      expectEq(cpForm.fields.length, 4);
-      expectEq(cpForm.fields[0].value, 'Киев');
-      expectEq(cpForm.fields[1].kind, ProfileFieldKind.select);
-      expectEq(cpForm.fields[1].value, 'm');
-      expectEq(cpForm.fields[2].name, 'day');
-      expectEq(cpForm.fields[3].kind, ProfileFieldKind.multiline);
+    expectEq(cpForm.hiddenFields['auth_key'], 'abcdef0123456789');
+    expectEq(cpForm.fields.length, 4);
+    expectEq(cpForm.fields[0].value, 'Киев');
+    expectEq(cpForm.fields[1].kind, ProfileFieldKind.select);
+    expectEq(cpForm.fields[1].value, 'm');
+    expectEq(cpForm.fields[2].name, 'day');
+    expectEq(cpForm.fields[3].kind, ProfileFieldKind.multiline);
 
-      final passForm =
-          ProfileEditForm.parse('''
+    final passForm =
+        ProfileEditForm.parse('''
       <form action="https://4pda.to/forum/index.php" method="post">
         <input type="hidden" name="act" value="UserCP" />
         <input type="hidden" name="CODE" value="29" />
@@ -2440,14 +2431,14 @@ Future<void> main() async {
         </ul>
       </form>
     ''', code: '28')!;
-      expectEq(passForm.fields.length, 3);
-      expect(
-        passForm.fields.every((f) => f.kind == ProfileFieldKind.password),
-        'поля смены пароля распознаны как password',
-      );
+    expectEq(passForm.fields.length, 3);
+    expect(
+      passForm.fields.every((f) => f.kind == ProfileFieldKind.password),
+      'поля смены пароля распознаны как password',
+    );
 
-      final dev =
-          WebDevDbDevice.parse('''
+    final dev =
+        WebDevDbDevice.parse('''
       <h1 class="product-name">Test Phone</h1>
       <div class="item-gallery"><a href="https://4pda.to/s/full.jpg"><img src="https://4pda.to/s/thumb.jpg"/></a></div>
       <div class="rating r5"><div class="num">9</div><div class="text">Отлично</div></div>
@@ -2468,25 +2459,58 @@ Future<void> main() async {
       <div class="tab" id="discussions"><ul class="article-list"><li><div class="title"><a href="https://4pda.to/forum/index.php?showtopic=100">Обсуждение</a></div><div class="upd">Сегодня</div></li></ul></div>
       <div class="tab" id="firmware"><ul class="article-list"><li><div class="title"><a href="https://4pda.to/forum/index.php?showtopic=101">Прошивки</a></div><div class="upd">Вчера</div></li></ul></div>
     ''')!;
-      expectEq(dev.gallery.length, 1);
-      expectEq(dev.ratingCriteria.single.name, 'Экран');
-      expectEq(dev.reviews.single.author, 'Alex');
-      expectEq(dev.reviews.single.likes, 12);
-      expectEq(dev.discussions.single.title, 'Обсуждение');
-      expectEq(dev.firmware.single.title, 'Прошивки');
+    expectEq(dev.gallery.length, 1);
+    expectEq(dev.ratingCriteria.single.name, 'Экран');
+    expectEq(dev.reviews.single.author, 'Alex');
+    expectEq(dev.reviews.single.likes, 12);
+    expectEq(dev.discussions.single.title, 'Обсуждение');
+    expectEq(dev.firmware.single.title, 'Прошивки');
 
-      final l = AppLayout.fromJson(
-        const AppLayout(
-          localeCode: 'en',
-          autoTranslate: true,
-          translateTarget: 'de',
-        ).toJson(),
-      );
-      expectEq(l.localeCode, 'en');
-      expect(l.autoTranslate, 'autoTranslate сохранён');
-      expectEq(l.translateTarget, 'de');
-    },
-  );
+    final l = AppLayout.fromJson(
+      const AppLayout(
+        localeCode: 'en',
+        autoTranslate: true,
+        translateTarget: 'de',
+      ).toJson(),
+    );
+    expectEq(l.localeCode, 'en');
+    expect(l.autoTranslate, 'autoTranslate сохранён');
+    expectEq(l.translateTarget, 'de');
+
+    // Итоги плюсов/минусов репутации `[+6157/-20]` и смайлы с `emoid` / IPB-цитаты
+    final repTotals =
+        WebReputationPage.parse('''
+        <div class="borderwrap">
+          <div class="maintitle">История репутации участника <a href="showuser=1">Test</a> [+6157/-20]</div>
+          <table class="ipbtable">
+            <tr id="rep-row-1">
+              <td><a href="showuser=2">Bob</a></td>
+              <td><a href="showtopic=5">Тема</a></td>
+              <td>Спасибо <img src="https://4pda.to/s/x.gif" emoid=":good:" alt="good.gif" /></td>
+              <td><img src="https://4pda.to/s/as6yyv94W6OwShX3vkKDjype1cLohJOm7mf.gif" /></td>
+              <td>Сегодня, 10:00</td>
+            </tr>
+          </table>
+        </div>
+      ''')!;
+    expectEq(repTotals.positiveCount, 6157);
+    expectEq(repTotals.negativeCount, 20);
+    expect(
+      repTotals.entries.single.reasonNodes.any(
+        (n) => n is BbTag && n.name == 'smiley' && n.arg == ':good:',
+      ),
+      'смайл с emoid распознан как inline smiley, а не блочный img',
+    );
+    final ipbQuote = htmlToBb(
+      parseHtmlFragment(
+        '<div class="quotetop">Цитата(User)</div><div class="quotemain">Привет!</div>',
+      ),
+    );
+    expect(
+      ipbQuote.any((n) => n is BbTag && n.name == 'quote'),
+      'классическая IPB-цитата quotemain распознана',
+    );
+  });
 
   var failed = 0;
   for (final (name, body) in _tests) {

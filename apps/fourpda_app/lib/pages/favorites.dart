@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
 
 import '../common.dart';
+import '../l10n.dart';
 import '../local_store.dart';
+import '../translator.dart';
 import 'forum.dart';
 import 'profile.dart';
 import 'topic.dart';
@@ -192,16 +194,16 @@ class _FavoritesPageState extends State<FavoritesPage> {
             children: [
               Expanded(
                 child: SegmentedButton<FavoritesTab>(
-                  segments: const [
+                  segments: [
                     ButtonSegment(
                       value: FavoritesTab.favorites,
-                      icon: Icon(Icons.star_outline),
-                      label: Text('Избранное'),
+                      icon: const Icon(Icons.star_outline),
+                      label: Text(tr('tab_favorites')),
                     ),
                     ButtonSegment(
                       value: FavoritesTab.mentions,
-                      icon: Icon(Icons.alternate_email),
-                      label: Text('Упоминания'),
+                      icon: const Icon(Icons.alternate_email),
+                      label: Text(tr('mentions')),
                     ),
                   ],
                   selected: {_tab},
@@ -264,7 +266,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
                             : Icons.star,
                       ),
                     ),
-                    title: Text(
+                    title: AutoTranslatedText(
                       f.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -328,7 +330,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
                 for (final f in local)
                   ListTile(
                     leading: const Icon(Icons.bookmark_outline),
-                    title: Text(
+                    title: AutoTranslatedText(
                       f.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,

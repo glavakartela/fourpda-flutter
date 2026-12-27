@@ -8,7 +8,134 @@ import '../translator.dart';
 import 'profile.dart';
 import 'search.dart';
 
-/// История репутации пользователя внутри приложения.
+/// Диалог повышения (+) или понижения (-) репутации пользователя на 4PDA.
+/// Возвращает `true`, если голос успешно отправлен.
+Future<bool> showReputationVoteDialog(
+  BuildContext context, {
+  required int memberId,
+  required String nick,
+  required bool positive,
+  int? postId,
+}) async {
+  final web = ClientScope.webOf(context);
+  if (web == null) {
+    snack(context, 'Войдите в аккаунт, чтобы менять репутацию');
+    return false;
+  }
+  final ctrl = TextEditingController();
+  var busy = false;
+  String? err;
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (ctx) {
+      return StatefulBuilder(
+        builder: (ctx, setState) {
+          Future<void> submit() async {
+            final msg = ctrl.text.trim();
+            if (msg.isEmpty) {
+              setState(() => err = 'Укажите причину');
+              return;
+            }
+            setState(() {
+              busy = true;
+              err = null;
+            });
+            try {
+              final okMsg = await voteReputation(
+                session: web,
+                memberId: memberId,
+                positive: positive,
+                reason: msg,
+                postId: postId,
+              );
+              if (ctx.mounted) {
+                Navigator.of(ctx).pop(true);
+                snack(context, okMsg);
+              }
+            } catch (e) {
+              if (ctx.mounted) {
+                setState(() {
+                  busy = false;
+                  err = formatUserError(e);
+                });
+              }
+            }
+          }
+
+          return AlertDialog(
+            title: Row(
+              children: [
+                Icon(
+                  positive
+                      ? Icons.thumb_up_outlined
+                      : Icons.thumb_down_outlined,
+                  color:
+                      positive ? Colors.green : Theme.of(ctx).colorScheme.error,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${positive ? tr('rep_up') : tr('rep_down')}${nick.isNotEmpty ? ': $nick' : ''}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: ctrl,
+                  autofocus: true,
+                  enabled: !busy,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: InputDecoration(
+                    hintText: tr('rep_reason_hint'),
+                    border: const OutlineInputBorder(),
+                  ),
+                  onSubmitted: (_) => busy ? null : submit(),
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    err!,
+                    style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: busy ? null : () => Navigator.of(ctx).pop(false),
+                child: Text(tr('cancel')),
+              ),
+              FilledButton(
+                onPressed: busy ? null : submit,
+                child:
+                    busy
+                        ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                        : Text(positive ? '+1' : '-1'),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+  ctrl.dispose();
+  return result == true;
+}
+
+/// История репутации пользователя внутри приложения со счётчиками +/-,
+/// фильтрами (Все / Плюсы / Минусы), режимом «Получено / Выдано» и кнопками
+/// голосования (+) / (-).
 class ReputationPage extends StatefulWidget {
   const ReputationPage({super.key, required this.memberId, this.nick});
   final int memberId;
@@ -18,8 +145,12 @@ class ReputationPage extends StatefulWidget {
   State<ReputationPage> createState() => _ReputationPageState();
 }
 
+enum _RepFilter { all, positive, negative }
+
 class _ReputationPageState extends State<ReputationPage> {
   int _offset = 0;
+  String _mode = 'to';
+  _RepFilter _filter = _RepFilter.all;
   late Future<WebReputationPage> _future;
   bool _started = false;
 
@@ -36,11 +167,21 @@ class _ReputationPageState extends State<ReputationPage> {
     ClientScope.webOf(context),
     widget.memberId,
     offset: _offset,
+    mode: _mode,
   );
 
   void _goto(int page) {
     setState(() {
       _offset = (page < 1 ? 0 : page - 1) * 100;
+      _future = _load();
+    });
+  }
+
+  void _setMode(String mode) {
+    if (_mode == mode) return;
+    setState(() {
+      _mode = mode;
+      _offset = 0;
       _future = _load();
     });
   }
@@ -53,39 +194,58 @@ class _ReputationPageState extends State<ReputationPage> {
     } catch (_) {}
   }
 
+  Future<void> _vote(bool positive) async {
+    final ok = await showReputationVoteDialog(
+      context,
+      memberId: widget.memberId,
+      nick: widget.nick ?? '',
+      positive: positive,
+    );
+    if (ok && mounted) _reload();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final web = ClientScope.webOf(context);
+    final canVote =
+        web != null && widget.memberId > 0 && web.memberId != widget.memberId;
     final webUrl = reputationHistoryUrl(widget.memberId, offset: _offset);
     return Scaffold(
       appBar: AppBar(
         title: Text(
           widget.nick != null && widget.nick!.isNotEmpty
-              ? 'Репутация: ${widget.nick}'
-              : 'История репутации',
+              ? '${tr('reputation')}: ${widget.nick}'
+              : tr('reputation'),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          if (canVote) ...[
+            IconButton(
+              tooltip: tr('rep_up'),
+              icon: const Icon(Icons.thumb_up_outlined),
+              onPressed: () => _vote(true),
+            ),
+            IconButton(
+              tooltip: tr('rep_down'),
+              icon: const Icon(Icons.thumb_down_outlined),
+              onPressed: () => _vote(false),
+            ),
+          ],
           IconButton(
-            tooltip: 'Обновить',
+            tooltip: tr('refresh'),
             icon: const Icon(Icons.refresh),
             onPressed: _reload,
           ),
           PopupMenuButton<String>(
             onSelected: (v) {
               if (v == 'web') openExternal(context, webUrl);
-              if (v == 'link') copyText(context, webUrl, 'Ссылка скопирована');
+              if (v == 'link') copyText(context, webUrl, tr('link_copied'));
             },
             itemBuilder:
-                (_) => const [
-                  PopupMenuItem(
-                    value: 'link',
-                    child: Text('Копировать ссылку'),
-                  ),
-                  PopupMenuItem(
-                    value: 'web',
-                    child: Text('Открыть в браузере'),
-                  ),
+                (_) => [
+                  PopupMenuItem(value: 'link', child: Text(tr('copy_link'))),
+                  PopupMenuItem(value: 'web', child: Text(tr('open_browser'))),
                 ],
           ),
         ],
@@ -100,22 +260,122 @@ class _ReputationPageState extends State<ReputationPage> {
             return ErrorView(error: snap.error!, onRetry: _reload);
           }
           final p = snap.data!;
-          if (p.entries.isEmpty) {
-            return const Center(child: Text('История репутации пуста'));
-          }
+          final cs = Theme.of(context).colorScheme;
+          final filtered = switch (_filter) {
+            _RepFilter.all => p.entries,
+            _RepFilter.positive =>
+              p.entries.where((e) => e.isPositive == true).toList(),
+            _RepFilter.negative =>
+              p.entries.where((e) => e.isPositive == false).toList(),
+          };
+          final pos = p.positiveCount;
+          final neg = p.negativeCount;
+          final net = pos - neg;
+
           return Column(
             children: [
-              Expanded(
-                child: RefreshIndicator(
-                  onRefresh: _reload,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.all(8),
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    itemCount: p.entries.length,
-                    itemBuilder:
-                        (context, i) => _ReputationCard(entry: p.entries[i]),
-                  ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SegmentedButton<String>(
+                            segments: [
+                              ButtonSegment(
+                                value: 'to',
+                                label: Text(tr('rep_received')),
+                              ),
+                              ButtonSegment(
+                                value: 'from',
+                                label: Text(tr('rep_given')),
+                              ),
+                            ],
+                            selected: {_mode},
+                            onSelectionChanged: (s) => _setMode(s.first),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        FilterChip(
+                          selected: _filter == _RepFilter.all,
+                          label: Text(
+                            '${tr('rep_all')} (${net >= 0 ? '+$net' : '$net'})',
+                          ),
+                          onSelected:
+                              (_) => setState(() => _filter = _RepFilter.all),
+                        ),
+                        FilterChip(
+                          selected: _filter == _RepFilter.positive,
+                          avatar: const Icon(
+                            Icons.add_circle_outline,
+                            size: 16,
+                            color: Colors.green,
+                          ),
+                          label: Text(
+                            '+$pos',
+                            style: const TextStyle(
+                              color: Colors.green,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          onSelected:
+                              (_) =>
+                                  setState(() => _filter = _RepFilter.positive),
+                        ),
+                        FilterChip(
+                          selected: _filter == _RepFilter.negative,
+                          avatar: Icon(
+                            Icons.remove_circle_outline,
+                            size: 16,
+                            color: cs.error,
+                          ),
+                          label: Text(
+                            '-$neg',
+                            style: TextStyle(
+                              color: cs.error,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          onSelected:
+                              (_) =>
+                                  setState(() => _filter = _RepFilter.negative),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
+              ),
+              Expanded(
+                child:
+                    filtered.isEmpty
+                        ? Center(
+                          child: Text(
+                            tr('nothing_found'),
+                            style: Theme.of(
+                              context,
+                            ).textTheme.bodyMedium?.copyWith(color: cs.outline),
+                          ),
+                        )
+                        : RefreshIndicator(
+                          onRefresh: _reload,
+                          child: ListView.builder(
+                            padding: const EdgeInsets.all(8),
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            itemCount: filtered.length,
+                            itemBuilder:
+                                (context, i) =>
+                                    _ReputationCard(entry: filtered[i]),
+                          ),
+                        ),
               ),
               if (p.totalPages > 1)
                 SafeArea(
@@ -128,7 +388,9 @@ class _ReputationPageState extends State<ReputationPage> {
                         onPressed: p.page > 1 ? () => _goto(p.page - 1) : null,
                         icon: const Icon(Icons.chevron_left),
                       ),
-                      Text('Стр. ${p.page} из ${p.totalPages}'),
+                      Text(
+                        '${tr('page')} ${p.page} ${tr('of')} ${p.totalPages}',
+                      ),
                       IconButton(
                         tooltip: 'Вперёд',
                         onPressed: p.hasNext ? () => _goto(p.page + 1) : null,
@@ -229,9 +491,17 @@ class _ReputationCard extends StatelessWidget {
                 ),
               ],
             ),
-            if (entry.reason.isNotEmpty) ...[
+            if (entry.reason.isNotEmpty || entry.reasonNodes.isNotEmpty) ...[
               const SizedBox(height: 8),
-              Text(entry.reason),
+              entry.reasonNodes.isNotEmpty
+                  ? TranslatableBbcodeView(
+                    nodes: entry.reasonNodes,
+                    showManualTrigger: false,
+                  )
+                  : TranslatableTextView(
+                    entry.reason,
+                    showManualTrigger: false,
+                  ),
             ],
             if (entry.whereTitle.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -240,7 +510,7 @@ class _ReputationCard extends StatelessWidget {
                     entry.whereUrl.isNotEmpty
                         ? () => openLink(context, entry.whereUrl)
                         : null,
-                child: Text(
+                child: AutoTranslatedText(
                   entry.whereTitle,
                   style: t.textTheme.labelMedium?.copyWith(
                     color: entry.whereUrl.isNotEmpty ? cs.primary : cs.outline,
@@ -1013,7 +1283,7 @@ class _WebSearchResultsPageState extends State<WebSearchResultsPage> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Text(
+                                      AutoTranslatedText(
                                         h.title,
                                         style: t.textTheme.titleSmall?.copyWith(
                                           color: cs.primary,
@@ -1036,7 +1306,7 @@ class _WebSearchResultsPageState extends State<WebSearchResultsPage> {
                                         ),
                                       ],
                                       const SizedBox(height: 8),
-                                      BbcodeView.nodes(h.body),
+                                      TranslatableBbcodeView(nodes: h.body),
                                     ],
                                   ),
                                 ),
@@ -1045,14 +1315,14 @@ class _WebSearchResultsPageState extends State<WebSearchResultsPage> {
                           else ...[
                             ListTile(
                               leading: const Icon(Icons.article_outlined),
-                              title: Text(
+                              title: AutoTranslatedText(
                                 h.title,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                               ),
                               subtitle:
                                   (h.snippet.isNotEmpty || h.meta.isNotEmpty)
-                                      ? Text(
+                                      ? AutoTranslatedText(
                                         [
                                           if (h.snippet.isNotEmpty) h.snippet,
                                           if (h.meta.isNotEmpty) h.meta,

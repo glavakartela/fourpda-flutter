@@ -303,14 +303,65 @@ class _TopicPageState extends State<TopicPage> {
     _insertText('[b]${post.nick},[/b] ');
   }
 
-  void _quotePost(WebPost post) {
-    final raw = _plainNodes(post.body).trim();
-    final excerpt = raw.length > 300 ? '${raw.substring(0, 300)}…' : raw;
+  void _quotePost(WebPost post, {String? excerpt}) {
+    final text =
+        (excerpt != null && excerpt.trim().isNotEmpty)
+            ? excerpt.trim()
+            : () {
+              final raw = _plainNodes(post.body).trim();
+              return raw.length > 300 ? '${raw.substring(0, 300)}…' : raw;
+            }();
     final safeNick = post.nick.replaceAll('"', "'");
     final safeDate = post.time.replaceAll('"', "'");
     _insertText(
-      '[quote name="$safeNick" date="$safeDate" post=${post.id}]$excerpt[/quote]\n',
+      '[quote name="$safeNick" date="$safeDate" post=${post.id}]$text[/quote]\n',
     );
+  }
+
+  Future<void> _quotePartDialog(WebPost post) async {
+    final fullText = _plainNodes(post.body).trim();
+    final ctrl = TextEditingController(text: fullText);
+    final chosen = await showDialog<String>(
+      context: context,
+      builder:
+          (ctx) => AlertDialog(
+            title: Text(tr('quote_dialog_title')),
+            content: SizedBox(
+              width: 440,
+              child: TextField(
+                controller: ctrl,
+                autofocus: true,
+                minLines: 4,
+                maxLines: 10,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  hintText: 'Оставьте или выделите нужную часть текста',
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(tr('cancel')),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final sel = ctrl.selection;
+                  final picked =
+                      (sel.isValid && sel.start >= 0 && sel.end > sel.start)
+                          ? ctrl.text.substring(sel.start, sel.end).trim()
+                          : ctrl.text.trim();
+                  Navigator.of(ctx).pop(picked);
+                },
+                child: Text(tr('insert_quote')),
+              ),
+            ],
+          ),
+    );
+    ctrl.dispose();
+    if (chosen != null && chosen.isNotEmpty) {
+      _quotePost(post, excerpt: chosen);
+    }
   }
 
   static String _plainNodes(List<BbNode> nodes) {
@@ -381,7 +432,11 @@ class _TopicPageState extends State<TopicPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(_title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: AutoTranslatedText(
+          _title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           const DownloadsActionButton(hideWhenEmpty: true),
           ListenableBuilder(
@@ -447,14 +502,14 @@ class _TopicPageState extends State<TopicPage> {
       children: [
         const ActiveDownloadsBar(),
         Expanded(
-          child: SelectionArea(
-            child: ListView.builder(
-              controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 16),
-              itemCount: p.posts.length + (p.pinned == null ? 0 : 1),
-              itemBuilder: (context, i) {
-                if (p.pinned != null && i == 0) {
-                  return Card(
+          child: ListView.builder(
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 16),
+            itemCount: p.posts.length + (p.pinned == null ? 0 : 1),
+            itemBuilder: (context, i) {
+              if (p.pinned != null && i == 0) {
+                return SelectionArea(
+                  child: Card(
                     child: ExpansionTile(
                       title: Text(tr('pinned_header')),
                       subtitle: Text(p.pinned!.nick),
@@ -462,17 +517,23 @@ class _TopicPageState extends State<TopicPage> {
                       expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [TranslatableBbcodeView(nodes: p.pinned!.body)],
                     ),
-                  );
-                }
-                final post = p.posts[i - (p.pinned == null ? 0 : 1)];
-                return PostCard(
-                  post: post,
-                  topicId: _topicId,
-                  onMention: isLoggedIn ? () => _mentionAuthor(post) : null,
-                  onQuote: isLoggedIn ? () => _quotePost(post) : null,
+                  ),
                 );
-              },
-            ),
+              }
+              final post = p.posts[i - (p.pinned == null ? 0 : 1)];
+              return PostCard(
+                post: post,
+                topicId: _topicId,
+                onMention: isLoggedIn ? () => _mentionAuthor(post) : null,
+                onQuote: isLoggedIn ? () => _quotePost(post) : null,
+                onQuoteExcerpt:
+                    isLoggedIn
+                        ? (text) => _quotePost(post, excerpt: text)
+                        : null,
+                onQuotePartDialog:
+                    isLoggedIn ? () => _quotePartDialog(post) : null,
+              );
+            },
           ),
         ),
         if (isLoggedIn) _composer(p),
@@ -841,25 +902,40 @@ class _TopicPageState extends State<TopicPage> {
   }
 }
 
-/// Один пост: автор, группа, репутация, время, номер, тело и быстрые действия
-/// (обратиться по нику, процитировать, репутация, профиль).
-class PostCard extends StatelessWidget {
+/// Один пост: автор, группа, репутация (+/-), время, номер, тело с поддержкой
+/// частичного цитирования выделением и быстрыми действиями.
+class PostCard extends StatefulWidget {
   const PostCard({
     super.key,
     required this.post,
     required this.topicId,
     this.onMention,
     this.onQuote,
+    this.onQuoteExcerpt,
+    this.onQuotePartDialog,
   });
   final WebPost post;
   final int topicId;
   final VoidCallback? onMention;
   final VoidCallback? onQuote;
+  final void Function(String excerpt)? onQuoteExcerpt;
+  final VoidCallback? onQuotePartDialog;
+
+  @override
+  State<PostCard> createState() => _PostCardState();
+}
+
+class _PostCardState extends State<PostCard> {
+  String _selectedText = '';
 
   @override
   Widget build(BuildContext context) {
+    final post = widget.post;
     final t = Theme.of(context);
     final cs = t.colorScheme;
+    final web = ClientScope.webOf(context);
+    final canVoteRep =
+        web != null && post.authorId > 0 && web.memberId != post.authorId;
     final meta = [
       if (post.group.isNotEmpty) post.group,
       if (post.reputation != null) 'реп. ${post.reputation}',
@@ -872,6 +948,16 @@ class PostCard extends StatelessWidget {
         MaterialPageRoute<void>(
           builder: (_) => ProfileViewPage(memberId: post.authorId),
         ),
+      );
+    }
+
+    Future<void> voteRep(bool positive) async {
+      await showReputationVoteDialog(
+        context,
+        memberId: post.authorId,
+        nick: post.nick,
+        positive: positive,
+        postId: post.id,
       );
     }
 
@@ -925,9 +1011,21 @@ class PostCard extends StatelessWidget {
                 PopupMenuButton<String>(
                   tooltip: 'Действия',
                   onSelected: (v) {
-                    final url = topicUrl(topicId: topicId, postId: post.id);
-                    if (v == 'mention' && onMention != null) onMention!();
-                    if (v == 'quote' && onQuote != null) onQuote!();
+                    final url = topicUrl(
+                      topicId: widget.topicId,
+                      postId: post.id,
+                    );
+                    if (v == 'mention' && widget.onMention != null) {
+                      widget.onMention!();
+                    }
+                    if (v == 'quote' && widget.onQuote != null) {
+                      widget.onQuote!();
+                    }
+                    if (v == 'quote_part' && widget.onQuotePartDialog != null) {
+                      widget.onQuotePartDialog!();
+                    }
+                    if (v == 'rep_up' && canVoteRep) voteRep(true);
+                    if (v == 'rep_down' && canVoteRep) voteRep(false);
                     if (v == 'link') {
                       copyText(context, url, 'Ссылка на пост скопирована');
                     }
@@ -947,16 +1045,31 @@ class PostCard extends StatelessWidget {
                   },
                   itemBuilder:
                       (_) => [
-                        if (onMention != null && post.nick.isNotEmpty)
+                        if (widget.onMention != null && post.nick.isNotEmpty)
                           const PopupMenuItem(
                             value: 'mention',
                             child: Text('Обратиться по нику'),
                           ),
-                        if (onQuote != null)
+                        if (widget.onQuote != null)
                           const PopupMenuItem(
                             value: 'quote',
                             child: Text('Цитировать пост'),
                           ),
+                        if (widget.onQuotePartDialog != null)
+                          PopupMenuItem(
+                            value: 'quote_part',
+                            child: Text(tr('quote_part')),
+                          ),
+                        if (canVoteRep) ...[
+                          PopupMenuItem(
+                            value: 'rep_up',
+                            child: Text('+ ${tr('rep_up')}'),
+                          ),
+                          PopupMenuItem(
+                            value: 'rep_down',
+                            child: Text('- ${tr('rep_down')}'),
+                          ),
+                        ],
                         const PopupMenuItem(
                           value: 'link',
                           child: Text('Копировать ссылку на пост'),
@@ -982,28 +1095,77 @@ class PostCard extends StatelessWidget {
             const SizedBox(height: 6),
             Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: TranslatableBbcodeView(nodes: post.body),
+              child: SelectionArea(
+                onSelectionChanged: (sel) {
+                  _selectedText = sel?.plainText.trim() ?? '';
+                },
+                contextMenuBuilder: (ctx, selectableRegionState) {
+                  final items = [
+                    ...selectableRegionState.contextMenuButtonItems,
+                    if (widget.onQuoteExcerpt != null &&
+                        _selectedText.isNotEmpty)
+                      ContextMenuButtonItem(
+                        label: tr('quote'),
+                        onPressed: () {
+                          final picked = _selectedText;
+                          ContextMenuController.removeAny();
+                          widget.onQuoteExcerpt!(picked);
+                        },
+                      ),
+                  ];
+                  return AdaptiveTextSelectionToolbar.buttonItems(
+                    anchors: selectableRegionState.contextMenuAnchors,
+                    buttonItems: items,
+                  );
+                },
+                child: TranslatableBbcodeView(nodes: post.body),
+              ),
             ),
-            if (onMention != null || onQuote != null) ...[
+            if (widget.onMention != null ||
+                widget.onQuote != null ||
+                canVoteRep) ...[
               const SizedBox(height: 4),
               Row(
-                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  if (onMention != null && post.nick.isNotEmpty)
+                  if (canVoteRep) ...[
+                    IconButton(
+                      tooltip: tr('rep_up'),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(
+                        Icons.thumb_up_outlined,
+                        size: 16,
+                        color: Colors.green,
+                      ),
+                      onPressed: () => voteRep(true),
+                    ),
+                    IconButton(
+                      tooltip: tr('rep_down'),
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        Icons.thumb_down_outlined,
+                        size: 16,
+                        color: cs.error,
+                      ),
+                      onPressed: () => voteRep(false),
+                    ),
+                  ],
+                  const Spacer(),
+                  if (widget.onMention != null && post.nick.isNotEmpty)
                     TextButton.icon(
                       style: TextButton.styleFrom(
                         visualDensity: VisualDensity.compact,
                       ),
-                      onPressed: onMention,
+                      onPressed: widget.onMention,
                       icon: const Icon(Icons.alternate_email, size: 16),
                       label: Text(tr('nick')),
                     ),
-                  if (onQuote != null)
+                  if (widget.onQuote != null)
                     TextButton.icon(
                       style: TextButton.styleFrom(
                         visualDensity: VisualDensity.compact,
                       ),
-                      onPressed: onQuote,
+                      onPressed: widget.onQuote,
+                      onLongPress: widget.onQuotePartDialog,
                       icon: const Icon(Icons.format_quote, size: 16),
                       label: Text(tr('quote')),
                     ),

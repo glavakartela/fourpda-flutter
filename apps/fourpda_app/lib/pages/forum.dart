@@ -3,6 +3,8 @@ import 'package:fourpda_protocol/fourpda_protocol.dart';
 
 import '../bbcode_view.dart';
 import '../common.dart';
+import '../l10n.dart';
+import '../translator.dart';
 import 'search.dart';
 import 'topic.dart';
 
@@ -72,7 +74,7 @@ class _ForumIndexPageState extends State<ForumIndexPage> {
                 onChanged: (v) => setState(() => _q = v),
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search),
-                  hintText: 'Фильтр по разделам',
+                  hintText: tr('forum_filter'),
                   border: const OutlineInputBorder(),
                   isDense: true,
                   suffixIcon:
@@ -107,7 +109,7 @@ class _ForumIndexPageState extends State<ForumIndexPage> {
                                   16,
                                   4,
                                 ),
-                                child: Text(
+                                child: AutoTranslatedText(
                                   e.name,
                                   style: Theme.of(
                                     context,
@@ -121,7 +123,7 @@ class _ForumIndexPageState extends State<ForumIndexPage> {
                             return ListTile(
                               dense: true,
                               leading: const Icon(Icons.forum_outlined),
-                              title: Text(e.name),
+                              title: AutoTranslatedText(e.name),
                               trailing:
                                   e.link.isNotEmpty
                                       ? const Icon(Icons.open_in_new, size: 16)
@@ -231,7 +233,11 @@ class _ForumPageState extends State<ForumPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(_title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: AutoTranslatedText(
+          _title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           IconButton(
             tooltip: 'Обновить',
@@ -337,7 +343,7 @@ class _ForumPageState extends State<ForumPage> {
                   for (final s in p.subforums)
                     ListTile(
                       leading: const Icon(Icons.folder_outlined),
-                      title: Text(s.name),
+                      title: AutoTranslatedText(s.name),
                       onTap:
                           () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
@@ -428,12 +434,16 @@ class TopicTile extends StatelessWidget {
       if (topic.replies > 0) '${topic.replies}',
     ].where((s) => s.isNotEmpty).join(' · ');
     return ListTile(
-      title: Text(topic.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+      title: AutoTranslatedText(
+        topic.title,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (topic.description.isNotEmpty)
-            Text(
+            AutoTranslatedText(
               topic.description,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

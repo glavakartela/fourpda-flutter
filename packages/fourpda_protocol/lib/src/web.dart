@@ -1298,6 +1298,7 @@ class WebReputationEntry {
     required this.whereTitle,
     required this.whereUrl,
     required this.reason,
+    this.reasonNodes = const [],
     required this.isPositive,
     required this.iconUrl,
     required this.date,
@@ -1305,6 +1306,7 @@ class WebReputationEntry {
 
   final int id, authorId;
   final String authorNick, whereTitle, whereUrl, reason, iconUrl, date;
+  final List<BbNode> reasonNodes;
   final bool? isPositive;
 }
 
@@ -1315,17 +1317,33 @@ class WebReputationPage {
     required this.pageSize,
     required this.totalPages,
     required this.entries,
+    this.positiveTotal,
+    this.negativeTotal,
+    this.mode = 'to',
   });
 
-  final String title;
+  final String title, mode;
   final int offset, pageSize, totalPages;
+  final int? positiveTotal, negativeTotal;
   final List<WebReputationEntry> entries;
 
   int get page => offset ~/ pageSize + 1;
   bool get hasNext => page < totalPages;
 
+  /// Общее количество плюсов (из заголовка `[+N/-M]` или по записям страницы).
+  int get positiveCount =>
+      positiveTotal ?? entries.where((e) => e.isPositive == true).length;
+
+  /// Общее количество минусов (из заголовка `[+N/-M]` или по записям страницы).
+  int get negativeCount =>
+      negativeTotal ?? entries.where((e) => e.isPositive == false).length;
+
   /// Разбор страницы `index.php?act=rep&view=history&mid=ID`.
-  static WebReputationPage? parse(String html, {int offset = 0}) {
+  static WebReputationPage? parse(
+    String html, {
+    int offset = 0,
+    String mode = 'to',
+  }) {
     final rows =
         RegExp(
           r'<tr id="rep-row-(\d+)">(.*?)</tr>',
@@ -1346,6 +1364,11 @@ class WebReputationPage {
               ).firstMatch(html)?.group(1) ??
               '',
         ).replaceAll(RegExp(r'\s*-\s*4PDA\s*$'), '').trim();
+
+    // Итоги плюсов/минусов в заголовке таблицы: `[+6157/-20]`
+    final totalsM = RegExp(r'\[\s*\+(\d+)\s*/\s*-(\d+)\s*\]').firstMatch(html);
+    final positiveTotal = int.tryParse(totalsM?.group(1) ?? '');
+    final negativeTotal = int.tryParse(totalsM?.group(2) ?? '');
 
     const pageSize = 100;
     var maxOffset = offset;
@@ -1385,6 +1408,10 @@ class WebReputationPage {
           whereLink != null ? _text(whereLink.group(2)!) : _text(cells[1]);
 
       final reason = _text(cells[2]);
+      final reasonNodes =
+          cells[2].trim().isEmpty
+              ? const <BbNode>[]
+              : htmlToBb(parseHtmlFragment(cells[2]));
       final iconRaw =
           RegExp(r'<img[^>]+src="([^"]+)"').firstMatch(cells[3])?.group(1) ??
           '';
@@ -1408,6 +1435,7 @@ class WebReputationPage {
           whereTitle: whereTitle,
           whereUrl: whereUrl,
           reason: reason,
+          reasonNodes: reasonNodes,
           isPositive: positive,
           iconUrl: iconUrl,
           date: date,
@@ -1420,6 +1448,9 @@ class WebReputationPage {
       pageSize: pageSize,
       totalPages: totalPages,
       entries: entries,
+      positiveTotal: positiveTotal,
+      negativeTotal: negativeTotal,
+      mode: mode,
     );
   }
 }
@@ -1428,12 +1459,14 @@ Future<WebReputationPage> fetchReputationPage(
   WebSession? s,
   int memberId, {
   int offset = 0,
+  String mode = 'to',
 }) async {
-  final url =
-      offset > 0
-          ? 'https://4pda.to/forum/index.php?act=rep&view=history&mid=$memberId&st=$offset'
-          : 'https://4pda.to/forum/index.php?act=rep&view=history&mid=$memberId';
-  final page = await fetchWebPage(s, url);
+  final buf = StringBuffer(
+    'https://4pda.to/forum/index.php?act=rep&view=history&mid=$memberId',
+  );
+  if (mode == 'from') buf.write('&mode=from');
+  if (offset > 0) buf.write('&st=$offset');
+  final page = await fetchWebPage(s, buf.toString());
   if (page.status != 200) {
     final err = extractSiteErrorMessage(page.html);
     throw WebSiteException(
@@ -1442,12 +1475,180 @@ Future<WebReputationPage> fetchReputationPage(
       isCloudflare: isCloudflareChallenge(page.html),
     );
   }
-  final parsed = WebReputationPage.parse(page.html, offset: offset);
+  final parsed = WebReputationPage.parse(page.html, offset: offset, mode: mode);
   if (parsed == null) {
     final err = extractSiteErrorMessage(page.html);
     throw WebSiteException(err ?? 'Не удалось разобрать историю репутации');
   }
   return parsed;
+}
+
+/// Поднять ([positive] = true) или понизить ([positive] = false) репутацию
+/// пользователя [memberId] (опционально за конкретный пост [postId]).
+Future<String> voteReputation({
+  required WebSession session,
+  required int memberId,
+  required bool positive,
+  required String reason,
+  int? postId,
+  Duration timeout = const Duration(seconds: 20),
+}) async {
+  final msg = reason.trim();
+  if (msg.isEmpty) {
+    throw const WebSiteException('Укажите причину изменения репутации');
+  }
+  if (memberId <= 0) {
+    throw const WebSiteException('Неверный ID пользователя');
+  }
+  if (memberId == session.memberId) {
+    throw const WebSiteException('Нельзя изменять репутацию самому себе');
+  }
+
+  final winType = positive ? 'win_add' : 'win_minus';
+  final voteType = positive ? 'add' : 'minus';
+  final postQuery = (postId != null && postId > 0) ? '&p=$postId' : '';
+
+  // 1. Загружаем окно голосования, чтобы проверить права и получить скрытые поля формы (`auth_key` и т. д.).
+  final winUrl =
+      'https://4pda.to/forum/index.php?act=rep&type=$winType&mid=$memberId$postQuery';
+  final winPage = await fetchWebPage(session, winUrl, timeout: timeout);
+  final winErr = extractSiteErrorMessage(winPage.html);
+  if (winErr != null) {
+    throw WebSiteException(
+      winErr,
+      statusCode: winPage.status,
+      isCloudflare: isCloudflareChallenge(winPage.html),
+    );
+  }
+
+  final formM =
+      RegExp(
+        r'<form\b([^>]*)>(.*?)</form>',
+        dotAll: true,
+        caseSensitive: false,
+      ).allMatches(winPage.html).where((m) {
+        final body = m.group(0)!.toLowerCase();
+        return body.contains('act=rep') ||
+            body.contains('name="act"') ||
+            body.contains('message');
+      }).firstOrNull;
+
+  final client = HttpClient()..connectionTimeout = timeout;
+  try {
+    late HttpClientResponse res;
+    if (formM != null) {
+      final formHtml = formM.group(0)!;
+      final actionRaw =
+          RegExp(
+            r'action=["\x27]([^"\x27]+)["\x27]',
+            caseSensitive: false,
+          ).firstMatch(formHtml)?.group(1) ??
+          'https://4pda.to/forum/index.php';
+      final fields = <String, String>{};
+      for (final hm in RegExp(
+        r'<input\b[^>]*type=["\x27]hidden["\x27][^>]*>',
+        caseSensitive: false,
+      ).allMatches(formHtml)) {
+        final tag = hm.group(0)!;
+        final n = RegExp(
+          r'name=["\x27]([^"\x27]+)["\x27]',
+          caseSensitive: false,
+        ).firstMatch(tag)?.group(1);
+        final v =
+            RegExp(
+              r'value=["\x27]([^"\x27]*)["\x27]',
+              caseSensitive: false,
+            ).firstMatch(tag)?.group(1) ??
+            '';
+        if (n != null && n.isNotEmpty) fields[n] = _unescape(v);
+      }
+      fields.putIfAbsent('act', () => 'rep');
+      fields.putIfAbsent('type', () => voteType);
+      fields.putIfAbsent('mid', () => '$memberId');
+      if (postId != null && postId > 0) {
+        fields.putIfAbsent('p', () => '$postId');
+      }
+      fields['message'] = msg;
+      final payload = [
+        for (final e in fields.entries)
+          '${Uri.encodeQueryComponent(e.key)}=${encodeFormCp1251(e.value)}',
+      ].join('&');
+      final req = await client
+          .postUrl(_normalizeUri(_abs4pdaUrl(_unescape(actionRaw))))
+          .timeout(timeout);
+      req.followRedirects = false;
+      req.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'application/x-www-form-urlencoded',
+      );
+      req.headers.set(HttpHeaders.acceptLanguageHeader, 'ru,en;q=0.5');
+      req.headers.set(HttpHeaders.refererHeader, winUrl);
+      req.headers.set(
+        HttpHeaders.cookieHeader,
+        'member_id=${session.memberId}; pass_hash=${session.passHash.trim()}',
+      );
+      req.write(payload);
+      res = await req.close().timeout(timeout);
+    } else {
+      // 2. Прямой AJAX-запрос 4PDA: `act=rep&type=add|minus&mid=ID&p=PID&message=...`
+      final directUrl =
+          'https://4pda.to/forum/index.php?act=rep&type=$voteType&mid=$memberId$postQuery&message=${encodeFormCp1251(msg)}&xhr=1';
+      final req = await client.getUrl(Uri.parse(directUrl)).timeout(timeout);
+      req.followRedirects = false;
+      req.headers.set(HttpHeaders.acceptLanguageHeader, 'ru,en;q=0.5');
+      req.headers.set('X-Requested-With', 'XMLHttpRequest');
+      req.headers.set(
+        HttpHeaders.refererHeader,
+        postId != null && postId > 0
+            ? 'https://4pda.to/forum/index.php?act=findpost&pid=$postId'
+            : 'https://4pda.to/forum/index.php?showuser=$memberId',
+      );
+      req.headers.set(
+        HttpHeaders.cookieHeader,
+        'member_id=${session.memberId}; pass_hash=${session.passHash.trim()}',
+      );
+      res = await req.close().timeout(timeout);
+    }
+
+    final raw = <int>[];
+    await for (final chunk in res.timeout(timeout)) {
+      raw.addAll(chunk);
+    }
+    if (res.statusCode >= 300 && res.statusCode < 400) {
+      return positive ? 'Репутация повышена' : 'Репутация понижена';
+    }
+    final html = decodeWebBody(
+      raw,
+      res.headers.value(HttpHeaders.contentTypeHeader),
+    );
+    final err = extractSiteErrorMessage(html);
+    if (err != null) {
+      throw WebSiteException(
+        err,
+        statusCode: res.statusCode,
+        isCloudflare: isCloudflareChallenge(html),
+      );
+    }
+    final low = html.toLowerCase();
+    if (low.contains('уже меняли') ||
+        low.contains('нельзя') ||
+        low.contains('недостаточно') ||
+        low.contains('ошибка')) {
+      final cleaned = _text(html).replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (cleaned.isNotEmpty && cleaned.length < 300) {
+        throw WebSiteException(cleaned, statusCode: res.statusCode);
+      }
+    }
+    if (res.statusCode != 200) {
+      throw WebSiteException(
+        'Не удалось изменить репутацию (HTTP ${res.statusCode})',
+        statusCode: res.statusCode,
+      );
+    }
+    return positive ? 'Репутация повышена' : 'Репутация понижена';
+  } finally {
+    client.close(force: true);
+  }
 }
 
 // -------------------------------------------------------------------- DevDB

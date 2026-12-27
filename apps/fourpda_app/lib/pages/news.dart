@@ -182,10 +182,13 @@ class NewsCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(item.title, style: t.textTheme.titleMedium),
+                  AutoTranslatedText(
+                    item.title,
+                    style: t.textTheme.titleMedium,
+                  ),
                   if (item.lead.isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    Text(
+                    AutoTranslatedText(
                       item.lead,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,

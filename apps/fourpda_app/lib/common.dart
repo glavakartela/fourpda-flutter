@@ -546,6 +546,7 @@ class NetImage extends StatefulWidget {
     super.key,
     this.fallbackUrl,
     this.errorWidget,
+    this.placeholder,
     this.height,
     this.width,
     this.fit = BoxFit.cover,
@@ -553,6 +554,7 @@ class NetImage extends StatefulWidget {
   final String url;
   final String? fallbackUrl;
   final Widget? errorWidget;
+  final Widget? placeholder;
   final double? height, width;
   final BoxFit fit;
 
@@ -653,13 +655,14 @@ class _NetImageState extends State<NetImage> {
           (context, child, p) =>
               p == null
                   ? child
-                  : SizedBox(
-                    height: widget.height,
-                    width: widget.width,
-                    child: const Center(
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  ),
+                  : widget.placeholder ??
+                      SizedBox(
+                        height: widget.height,
+                        width: widget.width,
+                        child: const Center(
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
     );
   }
 }

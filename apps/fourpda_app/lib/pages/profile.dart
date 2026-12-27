@@ -383,7 +383,12 @@ class WebProfileView extends StatelessWidget {
       );
     }
     final t = Theme.of(context);
-    Widget row(String k, String? v, {VoidCallback? onTap}) =>
+    Widget row(
+      String k,
+      String? v, {
+      VoidCallback? onTap,
+      bool translateValue = false,
+    }) =>
         (v == null || v.isEmpty)
             ? const SizedBox.shrink()
             : InkWell(
@@ -398,16 +403,28 @@ class WebProfileView extends StatelessWidget {
                       child: Text(k, style: t.textTheme.bodySmall),
                     ),
                     Expanded(
-                      child: Text(
-                        v,
-                        style:
-                            onTap == null
-                                ? null
-                                : TextStyle(
-                                  color: t.colorScheme.primary,
-                                  decoration: TextDecoration.underline,
-                                ),
-                      ),
+                      child:
+                          translateValue
+                              ? AutoTranslatedText(
+                                v,
+                                style:
+                                    onTap == null
+                                        ? null
+                                        : TextStyle(
+                                          color: t.colorScheme.primary,
+                                          decoration: TextDecoration.underline,
+                                        ),
+                              )
+                              : Text(
+                                v,
+                                style:
+                                    onTap == null
+                                        ? null
+                                        : TextStyle(
+                                          color: t.colorScheme.primary,
+                                          decoration: TextDecoration.underline,
+                                        ),
+                              ),
                     ),
                   ],
                 ),
@@ -418,6 +435,8 @@ class WebProfileView extends StatelessWidget {
     final postsUrl = userPostsSearchUrl(p.nick);
     final client = ClientScope.maybeOf(context);
     final web = ClientScope.webOf(context);
+    final canVoteRep =
+        identity && web != null && memberId > 0 && web.memberId != memberId;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -435,7 +454,7 @@ class WebProfileView extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(p.nick, style: t.textTheme.headlineSmall),
-                if (p.title.isNotEmpty) Text(p.title),
+                if (p.title.isNotEmpty) AutoTranslatedText(p.title),
                 const SizedBox(height: 12),
                 Wrap(
                   alignment: WrapAlignment.center,
@@ -444,7 +463,7 @@ class WebProfileView extends StatelessWidget {
                   children: [
                     FilledButton.tonalIcon(
                       icon: const Icon(Icons.thumbs_up_down_outlined),
-                      label: const Text('Репутация'),
+                      label: Text(tr('reputation')),
                       onPressed:
                           () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
@@ -456,17 +475,49 @@ class WebProfileView extends StatelessWidget {
                             ),
                           ),
                     ),
+                    if (canVoteRep) ...[
+                      FilledButton.tonalIcon(
+                        icon: const Icon(
+                          Icons.thumb_up_outlined,
+                          size: 18,
+                          color: Colors.green,
+                        ),
+                        label: const Text('+1'),
+                        onPressed:
+                            () => showReputationVoteDialog(
+                              context,
+                              memberId: memberId,
+                              nick: p.nick,
+                              positive: true,
+                            ),
+                      ),
+                      FilledButton.tonalIcon(
+                        icon: Icon(
+                          Icons.thumb_down_outlined,
+                          size: 18,
+                          color: t.colorScheme.error,
+                        ),
+                        label: const Text('-1'),
+                        onPressed:
+                            () => showReputationVoteDialog(
+                              context,
+                              memberId: memberId,
+                              nick: p.nick,
+                              positive: false,
+                            ),
+                      ),
+                    ],
                     if (topicsUrl != null)
                       FilledButton.tonalIcon(
                         icon: const Icon(Icons.topic_outlined),
-                        label: const Text('Темы'),
+                        label: Text(tr('topics')),
                         onPressed:
                             () => Navigator.of(context).push(
                               MaterialPageRoute<void>(
                                 builder:
                                     (_) => WebSearchResultsPage(
                                       url: topicsUrl,
-                                      title: 'Темы: ${p.nick}',
+                                      title: '${tr('topics')}: ${p.nick}',
                                       client: client,
                                       web: web,
                                       fallbackQuery: p.nick,
@@ -477,14 +528,14 @@ class WebProfileView extends StatelessWidget {
                     if (postsUrl != null)
                       FilledButton.tonalIcon(
                         icon: const Icon(Icons.chat_bubble_outline),
-                        label: const Text('Посты'),
+                        label: Text(tr('posts')),
                         onPressed:
                             () => Navigator.of(context).push(
                               MaterialPageRoute<void>(
                                 builder:
                                     (_) => WebSearchResultsPage(
                                       url: postsUrl,
-                                      title: 'Посты: ${p.nick}',
+                                      title: '${tr('posts')}: ${p.nick}',
                                       client: client,
                                       web: web,
                                       fallbackQuery: p.nick,
@@ -504,16 +555,17 @@ class WebProfileView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  identity ? 'Профиль' : 'Информация',
+                  identity ? tr('tab_profile') : tr('information'),
                   style: t.textTheme.titleSmall,
                 ),
                 const SizedBox(height: 6),
                 row(
-                  'Статус',
+                  tr('prof_status'),
                   [p.title, p.group].where((e) => e.isNotEmpty).join(' · '),
+                  translateValue: true,
                 ),
                 row(
-                  'Репутация',
+                  tr('reputation'),
                   n(p.reputation),
                   onTap:
                       () => Navigator.of(context).push(
@@ -527,7 +579,7 @@ class WebProfileView extends StatelessWidget {
                       ),
                 ),
                 row(
-                  'Постов на форуме',
+                  tr('prof_forum_posts'),
                   n(p.forumPosts),
                   onTap:
                       postsUrl == null
@@ -537,7 +589,7 @@ class WebProfileView extends StatelessWidget {
                               builder:
                                   (_) => WebSearchResultsPage(
                                     url: postsUrl,
-                                    title: 'Посты: ${p.nick}',
+                                    title: '${tr('posts')}: ${p.nick}',
                                     client: client,
                                     web: web,
                                     fallbackQuery: p.nick,
@@ -546,7 +598,7 @@ class WebProfileView extends StatelessWidget {
                           ),
                 ),
                 row(
-                  'Тем',
+                  tr('topics'),
                   n(p.topics),
                   onTap:
                       topicsUrl == null
@@ -556,7 +608,7 @@ class WebProfileView extends StatelessWidget {
                               builder:
                                   (_) => WebSearchResultsPage(
                                     url: topicsUrl,
-                                    title: 'Темы: ${p.nick}',
+                                    title: '${tr('topics')}: ${p.nick}',
                                     client: client,
                                     web: web,
                                     fallbackQuery: p.nick,
@@ -564,9 +616,9 @@ class WebProfileView extends StatelessWidget {
                             ),
                           ),
                 ),
-                row('Карма на сайте', n(p.karma)),
+                row(tr('prof_karma'), n(p.karma)),
                 row(
-                  'Постов на сайте',
+                  tr('prof_site_posts'),
                   n(p.sitePosts),
                   onTap:
                       (p.sitePosts ?? 0) > 0
@@ -575,7 +627,8 @@ class WebProfileView extends StatelessWidget {
                               builder:
                                   (_) => WebSearchResultsPage(
                                     url: userSitePostsUrl(memberId),
-                                    title: 'Статьи: ${p.nick}',
+                                    title:
+                                        '${tr('prof_site_posts')}: ${p.nick}',
                                     client: client,
                                     web: web,
                                   ),
@@ -584,7 +637,7 @@ class WebProfileView extends StatelessWidget {
                           : null,
                 ),
                 row(
-                  'Комментариев',
+                  tr('prof_site_comments'),
                   n(p.siteComments),
                   onTap:
                       (p.siteComments ?? 0) > 0
@@ -593,7 +646,7 @@ class WebProfileView extends StatelessWidget {
                               builder:
                                   (_) => WebSearchResultsPage(
                                     url: userSiteCommentsUrl(memberId),
-                                    title: 'Комментарии: ${p.nick}',
+                                    title: '${tr('comments')}: ${p.nick}',
                                     client: client,
                                     web: web,
                                   ),
@@ -601,11 +654,11 @@ class WebProfileView extends StatelessWidget {
                           )
                           : null,
                 ),
-                row('Регистрация', p.registered),
-                row('Последнее посещение', p.lastVisit),
-                row('Предупреждения', p.warnings),
-                row('Пол', p.gender),
-                row('Город', p.city),
+                row(tr('prof_registered'), p.registered),
+                row(tr('prof_last_visit'), p.lastVisit, translateValue: true),
+                row(tr('prof_warnings'), p.warnings),
+                row(tr('prof_gender'), p.gender, translateValue: true),
+                row(tr('prof_city'), p.city, translateValue: true),
               ],
             ),
           ),
@@ -617,14 +670,15 @@ class WebProfileView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Устройства', style: t.textTheme.titleSmall),
+                  Text(tr('devices'), style: t.textTheme.titleSmall),
                   for (final d in p.devices)
                     ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.smartphone_outlined),
                       title: Text(d.name),
-                      subtitle: d.note.isEmpty ? null : Text(d.note),
+                      subtitle:
+                          d.note.isEmpty ? null : AutoTranslatedText(d.note),
                       onTap: () => openLink(context, d.url),
                     ),
                 ],
@@ -657,18 +711,18 @@ class WebProfileView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Достижения', style: t.textTheme.titleSmall),
+                  Text(tr('awards'), style: t.textTheme.titleSmall),
                   for (final a in p.awards)
                     ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.emoji_events_outlined),
-                      title: Text(
+                      title: AutoTranslatedText(
                         a.count > 1 ? '${a.title} (${a.count})' : a.title,
                       ),
                       onTap:
                           a.url.isEmpty ? null : () => openLink(context, a.url),
-                      subtitle: Text(
+                      subtitle: AutoTranslatedText(
                         [
                           a.description,
                           a.date,

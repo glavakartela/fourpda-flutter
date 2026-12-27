@@ -940,12 +940,16 @@ class _Renderer {
         return WidgetSpan(
           alignment: PlaceholderAlignment.middle,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 1.5),
-            child: NetImage(
-              url,
-              height: 22,
-              fit: BoxFit.contain,
-              errorWidget: Text(code.isEmpty ? ':)' : code, style: base),
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 24, maxWidth: 64),
+              child: NetImage(
+                url,
+                height: 22,
+                fit: BoxFit.scaleDown,
+                placeholder: const SizedBox(width: 18, height: 18),
+                errorWidget: Text(code.isEmpty ? ':)' : code, style: base),
+              ),
             ),
           ),
         );

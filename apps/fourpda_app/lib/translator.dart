@@ -98,36 +98,86 @@ class TranslationService {
     return future;
   }
 
-  /// Переводит дерево [BbNode], полностью сохраняя структуру BBCode:
-  /// ссылки, жирный/цвет, цитаты, спойлеры, картинки, смайлы и таблицы.
+  /// Переводит дерево [BbNode], полностью сохраняя структуру BBCode и смайлы:
+  /// сначала выделяет коды смайлов (`:4PDA:`, `:-)` и т. д.) в защищённые
+  /// теги `smiley`, затем переводит только текстовые листья и заголовки
+  /// спойлеров, не ломая ссылки, жирный/цвет, цитаты, спойлеры, картинки и код.
   Future<List<BbNode>> translateBbNodes(
     List<BbNode> nodes, {
     required String targetLang,
     String sourceLang = 'auto',
   }) async {
+    // 1. Выделяем смайлы до перевода, чтобы Google Translate не переводил
+    // `:wallbash:`, `:thank_you:`, `:4PDA:` и не портил их.
+    List<BbNode> prepSmileys(List<BbNode> list) {
+      final out = <BbNode>[];
+      for (final n in list) {
+        switch (n) {
+          case BbText(:final text):
+            out.addAll(splitSmileys(text));
+          case BbTag(:final name, :final arg, :final children):
+            if (_nonTranslatableTags.contains(name) ||
+                name == 'url' ||
+                name == 'email') {
+              out.add(n);
+            } else {
+              out.add(BbTag(name, arg, prepSmileys(children)));
+            }
+        }
+      }
+      return out;
+    }
+
+    final prepped = prepSmileys(nodes);
     final segments = <String>[];
+    final masks = <List<String>>[];
+
+    String maskTokens(String s, List<String> saved) {
+      // Защищаем случайные остаточные [bbcode]-фрагменты и URL внутри текста.
+      return s.replaceAllMapped(
+        RegExp(r'\[/?[a-zA-Z0-9_*]+(?:=[^\]]*)?\]|https?://\S+'),
+        (m) {
+          final idx = saved.length;
+          saved.add(m.group(0)!);
+          return '⦉$idx⦊';
+        },
+      );
+    }
+
+    String unmaskTokens(String s, List<String> saved) {
+      if (saved.isEmpty) return s;
+      return s.replaceAllMapped(RegExp(r'⦉\s*(\d+)\s*⦊'), (m) {
+        final idx = int.tryParse(m.group(1)!) ?? -1;
+        return (idx >= 0 && idx < saved.length) ? saved[idx] : m.group(0)!;
+      });
+    }
 
     void collect(List<BbNode> list) {
       for (final n in list) {
         switch (n) {
           case BbText(:final text):
             if (_isTranslatableText(text)) {
-              segments.add(text.trim());
+              final saved = <String>[];
+              final masked = maskTokens(text.trim(), saved);
+              segments.add(masked);
+              masks.add(saved);
             }
           case BbTag(:final name, :final arg, :final children):
             if (_nonTranslatableTags.contains(name)) continue;
             if ((name == 'spoiler' || name == 'sp' || name == 'hide') &&
                 arg != null &&
                 _isTranslatableText(arg)) {
-              segments.add(arg.trim());
+              final saved = <String>[];
+              segments.add(maskTokens(arg.trim(), saved));
+              masks.add(saved);
             }
             collect(children);
         }
       }
     }
 
-    collect(nodes);
-    if (segments.isEmpty) return nodes;
+    collect(prepped);
+    if (segments.isEmpty) return prepped;
 
     final translated = await _translateBatch(
       segments,
@@ -138,7 +188,8 @@ class TranslationService {
     var cursor = 0;
     String nextTranslated(String original) {
       if (cursor >= translated.length) return original;
-      final t = translated[cursor++];
+      final idx = cursor++;
+      final t = unmaskTokens(translated[idx], masks[idx]);
       // Сохраняем исходные ведущие и хвостовые пробелы/переводы строк, чтобы
       // форматирование вроде `[b]Слово[/b] текст` не склеивалось.
       final lead = RegExp(r'^\s*').firstMatch(original)?.group(0) ?? '';
@@ -168,7 +219,7 @@ class TranslationService {
       ];
     }
 
-    return rebuild(nodes);
+    return rebuild(prepped);
   }
 
   /// Переводит список текстовых сегментов батчем с кэшированием каждого сегмента.
@@ -982,6 +1033,102 @@ class _TranslatableTextViewState extends State<TranslatableTextView> {
             ? SelectableText(display, style: widget.style)
             : Text(display, style: widget.style),
       ],
+    );
+  }
+}
+
+/// Лёгкий автопереводимый текст без лишних кнопок — для названий тем,
+/// заголовков новостей, разделов форума, статусов и полей профиля.
+class AutoTranslatedText extends StatefulWidget {
+  const AutoTranslatedText(
+    this.text, {
+    super.key,
+    this.style,
+    this.maxLines,
+    this.overflow,
+  });
+
+  final String text;
+  final TextStyle? style;
+  final int? maxLines;
+  final TextOverflow? overflow;
+
+  @override
+  State<AutoTranslatedText> createState() => _AutoTranslatedTextState();
+}
+
+class _AutoTranslatedTextState extends State<AutoTranslatedText> {
+  String? _translated;
+  String? _lang;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    AppL10n.instance.addListener(_onL10n);
+    _maybeTranslate();
+  }
+
+  @override
+  void didUpdateWidget(AutoTranslatedText old) {
+    super.didUpdateWidget(old);
+    if (old.text != widget.text) {
+      _translated = null;
+      _lang = null;
+      _maybeTranslate();
+    }
+  }
+
+  @override
+  void dispose() {
+    AppL10n.instance.removeListener(_onL10n);
+    super.dispose();
+  }
+
+  void _onL10n() {
+    if (!mounted) return;
+    final desired = _pickEffectiveTarget(widget.text);
+    if (_lang != desired) {
+      _translated = null;
+      _lang = null;
+    }
+    setState(() {});
+    _maybeTranslate();
+  }
+
+  Future<void> _maybeTranslate() async {
+    if (!AppL10n.instance.shouldAutoTranslateText(widget.text)) return;
+    if (_translated != null || _loading) return;
+    final target = _pickEffectiveTarget(widget.text);
+    _loading = true;
+    try {
+      final res = await TranslationService.instance.translate(
+        widget.text,
+        targetLang: target,
+      );
+      if (mounted) {
+        setState(() {
+          _translated = res;
+          _lang = target;
+        });
+      }
+    } catch (_) {
+      // При сбое просто остаётся оригинал
+    } finally {
+      _loading = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final showTranslated =
+        _translated != null &&
+        AppL10n.instance.shouldAutoTranslateText(widget.text);
+    return Text(
+      showTranslated ? _translated! : widget.text,
+      style: widget.style,
+      maxLines: widget.maxLines,
+      overflow: widget.overflow,
     );
   }
 }

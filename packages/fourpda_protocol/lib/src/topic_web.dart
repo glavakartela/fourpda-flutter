@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'bbcode.dart';
 import 'cp1251.dart';
+import 'smileys.dart';
 import 'web.dart';
 
 /// Чтение тем через сайт: страница `showtopic=ID&st=OFFSET` -> посты.
@@ -437,6 +438,9 @@ List<BbNode> _span(HtmlEl e, List<BbNode> kids) {
   if (e.hasClass('edit') || e.hasClass('post-edit-reason')) {
     return [_wrap('offtop', null, kids)];
   }
+  if (e.hasClass('searchlite')) {
+    return [_wrap('mark', null, kids)];
+  }
   final style = e.attrs['style'] ?? '';
   var r = kids;
   final fs = RegExp(r'font-size\s*:\s*([^;]+)').firstMatch(style)?.group(1);
@@ -520,7 +524,10 @@ List<BbNode> _anchor(HtmlEl e, List<BbNode> kids) {
 }
 
 List<BbNode> _image(HtmlEl e) {
+  final emoid = (e.attrs['emoid'] ?? '').trim();
   final alt = (e.attrs['alt'] ?? e.attrs['title'] ?? '').trim();
+  final titleAttr = (e.attrs['title'] ?? '').trim();
+  final style = (e.attrs['style'] ?? '').toLowerCase();
   // Внутри закрытых спойлеров 4PDA кладёт адрес картинки в `data-src`!
   final rawSrc =
       (e.attrs['data-src'] ?? '').trim().isNotEmpty
@@ -532,16 +539,35 @@ List<BbNode> _image(HtmlEl e) {
   if (alt == '*' || alt == 'Прикрепленный файл') return const [];
 
   final w = int.tryParse(e.attrs['width'] ?? '');
+  final h = int.tryParse(e.attrs['height'] ?? '');
+  final lowSrc = src.toLowerCase();
+  final isKnownCode =
+      emoid.isNotEmpty ||
+      fourpdaSmileys.containsKey(alt) ||
+      fourpdaSmileys.containsKey(titleAttr);
   final isSmiley =
-      src.contains('style_emoticons') ||
+      isKnownCode ||
+      lowSrc.contains('style_emoticons') ||
+      lowSrc.contains('/emoticons/') ||
       src.contains('/as6yuPiz0p3HexBT/') ||
       e.hasClass('emoticon') ||
       e.hasClass('smiley') ||
-      (!e.hasClass('attach') && w != null && w <= 36) ||
+      (!e.hasClass('attach') &&
+          !e.hasClass('linked-image') &&
+          ((w != null && w <= 48 && (h == null || h <= 48)) ||
+              (style.contains('vertical-align') && lowSrc.endsWith('.gif')) ||
+              (alt.toLowerCase().endsWith('.gif') &&
+                  lowSrc.contains('/s/')))) ||
       (alt.startsWith(':') && alt.endsWith(':') && alt.length <= 24);
   if (isSmiley) {
+    final code =
+        emoid.isNotEmpty
+            ? emoid
+            : (alt.isNotEmpty && !alt.toLowerCase().endsWith('.gif')
+                ? alt
+                : ':)');
     return [
-      BbTag('smiley', alt.isEmpty ? ':)' : alt, [BbText(src)]),
+      BbTag('smiley', code, [BbText(src)]),
     ];
   }
   return [
@@ -551,6 +577,31 @@ List<BbNode> _image(HtmlEl e) {
 
 List<BbNode> _div(HtmlEl e, List<BbNode> kids) {
   if (e.hasClass('post-block')) return _postBlock(e);
+  // Классическая IPB-разметка цитат/кода (в т. ч. в результатах поиска постов)
+  if (e.hasClass('quotetop')) {
+    return [_wrap('b', null, kids), const BbText('\n')];
+  }
+  if (e.hasClass('quotemain')) {
+    return [_wrap('quote', null, kids)];
+  }
+  if (e.hasClass('codetop')) {
+    return const [];
+  }
+  if (e.hasClass('codemain') ||
+      e.hasClass('sqlmain') ||
+      e.hasClass('htmlmain')) {
+    return [
+      _wrap('code', null, [BbText(htmlPlainText(e.children))]),
+    ];
+  }
+  if (e.hasClass('sp-wrap')) {
+    final headEl = _child(e, 'sp-head');
+    final bodyEl = _child(e, 'sp-body');
+    final headText =
+        headEl == null ? '' : htmlPlainText(headEl.children).trim();
+    final bodyKids = bodyEl == null ? kids : _convertList(bodyEl.children);
+    return [_wrap('spoiler', headText.isEmpty ? null : headText, bodyKids)];
+  }
   if (e.hasClass('post-edit-reason')) {
     return [const BbText('\n'), _wrap('offtop', null, kids)];
   }
