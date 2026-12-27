@@ -1,0 +1,1847 @@
+// Тесты без внешних зависимостей: dart run test/run_tests.dart
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:fourpda_protocol/fourpda_protocol.dart';
+
+final _tests = <(String, Future<void> Function())>[];
+void test(String name, Future<void> Function() body) =>
+    _tests.add((name, body));
+
+void expect(bool cond, [String msg = 'проверка не прошла']) {
+  if (!cond) throw StateError(msg);
+}
+
+bool deepEq(Object? a, Object? b) {
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!deepEq(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  return a == b;
+}
+
+void expectEq(Object? a, Object? b, [String? what]) {
+  if (!deepEq(a, b)) {
+    final m = '${what ?? 'не равно'}:\n  $a\n  !=\n  $b';
+    throw StateError(m.length > 600 ? m.substring(0, 600) : m);
+  }
+}
+
+Uint8List hex(String s) => Uint8List.fromList([
+  for (var i = 0; i < s.length; i += 2)
+    int.parse(s.substring(i, i + 2), radix: 16),
+]);
+
+String fx(String name) => 'test/fixtures/$name';
+
+/// Мини-сервер, имитирующий поведение, видимое в трассе.
+class MockServer {
+  MockServer({this.ws = false, this.hang = false});
+  final bool ws, hang;
+  late ServerSocket _srv;
+  final List<String> cmds = [];
+  final List<int> rawIds = [];
+  final Map<String, List<Object>> lastArgs = {};
+  int pongs = 0;
+  String? handshakeHead;
+  bool _pinged = false;
+  final List<(int, int)> _held = [];
+
+  Future<int> start() async {
+    _srv = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    _srv.listen(_onConn);
+    return _srv.port;
+  }
+
+  Future<void> stop() => _srv.close();
+
+  void _onConn(Socket s) {
+    final parser = InboundParser(persistentInflate: false);
+    var upgraded = !ws;
+    final hs = BytesBuilder();
+    s.listen(
+      (Uint8List data) {
+        if (hang) return;
+        if (!upgraded) {
+          hs.add(data);
+          final b = hs.toBytes();
+          var i = -1;
+          for (var k = 0; k + 3 < b.length; k++) {
+            if (b[k] == 13 &&
+                b[k + 1] == 10 &&
+                b[k + 2] == 13 &&
+                b[k + 3] == 10) {
+              i = k;
+              break;
+            }
+          }
+          if (i < 0) return;
+          handshakeHead = ascii.decode(b.sublist(0, i));
+          // ответ 101 и первый кадр в одном сегменте: проверка «хвоста»
+          s.add([
+            ...ascii.encode(
+              'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n'
+              'Connection: Upgrade\r\nSec-WebSocket-Protocol: app\r\n\r\n',
+            ),
+            ...buildFrame(encodeU([777, 0, 'привет']), compress: false),
+          ]);
+          upgraded = true;
+          data = Uint8List.fromList(b.sublist(i + 4));
+          if (data.isEmpty) return;
+        }
+        for (final f in parser.feed(data)) {
+          _handle(s, f);
+        }
+      },
+      onError: (_) {},
+      onDone: s.destroy,
+    );
+  }
+
+  void _send(Socket s, List<Object> m) =>
+      s.add(buildFrame(encodeU(m), compress: false));
+
+  void _handle(Socket s, Frame f) {
+    if (f.opcode == opPong) {
+      pongs++;
+      return;
+    }
+    if (f.opcode != opText) return;
+    final m = decodeU(f.payload);
+    final rid = (m[0] as int) & 0x0FFFFFFF;
+    final cmd = m[1] as String;
+    final args = m.sublist(2);
+    cmds.add(cmd);
+    lastArgs[cmd] = args;
+    rawIds.add(m[0] as int);
+    switch (cmd) {
+      case 'ah':
+        if (!_pinged) {
+          _pinged = true;
+          s.add(buildFrame(const [], opcode: opPing, compress: false));
+        }
+        _send(s, [rid, 0, '0.2.2']);
+      case 'ma':
+        _send(s, [rid, args[1] == 'good' ? 0 : 1]);
+      case 'zz': // три запроса, ответы в обратном порядке
+        _held.add((rid, args[0] as int));
+        if (_held.length == 3) {
+          for (final h in _held.reversed) {
+            _send(s, [h.$1, 0, h.$2]);
+          }
+          _held.clear();
+        }
+      case 'ml':
+        // [логин, пароль, скрытый, код]: 'cap' требует капчу (статус 4), 'bad'
+        // отказ, 'odd' успех с неожиданным телом, остальные успех
+        final login = args[0] as String, code = args[3] as int;
+        if (login == 'bad') {
+          _send(s, [rid, 1]);
+        } else if (login == 'odd') {
+          _send(s, [rid, 0]);
+        } else if (login == 'cap' && code != 4242) {
+          _send(s, [rid, 4, 'http://x/captcha.png']);
+        } else {
+          _send(s, [rid, 0, 7, 'k' * 32, 'extra']);
+        }
+      case 'ql':
+        if (args.isEmpty) {
+          _send(s, [
+            rid,
+            0,
+            [
+              [11, 'anna', 3, 'http://a/1.png', 1000, 900, 0, []],
+              [12, 'boris', 7, '', 0, 800, 2, []],
+              [
+                0,
+                'Сообщения 4PDA',
+                0,
+                '',
+                0,
+                950,
+                0,
+                [
+                  [7001, 50, 950, 'Оповещения', 38, 0, 126812331],
+                ],
+              ],
+            ],
+          ]);
+        } else {
+          _send(s, [
+            rid,
+            0,
+            [
+              [
+                args[0] as int,
+                'anna',
+                3,
+                'http://a/1.png',
+                1000,
+                900,
+                0,
+                [
+                  [501, 100, 900, 'Тема диалога', 3, 0, 9003],
+                ],
+              ],
+            ],
+          ]);
+        }
+      case 'qt':
+        _send(s, [
+          rid,
+          0,
+          args[0] as int,
+          100,
+          900,
+          'Тема диалога',
+          11,
+          'anna',
+          3,
+          'http://a/1.png',
+          1000,
+          3,
+          0,
+          9003,
+          0,
+          [
+            [9001, 11, 800, 'привет [b]мир[/b]', []],
+            [
+              9002,
+              7,
+              850,
+              'ответ',
+              [
+                [36193219, 1, 'f.png', 618362, 'x', 225, 500],
+              ],
+            ],
+            [9003, 11, 900, 'ок', []],
+          ],
+        ]);
+      case 'fs':
+        // синтетический раздел: id 10 = 120 тем и один подраздел 11 (3 темы)
+        final fid = args[0] as int, off = args[1] as int, lim = args[2] as int;
+        final totalT = fid == 10 ? 120 : 3;
+        final rows = <Object>[
+          for (var k = off; k < totalT && k < off + lim; k++)
+            [
+              1000 + fid * 1000 + k,
+              k % 40 == 7 ? 'Redmi Note 5 Pro: прошивка #$k' : 'Тема $k',
+              '',
+              96,
+              k,
+              1700000000 + k,
+              5,
+              'user$k',
+            ],
+        ];
+        _send(s, [
+          rid,
+          0,
+          [
+            [1, fid, 'Раздел $fid'],
+          ],
+          fid,
+          'Раздел $fid',
+          64,
+          '',
+          <Object>[],
+          fid == 10
+              ? <Object>[
+                [11, 'Подраздел', 96],
+              ]
+              : <Object>[],
+          totalT,
+          rows,
+        ]);
+      case 'sl':
+        final noff = args[0] as int, nlim = args[1] as int;
+        _send(s, [
+          rid,
+          0,
+          95,
+          [
+            for (var k = noff; k < 95 && k < noff + nlim; k++)
+              [
+                5000 - k,
+                1700000000 - k,
+                0,
+                <Object>[],
+                64,
+                1,
+                'Автор',
+                0,
+                'http://img/$k.jpg',
+                k % 30 == 3 ? 'HyperOS 4 вышла' : 'Новость $k',
+                'лид $k',
+                <Object>[],
+                [
+                  [1, 'Xiaomi'],
+                  [2, '!!red'],
+                ],
+              ],
+          ],
+        ]);
+      case 'sa':
+        _send(s, [
+          rid,
+          0,
+          args[0] as int,
+          1700000000,
+          0,
+          <Object>[],
+          80,
+          1,
+          'Автор',
+          0,
+          'http://img/a.jpg',
+          'Заголовок',
+          '[b]Полный[/b] текст [attachment]',
+          [
+            [1, 'http://img/1.jpg', 800, 600, '', ''],
+          ],
+          [
+            [1, 'Xiaomi'],
+          ],
+          <Object>[],
+          <Object>[],
+        ]);
+      case 'fj':
+        // как у настоящего сервера: чужая раскладка = статус 3
+        _send(
+          s,
+          args.length == 2
+              ? [
+                rid,
+                0,
+                [
+                  [1, 1700000000, 'u', 'привет'],
+                ],
+              ]
+              : [rid, 3],
+        );
+      case 'fn':
+        _send(s, [rid, 0, 'Правила', '[b]Не флудить[/b]']);
+      case 'ms':
+        _send(s, [
+          rid,
+          0,
+          7,
+          'tester',
+          8,
+          233,
+          'http://a/me.png',
+          20,
+          30,
+          0,
+          0,
+          <Object>[],
+          0,
+          0,
+        ]);
+      case 'hang':
+        break;
+      default:
+        _send(s, [rid, 4]);
+    }
+  }
+}
+
+Future<int> deadPort() async {
+  final s = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  final p = s.port;
+  await s.close();
+  return p;
+}
+
+Endpoint ep(int port, [TransportKind k = TransportKind.rawTcp]) =>
+    Endpoint('127.0.0.1', port, k);
+
+Future<void> main() async {
+  // ---------- формат u
+  test('u: roundtrip и точное совпадение байтов с Python-кодеком', () async {
+    final j = jsonDecode(File(fx('u_cases.json')).readAsStringSync()) as Map;
+    for (final c in j['roundtrip'] as List) {
+      final v = (c as Map)['value'] as List<Object?>;
+      final bytes = hex(c['hex'] as String);
+      expectEq(encodeU(v), bytes, 'encode ${c['hex']}');
+      expectEq(decodeU(bytes), v, 'decode ${c['hex']}');
+    }
+  });
+  test('u: терпимость парсера, cp1251, \\t, \\u, 0x98', () async {
+    final j = jsonDecode(File(fx('u_cases.json')).readAsStringSync()) as Map;
+    for (final c in j['decode_only'] as List) {
+      expectEq(
+        decodeU(hex((c as Map)['hex'] as String)),
+        c['value'],
+        c['hex'] as String,
+      );
+    }
+  });
+  test('u: некорректный ввод даёт UFormatException', () async {
+    final j = jsonDecode(File(fx('u_cases.json')).readAsStringSync()) as Map;
+    for (final h in j['bad'] as List) {
+      var threw = false;
+      try {
+        decodeU(hex(h as String));
+      } on UFormatException {
+        threw = true;
+      }
+      expect(threw, 'должно упасть: $h');
+    }
+    var threw = false;
+    try {
+      encodeU([4294967296]);
+    } on RangeError {
+      threw = true;
+    }
+    expect(threw, 'int32 переполнение');
+  });
+
+  // ---------- кадры
+  test(
+    'кадры: настоящий поток сервера (общий inflate, ping, несжатый), любые куски',
+    () async {
+      final stream = File(fx('server_stream.bin')).readAsBytesSync();
+      final expected =
+          jsonDecode(File(fx('server_messages.json')).readAsStringSync())
+              as List;
+      for (final chunk in [1, 7, 64, 1000, stream.length]) {
+        final p = InboundParser();
+        final msgs = <Object>[];
+        var pings = 0;
+        for (var i = 0; i < stream.length; i += chunk) {
+          final end = i + chunk > stream.length ? stream.length : i + chunk;
+          for (final f in p.feed(stream.sublist(i, end))) {
+            if (f.opcode == opPing) {
+              pings++;
+            } else {
+              msgs.add(decodeU(f.payload));
+            }
+          }
+        }
+        expectEq(msgs, expected, 'куски по $chunk');
+        expect(pings == 1, 'ping не найден при кусках $chunk');
+      }
+    },
+  );
+  test(
+    'кадры: клиентские кадры (сжатие, длины 5/200/70000, маска, пачка)',
+    () async {
+      for (final n in [5, 200, 70000]) {
+        final payload = Uint8List.fromList(
+          List<int>.generate(n, (i) => (i * 31) & 0xFF),
+        );
+        for (final mask in [false, true]) {
+          final frame = buildFrame(payload, mask: mask);
+          final f = InboundParser(persistentInflate: false).feed(frame);
+          expect(f.length == 1 && f[0].opcode == opText, 'один кадр n=$n');
+          expectEq(f[0].payload, payload, 'n=$n mask=$mask');
+        }
+      }
+      final a = buildFrame(encodeU([1, 'a'])),
+          b = buildFrame(encodeU([2, 'б']));
+      final both = InboundParser(persistentInflate: false).feed([...a, ...b]);
+      expect(both.length == 2, 'пачка из двух кадров');
+      expectEq(decodeU(both[1].payload), [2, 'б']);
+    },
+  );
+
+  // ---------- сеть
+  test(
+    'клиент: вход, ping->pong, конвейер вперемешку, неизвестная команда',
+    () async {
+      final srv = MockServer();
+      final port = await srv.start();
+      final s = await connectSession(
+        memberId: 7,
+        sessionHash: 'good',
+        candidates: [ep(port)],
+      );
+      expect(s.protocolVersion == '0.2.2', 'версия протокола');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(srv.pongs == 1, 'сервер должен получить pong');
+      final r = await Future.wait([
+        for (var i = 1; i <= 3; i++) s.client.call('zz', [i * 10]),
+      ]);
+      expectEq(
+        [for (final x in r) x.body[0]],
+        [10, 20, 30],
+        'ответы по своим id',
+      );
+      final u = await s.client.call('qq');
+      expect(!u.ok && u.status == 4, 'status 4');
+      await s.client.close();
+      await srv.stop();
+    },
+  );
+  test(
+    'клиент: флаги в старших битах id уходят на сервер, ответ без флагов сопоставляется',
+    () async {
+      final srv = MockServer();
+      final port = await srv.start();
+      final s = await connectSession(
+        memberId: 7,
+        sessionHash: 'good',
+        candidates: [ep(port)],
+      );
+      final r = await s.client.call('qq', const [], 1);
+      expect(r.status == 4, 'ответ сопоставлен');
+      expect(
+        srv.rawIds.last >> 28 == 1,
+        'флаг 1 в битах 28+, id=${srv.rawIds.last}',
+      );
+      expect((srv.rawIds.last & 0x0FFFFFFF) == r.id, 'базовый id совпал');
+      await s.client.close();
+      await srv.stop();
+    },
+  );
+  test('клиент: неверный хэш -> AuthException', () async {
+    final srv = MockServer();
+    final port = await srv.start();
+    var got = -1;
+    try {
+      await connectSession(
+        memberId: 7,
+        sessionHash: 'bad',
+        candidates: [ep(port)],
+      );
+    } on AuthException catch (e) {
+      got = e.status;
+    }
+    expect(got == 1, 'ожидался AuthException(1)');
+    await srv.stop();
+  });
+  test('клиент: нет ответа -> RequestTimeout, остальное живо', () async {
+    final srv = MockServer();
+    final port = await srv.start();
+    final s = await connectSession(
+      memberId: 7,
+      sessionHash: 'good',
+      candidates: [ep(port)],
+    );
+    var timedOut = false;
+    try {
+      await s.client.call(
+        'hang',
+        const [],
+        0,
+        const Duration(milliseconds: 200),
+      );
+    } on RequestTimeout {
+      timedOut = true;
+    }
+    expect(timedOut, 'таймаут');
+    expect(
+      (await s.client.call('qq')).status == 4,
+      'клиент жив после таймаута',
+    );
+    await s.client.close();
+    await srv.stop();
+  });
+  test(
+    'upgrade: заголовки как у приложения, кадр в одном сегменте с 101 не теряется',
+    () async {
+      final srv = MockServer(ws: true);
+      final port = await srv.start();
+      final t = await openEndpoint(
+        ep(port, TransportKind.tcpWebSocket),
+        const Duration(seconds: 2),
+      );
+      final c = FourpdaClient(t);
+      final first = await c.unsolicited.first.timeout(
+        const Duration(seconds: 2),
+      );
+      expectEq(first, [777, 0, 'привет'], 'кадр после 101');
+      final h = srv.handshakeHead!;
+      expect(h.startsWith('GET /ws/ HTTP/1.1'), 'GET /ws/');
+      expect(h.contains('Sec-WebSocket-Protocol: app'), 'subprotocol');
+      expect(
+        h.contains('Upgrade: websocket') &&
+            h.contains('Sec-WebSocket-Version: 13'),
+        'upgrade',
+      );
+      expect(
+        !h.toLowerCase().contains('origin') &&
+            !h.toLowerCase().contains('user-agent'),
+        'без Origin и User-Agent, как у приложения',
+      );
+      await c.close();
+      await srv.stop();
+    },
+  );
+
+  // ---------- вход и QMS
+  test('подключение без хэша: только ah, не авторизовано', () async {
+    final srv = MockServer();
+    final port = await srv.start();
+    final s = await connectSession(candidates: [ep(port)]);
+    expect(!s.authenticated, 'не авторизовано');
+    await s.client.call('qq');
+    expect(
+      srv.cmds.first == 'ah' && !srv.cmds.contains('ma'),
+      'ma не отправлялся',
+    );
+    await s.client.close();
+    await srv.stop();
+  });
+  test(
+    'вход: пароль не уходит по каналу без TLS без явного согласия',
+    () async {
+      final srv = MockServer();
+      final port = await srv.start();
+      final s = await connectSession(candidates: [ep(port)]);
+      var refused = false;
+      try {
+        await loginWithPassword(s, login: 'u', password: 'p');
+      } on InsecureTransportException {
+        refused = true;
+      }
+      expect(refused, 'должен отказать');
+      expect(!srv.cmds.contains('ml'), 'пакет ml на сервер не уходил');
+      await s.client.close();
+      await srv.stop();
+    },
+  );
+  test('вход: успех, отказ, капча в два шага, кривой ответ', () async {
+    final srv = MockServer();
+    final port = await srv.start();
+    final s = await connectSession(candidates: [ep(port)]);
+    Future<LoginOutcome> go(String login, [int code = 0]) => loginWithPassword(
+      s,
+      login: login,
+      password: 'pw',
+      hidden: true,
+      captcha: code,
+      allowPlaintext: true,
+    );
+
+    final bad = await go('bad');
+    expect(bad is LoginRejected && bad.status == 1, 'отказ со статусом 1');
+    expect(!s.authenticated, 'после отказа не авторизован');
+
+    final cap = await go('cap');
+    expect(
+      cap is LoginCaptchaRequired && cap.challenge == 'http://x/captcha.png',
+      'капча',
+    );
+    expectEq(srv.lastArgs['ml'], [
+      'cap',
+      'pw',
+      1,
+      0,
+    ], 'аргументы первой попытки');
+    final ok = await go('cap', 4242);
+    expectEq(srv.lastArgs['ml'], [
+      'cap',
+      'pw',
+      1,
+      4242,
+    ], 'код капчи ушёл 4-м аргументом');
+    expect(
+      ok is LoginSuccess && ok.memberId == 7 && ok.loginKey == 'k' * 32,
+      'успех с ключом',
+    );
+    expect(s.authenticated, 'после успеха авторизован');
+
+    var odd = false;
+    try {
+      await go('odd');
+    } on ProtocolException {
+      odd = true;
+    }
+    expect(odd, 'пустое тело успеха -> ProtocolException');
+    await s.client.close();
+    await srv.stop();
+  });
+  test('QMS: контакты, диалоги контакта, последние сообщения (-N)', () async {
+    final srv = MockServer();
+    final port = await srv.start();
+    final s = await connectSession(
+      memberId: 7,
+      sessionHash: 'good',
+      candidates: [ep(port)],
+    );
+    final cs = await s.client.qmsContacts();
+    expect(
+      cs.length == 3 && cs[0].nick == 'anna' && cs[1].unread == 2,
+      'контакты',
+    );
+    expect(!cs[0].isSystem && cs[2].isSystem, 'системный контакт id 0');
+    expect(
+      cs[2].dialogs.single.title == 'Оповещения' &&
+          cs[2].dialogs.single.messageCount == 38,
+      'диалог оповещений приходит внутри ql',
+    );
+    expect(
+      cs[0].dialogs.isEmpty && cs[0].lastMessageTime == 900,
+      'в ql [] диалогов нет',
+    );
+    final ds = await s.client.qmsDialogs(11);
+    expectEq(srv.lastArgs['ql'], [11], 'ql [id]');
+    expect(
+      ds.length == 1 &&
+          ds[0].id == 501 &&
+          ds[0].messageCount == 3 &&
+          ds[0].lastMessageId == 9003,
+      'диалог',
+    );
+    final t = await s.client.qmsThread(501, last: 30);
+    expectEq(srv.lastArgs['qt'], [501, 0, -30], 'qt [id, 0, -N]');
+    expect(
+      t.title == 'Тема диалога' &&
+          t.contactNick == 'anna' &&
+          t.totalMessages == 3,
+      'заголовок',
+    );
+    expect(
+      t.messages.length == 3 &&
+          t.messages[1].attachments.single.name == 'f.png',
+      'сообщения и вложение',
+    );
+    expect(
+      t.messages[0].text == 'привет [b]мир[/b]' && t.messages[1].authorId == 7,
+      'текст BBCode как есть',
+    );
+    await s.client.close();
+    await srv.stop();
+  });
+  test('QMS: парсеры терпимы к обрезанным и странным данным', () async {
+    final c = QmsContact.fromList(<Object>[5, 'x']);
+    expect(
+      c.memberId == 5 &&
+          c.nick == 'x' &&
+          c.avatarUrl == '' &&
+          c.dialogs.isEmpty,
+      'короткий контакт',
+    );
+    final t = QmsThread.fromBody(<Object>[]);
+    expect(t.messages.isEmpty && t.title == '', 'пустое тело');
+    final m = QmsMessage.fromList(<Object>[
+      1,
+      2,
+      3,
+      'т',
+      <Object>[7, 'мусор'],
+    ]);
+    expect(m.attachments.isEmpty, 'вложение не списком игнорируется');
+  });
+
+  // ---------- выбор endpoint
+  test(
+    'endpoint: упавший первый -> следующий, preferred идёт первым',
+    () async {
+      final srv = MockServer();
+      final port = await srv.start();
+      final dead = await deadPort();
+      final s = await connectSession(
+        memberId: 7,
+        sessionHash: 'good',
+        candidates: [ep(dead), ep(port)],
+        perAttempt: const Duration(seconds: 2),
+      );
+      expect(s.endpoint == ep(port), 'выбран рабочий');
+      await s.client.close();
+      // порядок попыток при preferred
+      final order = <int>[];
+      final res = await connectBest<int>([ep(1), ep(2), ep(3)], (e, t) async {
+        order.add(e.port);
+        return e.port;
+      }, preferred: ep(3));
+      expect(
+        res.endpoint == ep(3) && order.first == 3,
+        'preferred первым: $order',
+      );
+      await srv.stop();
+    },
+  );
+  test(
+    'endpoint: зависший upgrade не блокирует, побеждает следующий (ступенька)',
+    () async {
+      final hung = MockServer(ws: true, hang: true), good = MockServer();
+      final hp = await hung.start(), gp = await good.start();
+      final sw = Stopwatch()..start();
+      final s = await connectSession(
+        memberId: 7,
+        sessionHash: 'good',
+        candidates: [ep(hp, TransportKind.tcpWebSocket), ep(gp)],
+        perAttempt: const Duration(seconds: 5),
+        stagger: const Duration(milliseconds: 150),
+      );
+      sw.stop();
+      expect(s.endpoint == ep(gp), 'выбран живой путь');
+      expect(
+        sw.elapsedMilliseconds < 2000,
+        'быстрее таймаута, ${sw.elapsedMilliseconds} мс',
+      );
+      await s.client.close();
+      await hung.stop();
+      await good.stop();
+    },
+  );
+  test(
+    'endpoint: все пути недоступны -> ConnectException со списком причин',
+    () async {
+      final a = await deadPort(), b = await deadPort();
+      var msg = '';
+      try {
+        await connectSession(
+          memberId: 7,
+          sessionHash: 'x',
+          candidates: [ep(a), ep(b)],
+          perAttempt: const Duration(seconds: 1),
+        );
+      } on ConnectException catch (e) {
+        msg = e.toString();
+        expect(e.errors.length == 2, 'две причины');
+      }
+      expect(
+        msg.contains(':$a') && msg.contains(':$b'),
+        'в сообщении оба адреса',
+      );
+    },
+  );
+  test('endpoint: сохранение и чтение предпочтительного пути', () async {
+    final e = Endpoint('app.4pda.to', 993, TransportKind.rawTcp);
+    expect(
+      Endpoint.tryFromJson(jsonDecode(jsonEncode(e.toJson()))) == e,
+      'roundtrip',
+    );
+    expect(
+      Endpoint.tryFromJson({'host': 'x', 'port': '1', 'kind': 'rawTcp'}) ==
+          null,
+      'мусор',
+    );
+    expect(
+      Endpoint.tryFromJson({'host': 'x', 'port': 1, 'kind': 'nope'}) == null,
+      'мусор 2',
+    );
+  });
+
+  // ---------- кастомизация
+  test('layout: JSON туда-обратно и мягкий разбор мусора', () async {
+    var l = const AppLayout().copyWith(
+      dock: DockPosition.end,
+      scale: 1.25,
+      theme: ThemeChoice.dark,
+    );
+    l = l
+        .moveItem(0, 3)
+        .updateItem(
+          'qms',
+          (i) => i.copyWith(colorArgb: 0xFFFF8800, label: 'Лс'),
+        );
+    final back = AppLayout.fromJson(jsonDecode(jsonEncode(l.toJson())));
+    expectEq(back.toJson().toString(), l.toJson().toString(), 'roundtrip');
+    expect(back.items[3].id == 'home', 'порядок сохранён');
+    final junk = AppLayout.fromJson({
+      'dock': 'diagonal',
+      'scale': 99,
+      'seed': -1,
+      'theme': 5,
+      'items': [
+        {'id': 'nope'},
+        {'id': 'forum', 'visible': false},
+        {'id': 'forum'},
+        7,
+        null,
+      ],
+    });
+    expect(
+      junk.dock == DockPosition.bottom && junk.scale == 1.6,
+      'дефолты и clamp',
+    );
+    expect(
+      junk.items.length == knownDockItems.length,
+      'недостающие дозаполнены',
+    );
+    expect(
+      junk.items.first.id == 'forum' && !junk.items.first.visible,
+      'порядок и флаг из JSON',
+    );
+    expect(AppLayout.fromJson('мусор').items.length == 5, 'не-карта -> дефолт');
+  });
+  test('layout: контраст и валидация', () async {
+    expect(
+      (contrastRatio(0xFF000000, 0xFFFFFFFF) - 21).abs() < 0.01,
+      'чёрный/белый = 21',
+    );
+    const white = 0xFFFFFFFF;
+    final l = const AppLayout().updateItem(
+      'home',
+      (i) => i.copyWith(colorArgb: 0xFFEEEEEE),
+    );
+    expect(
+      l.validate(surfaceArgb: white).any((x) => x.code == 'low-contrast:home'),
+      'светлый на белом',
+    );
+    expect(
+      l.validate(surfaceArgb: 0xFF101010).isEmpty,
+      'тот же цвет на тёмном ок',
+    );
+    final none = AppLayout(
+      items: [
+        for (final i in AppLayout.defaultItems) i.copyWith(visible: false),
+      ],
+    );
+    expect(
+      none.validate(surfaceArgb: white).first.code == 'no-visible-items',
+      'нет видимых кнопок',
+    );
+  });
+  test(
+    'layout: куда ставить док на разных экранах (телефон, ландшафт, Pi, узкий)',
+    () async {
+      const bottom = AppLayout(), end = AppLayout(dock: DockPosition.end);
+      expect(
+        resolveDockPlacement(bottom, width: 390, height: 844).edge ==
+            DockPosition.bottom,
+        'телефон',
+      );
+      final land = resolveDockPlacement(bottom, width: 844, height: 390);
+      expect(
+        land.edge == DockPosition.start && land.reason == 'low-height',
+        'ландшафт -> боковая',
+      );
+      expect(
+        resolveDockPlacement(bottom, width: 800, height: 480).edge ==
+            DockPosition.bottom,
+        'Pi 800x480 высота ok',
+      );
+      expect(
+        resolveDockPlacement(
+              const AppLayout(dock: DockPosition.top),
+              width: 1024,
+              height: 360,
+            ).edge ==
+            DockPosition.start,
+        'низкое окно',
+      );
+      expect(
+        resolveDockPlacement(end, width: 300, height: 600).edge ==
+            DockPosition.bottom,
+        'узкое окно',
+      );
+      expect(
+        resolveDockPlacement(end, width: 1280, height: 800).edge ==
+            DockPosition.end,
+        'планшет, выбор соблюдён',
+      );
+      expect(
+        !resolveDockPlacement(bottom, width: 390, height: 844).showLabels,
+        'без подписей на узком',
+      );
+      expect(
+        resolveDockPlacement(bottom, width: 900, height: 600).showLabels,
+        'подписи на широком',
+      );
+    },
+  );
+
+  // ---------- BBCode
+  test('bbcode: вложенность, аргументы, регистр', () async {
+    final t = parseBbcode('a [B]b [i]c[/i][/B] [COLOR=red]d[/color]');
+    expectEq(t.length, 4, 'узлов верхнего уровня');
+    final b = t[1] as BbTag;
+    expectEq(b.name, 'b');
+    expectEq((b.children[1] as BbTag).name, 'i');
+    final c = t[3] as BbTag;
+    expectEq([c.name, c.arg], ['color', 'red']);
+    expect(parseBbColor('#f00') == 0xFFFF0000, '#rgb');
+    expect(parseBbColor('deeppink') == 0xFFFF1493, 'имя цвета');
+    expect(parseBbColor('nonsense') == null, 'мусор');
+  });
+  test('bbcode: url с кавычками, без аргумента, незакрытые теги', () async {
+    final a = parseBbcode('[url="https://x.y/z"]ссылка[/url]');
+    expectEq((a[0] as BbTag).arg, 'https://x.y/z');
+    final b = parseBbcode('[url]https://x.y[/url]');
+    expectEq((b[0] as BbTag).plainText, 'https://x.y');
+    final c = parseBbcode('[b]жирный [i]курсив');
+    final bb = c[0] as BbTag;
+    expectEq(bb.name, 'b');
+    expectEq((bb.children[1] as BbTag).name, 'i', 'незакрытые закрылись');
+    final d = parseBbcode('лишний [/b] закрывающий');
+    expectEq(d.length, 1);
+    expectEq((d[0] as BbText).text, 'лишний [/b] закрывающий');
+  });
+  test('bbcode: неизвестные теги и скобки остаются текстом', () async {
+    final t = parseBbcode('a[1] [foo]x[/foo] [ b ] [');
+    expect(t.every((n) => n is BbText), 'всё текст');
+    expectEq((t[0] as BbText).text, 'a[1] [foo]x[/foo] [ b ] [');
+  });
+  test('bbcode: code не разбирается, список с [*], hr', () async {
+    final c = parseBbcode('[code][b]не тег[/b][/code]');
+    final ct = c[0] as BbTag;
+    expectEq(ct.name, 'code');
+    expectEq(ct.plainText, '[b]не тег[/b]');
+    final l = parseBbcode('[list=1][*]раз[*][b]два[/b][*]три[/list]');
+    final lt = l[0] as BbTag;
+    expectEq(lt.arg, '1');
+    final items = lt.children.whereType<BbTag>().toList();
+    expectEq(items.length, 3, 'три пункта');
+    expectEq(items[1].plainText, 'два');
+    final h = parseBbcode('a[hr]b');
+    expectEq(h.length, 3);
+    expectEq((h[1] as BbTag).name, 'hr');
+  });
+  test('bbcode: цитата с заголовком 4PDA', () async {
+    final t =
+        parseBbcode(
+              '[quote name="Вася" date="01.02.26, 10:00" post=123]текст[/quote]',
+            )[0]
+            as BbTag;
+    final m = parseQuoteMeta(t);
+    expectEq([m.author, m.date, m.postId], ['Вася', '01.02.26, 10:00', 123]);
+    final t2 = parseBbcode('[quote=Петя]x[/quote]')[0] as BbTag;
+    expectEq(parseQuoteMeta(t2).author, 'Петя');
+  });
+  test('bbcode: размеры', () async {
+    expect(bbSizeScale('3') == 1.0, 'размер 3 = база');
+    expect(bbSizeScale('7') > bbSizeScale('4'), 'монотонно');
+    expect(bbSizeScale('99') == bbSizeScale('7'), 'зажим');
+    expect(bbSizeScale('x') == 1.0, 'мусор');
+  });
+  test(
+    'bbcode: реальные тексты из фикстур не ломают парсер и сохраняют текст',
+    () async {
+      final j =
+          jsonDecode(File(fx('server_messages.json')).readAsStringSync())
+              as List;
+      var n = 0;
+      void walk(Object? x) {
+        if (x is List) {
+          x.forEach(walk);
+        } else if (x is String && x.contains('[') && x.contains(']')) {
+          final tree = parseBbcode(x);
+          final sb = StringBuffer();
+          void flat(List<BbNode> l) {
+            for (final z in l) {
+              switch (z) {
+                case BbText(:final text):
+                  sb.write(text);
+                case BbTag(:final children):
+                  flat(children);
+              }
+            }
+          }
+
+          flat(tree);
+          // текст без тегов не может быть длиннее исходника
+          expect(sb.length <= x.length, 'текст не раздулся');
+          n++;
+        }
+      }
+
+      walk(j);
+      expect(n > 0, 'в фикстурах есть BBCode');
+    },
+  );
+
+  // ---------- модели на реальных фикстурах
+  Map<int, List<Object>> bodies() {
+    final j =
+        jsonDecode(File(fx('server_messages.json')).readAsStringSync()) as List;
+    return {
+      for (final m in j) (m as List)[0] as int: m.sublist(2).cast<Object>(),
+    };
+  }
+
+  test('модели: sl (новости) из реального ответа', () async {
+    final b = bodies()[2]!;
+    final total = b[0] as int;
+    final items = [
+      for (final r in b[1] as List)
+        NewsItem.fromList((r as List).cast<Object>()),
+    ];
+    expectEq(total, 162389);
+    expect(items.isNotEmpty, 'есть новости');
+    final n = items.first;
+    expectEq(n.id, 462934);
+    expect(n.title.startsWith('Xiaomi выпустила'), 'заголовок');
+    expect(n.imageUrl.startsWith('https://'), 'картинка');
+    expect(n.tags.length > n.visibleTags.length, 'служебные теги скрыты');
+    expect(n.visibleTags.every((t) => !t.name.startsWith('!!')), 'без !!');
+  });
+  test('модели: fs (раздел) и fi (индекс), fn (объявление)', () async {
+    final all = bodies();
+    final p = ForumPageData.fromBody(all[5]!, offset: 0);
+    expectEq(p.id, 373, 'forum_id; 5 и 200 это предки в крошках');
+    expectEq(p.title, 'Багтрекер');
+    expectEq(p.totalTopics, 870);
+    expectEq(p.topics.length, 30);
+    expect(p.hasMore, 'есть следующая страница');
+    expectEq(p.announcements.length, 1);
+    expectEq(p.crumbs.map((c) => c.id).toList(), [5, 200]);
+    final first = p.topics.first;
+    expectEq(first.id, 1106654);
+    expect(first.lastTime > 0, 'время последнего поста');
+
+    final p0 = ForumPageData.fromBody(all[1]!);
+    expectEq(p0.subforums.length, 3);
+    expectEq(p0.topics[2].description, 'Обсуждение и мнения по функционалу');
+    expect(p0.description.startsWith('[b]'), 'описание = BBCode');
+    expect(!p0.hasMore, 'всё влезло (5 из 5)');
+
+    final idx =
+        (all[3]![0] as List)
+            .map((r) => (r as List).cast<Object>())
+            .map(
+              (r) => ForumIndexEntry(
+                r[0] as int,
+                r[1] as String,
+                r[2] as int,
+                r.length > 3 && r[3] is String ? r[3] as String : '',
+              ),
+            )
+            .toList();
+    expect(idx.any((e) => e.isHeader), 'есть заголовки групп (флаг 16)');
+    expectEq(
+      searchForumIndex(idx, 'android игры').first.name,
+      'Android - Игры',
+    );
+    expect(searchForumIndex(idx, 'zzzнет').isEmpty, 'нет совпадений');
+    expect(
+      searchForumIndex(idx, 'android').every((e) => !e.isHeader),
+      'заголовки не в выдаче',
+    );
+  });
+
+  test('поиск: нормализация и все слова запроса', () async {
+    expectEq(normalizeText('  Ёлка   ПАЛКА '), 'елка палка');
+    expect(
+      matchesQuery('Redmi Note 5 Pro: прошивка', 'pro REDMI'),
+      'порядок не важен',
+    );
+    expect(!matchesQuery('Redmi Note', 'redmi pro'), 'нужны все слова');
+    expect(
+      !matchesQuery('что угодно', '   '),
+      'пустой запрос ничего не находит',
+    );
+    expect(matchesQuery('Ёжик', 'ежик'), 'ё = е');
+  });
+
+  test(
+    'API: forumPage, newsList, newsArticle, announcement, profileSummary',
+    () async {
+      final srv = MockServer();
+      final port = await srv.start();
+      final s = await connectSession(
+        memberId: 7,
+        sessionHash: 'good',
+        candidates: [ep(port)],
+      );
+      final c = s.client;
+      final f = await c.forumPage(10, offset: 50, limit: 30);
+      expectEq(f.topics.length, 30);
+      expectEq(f.offset, 50);
+      expect(f.hasMore, '50+30 < 120');
+      expectEq(f.subforums.single.id, 11);
+      final last = await c.forumPage(10, offset: 110, limit: 30);
+      expectEq(last.topics.length, 10);
+      expect(!last.hasMore, 'последняя страница');
+
+      final n = await c.newsList(offset: 90, limit: 30);
+      expectEq(n.total, 95);
+      expectEq(n.items.length, 5);
+      final a = await c.newsArticle(4321);
+      expectEq(a.id, 4321);
+      expectEq(a.title, 'Заголовок');
+      expect(a.text.contains('[attachment]'), 'BBCode с вложением');
+      expectEq(a.images.single.width, 800);
+      expectEq((await c.announcement(1)).title, 'Правила');
+      final me = await c.profileSummary();
+      expectEq([me.memberId, me.nick], [7, 'tester']);
+      expectEq(me.forumPosts, 233);
+      expect(!me.unknownNumbers.containsKey(3), '#3 опознано');
+      expectEq(me.unknownNumbers[5], 20);
+      final raw = await c.raw('nope');
+      expect(raw.status == 4, 'неизвестная команда -> status 4 через raw');
+      await c.close();
+      await srv.stop();
+    },
+  );
+
+  test(
+    'поиск по сети: темы раздела постранично, подразделы, новости',
+    () async {
+      final srv = MockServer();
+      final port = await srv.start();
+      final s = await connectSession(
+        memberId: 7,
+        sessionHash: 'good',
+        candidates: [ep(port)],
+      );
+      final c = s.client;
+      // k % 40 == 7: 7, 47, 87 в разделе 10 (120 тем), страницами по 50
+      final hits =
+          await scanForumTopics(c, 10, 'redmi pro', pageSize: 50).toList();
+      expectEq(hits.map((h) => h.topic.title.split('#').last).toList(), [
+        '7',
+        '47',
+        '87',
+      ]);
+      final progress = <int>[];
+      final deepHits =
+          await scanForumTopics(
+            c,
+            10,
+            'redmi',
+            pageSize: 50,
+            deep: true,
+            onProgress: (p) => progress.add(p.scanned),
+          ).toList();
+      expectEq(deepHits.length, 3, 'в подразделе (3 темы) совпадений нет');
+      expectEq(progress.last, 123, '120 + 3 просмотрено');
+      final first = await scanForumTopics(c, 10, 'redmi').first;
+      expectEq(first.forumId, 10);
+      final news = await scanNews(c, 'hyperos', pageSize: 40).toList();
+      expectEq(news.length, 4, 'k = 3, 33, 63, 93');
+      await c.close();
+      await srv.stop();
+    },
+  );
+
+  // ---------- исследование протокола
+  test(
+    'explore: разбор аргументов, шаблон, отказ на недопустимых типах',
+    () async {
+      expectEq(parseConsoleArgs('[1, "а", [2, 3]]'), [
+        1,
+        'а',
+        [2, 3],
+      ]);
+      expectEq(parseConsoleArgs('  '), <Object>[]);
+      expectEq(
+        expandArgsTemplate('[{id}, {offset}, {limit}]', id: 9, offset: 20),
+        [9, 20, 20],
+      );
+      for (final bad in [
+        '{"a":1}',
+        '[1.5]',
+        '[true]',
+        '[null]',
+        '[3000000000]',
+        'abc',
+      ]) {
+        var threw = false;
+        try {
+          parseConsoleArgs(bad);
+        } on FormatException {
+          threw = true;
+        }
+        expect(threw, 'должно отвергнуть: $bad');
+      }
+    },
+  );
+  test(
+    'explore: эвристика постов находит строки на реальных фикстурах',
+    () async {
+      // строки тем из `fs` выглядят как [id, ..., ts, ..., ник]: проверяем, что
+      // эвристика находит самый длинный список «постоподобных» строк
+      final posts = guessPosts(bodies()[5]!);
+      expectEq(posts.length, 30);
+      expectEq(posts.first.id, 1106654);
+      expect(posts.first.time > 0, 'метка времени найдена');
+      expect(posts.first.text.isNotEmpty, 'самая длинная строка = текст');
+      expect(guessPosts(const [1, 'x']).isEmpty, 'на мусоре пусто');
+      expect(
+        prettyU([
+          1,
+          'x' * 500,
+          [1, 2],
+        ]).contains('…'),
+        'длинные строки режутся',
+      );
+    },
+  );
+
+  test('ссылки: тема, раздел, новость, профиль, чужие сайты', () async {
+    InternalLink k(String u) => classifyLink(u);
+    expectEq(
+      [
+        k('https://4pda.to/forum/index.php?showtopic=123').kind,
+        k('https://4pda.to/forum/index.php?showtopic=123').id,
+      ],
+      [LinkKind.topic, 123],
+    );
+    expectEq(k('https://4pda.to/forum/index.php?s=&showtopic=55&st=40').id, 55);
+    expectEq(
+      k('https://4pda.ru/forum/index.php?showforum=281').kind,
+      LinkKind.forum,
+    );
+    expectEq(
+      k('https://4pda.to/forum/index.php?showuser=77').kind,
+      LinkKind.user,
+    );
+    final n = k('https://4pda.to/2026/11/07/462934/xiaomi-lock/');
+    expectEq([n.kind, n.id], [LinkKind.news, 462934]);
+    expectEq(k('https://example.com/?showtopic=1').kind, LinkKind.external);
+    expectEq(
+      k('https://4pda.to.evil.com/forum/index.php?showtopic=1').kind,
+      LinkKind.external,
+      'поддомены-обманки',
+    );
+    expectEq(
+      k('https://4pda.to/forum/index.php?showtopic=abc').kind,
+      LinkKind.external,
+    );
+    expectEq(k('не ссылка').kind, LinkKind.external);
+    expectEq(userProfileUrl(9), 'https://4pda.to/forum/index.php?showuser=9');
+  });
+  test('explore: изменяющие команды распознаются', () async {
+    for (final c in ['qp', 'mr', 'ta', 'fm', 'ml']) {
+      expect(isMutatingCommand(c), '$c должна блокироваться');
+    }
+    for (final c in ['fi', 'fs', 'sl', 'sa', 'ms', 'ql', 'qt', 'fj', 'mb']) {
+      expect(!isMutatingCommand(c), '$c читающая');
+    }
+  });
+
+  test('подбор аргументов fj: останавливается на первом статусе 0', () async {
+    final srv = MockServer();
+    final port = await srv.start();
+    final s = await connectSession(
+      memberId: 7,
+      sessionHash: 'good',
+      candidates: [ep(port)],
+    );
+    final r = await probeTemplates(
+      s.client,
+      'fj',
+      fjCandidateTemplates,
+      id: 9,
+      pause: Duration.zero,
+    );
+    expectEq(r.last.status, 0);
+    expectEq(
+      r.last.template,
+      '[{id}, 0]',
+      'первый шаблон с двумя аргументами и статусом 0',
+    );
+    expect(r.length < fjCandidateTemplates.length, 'дальше не лезли');
+    expect(r.first.status == 3, 'сначала был статус 3');
+    var threw = false;
+    try {
+      await probeTemplates(s.client, 'qp', ['[1]'], id: 1);
+    } on ArgumentError {
+      threw = true;
+    }
+    expect(threw, 'изменяющие команды не подбираются');
+    await s.client.close();
+    await srv.stop();
+  });
+
+  test('ссылки сайта: репутация, избранное, поиск по нику', () async {
+    expectEq(
+      reputationHistoryUrl(5),
+      'https://4pda.to/forum/index.php?act=rep&view=history&mid=5',
+    );
+    expectEq(
+      userTopicsSearchUrl(
+        'glava_k-1',
+      )!.endsWith('&result=topics&username=glava_k-1'),
+      true,
+    );
+    expectEq(
+      userPostsSearchUrl('abc'),
+      'https://4pda.to/forum/index.php?act=search&source=pst&noform=1&username=abc',
+    );
+    expect(userPostsSearchUrl('Вася') == null, 'кириллица не подставляется');
+    expect(
+      userPostsSearchUrl('a&b=1') == null,
+      'мусор в нике не подставляется',
+    );
+    expectEq(classifyLink(favoritesUrl).kind, LinkKind.external);
+  });
+
+  test('web: windows-1251 и разбор страницы профиля', () async {
+    // «Привет, Ёж!» в windows-1251
+    final bytes = [
+      0xCF,
+      0xF0,
+      0xE8,
+      0xE2,
+      0xE5,
+      0xF2,
+      0x2C,
+      0x20,
+      0xA8,
+      0xE6,
+      0x21,
+      0x98,
+    ];
+    expectEq(decodeCp1251(bytes).substring(0, 11), 'Привет, Ёж!');
+    final html = File(fx('profile_excerpt.html')).readAsStringSync();
+    final p = WebProfile.parse(html)!;
+    expectEq([p.nick, p.title, p.group], ['tester', 'Местный', 'Постоянный']);
+    expectEq(
+      [p.registered, p.lastVisit, p.warnings],
+      ['25.12.24', 'Сегодня, 08:35', '0%'],
+    );
+    expectEq([p.gender, p.city], ['Мужчина', 'Киев']);
+    expectEq([p.reputation, p.topics, p.forumPosts], [34, 1, 235]);
+    expectEq([p.karma, p.sitePosts, p.siteComments], [0, 0, 0]);
+    expectEq(p.devices.length, 3);
+    expectEq(p.devices[0].name, 'Xiaomi 15 Ultra 16/512/1024');
+    expectEq(p.devices[1].note, 'Новый, 4/64 на пломбах заводских');
+    expectEq(p.devices[2].note, '');
+    expectEq(p.contacts.map((c) => c.label).toList(), ['QMS', 'Telegram']);
+    expect(
+      p.about.contains('О себе') && p.about.contains('мой список'),
+      'о себе',
+    );
+    expectEq(p.awards.single.title, 'Релизер - 1');
+    expectEq([p.awards.single.count, p.awards.single.date], [5, '27.08.26']);
+    expectEq(
+      p.awards.single.url,
+      'https://4pda.to/forum/index.php?showtopic=957117',
+    );
+    expect(
+      WebProfile.parse('<html>не профиль</html>') == null,
+      'чужая страница',
+    );
+    expect(
+      pageLooksLoggedIn('<a href="x?act=auth&amp;action=logout&amp;k=1">'),
+      'признак входа',
+    );
+    expect(!pageLooksLoggedIn('<a>Вход</a>'), 'без входа');
+    var threw = false;
+    try {
+      await fetchWebPage(const WebSession(1, 'x'), 'https://evil.example/');
+    } on ArgumentError {
+      threw = true;
+    }
+    expect(threw, 'куки не уходят на чужие хосты');
+  });
+
+  test('web: кодировка по Content-Type', () async {
+    final cp = [0xCF, 0xF0, 0xE8, 0xE2, 0xE5, 0xF2];
+    expectEq(decodeWebBody(cp, 'text/html; charset=windows-1251'), 'Привет');
+    expectEq(decodeWebBody(cp, null), 'Привет');
+    expectEq(
+      decodeWebBody(utf8.encode('Привет'), 'text/html; charset=UTF-8'),
+      'Привет',
+    );
+  });
+
+  // ---------- темы через сайт
+  String dumpBb(List<BbNode> l) {
+    final sb = StringBuffer();
+    for (final n in l) {
+      switch (n) {
+        case BbText(:final text):
+          sb.write(text);
+        case BbTag(:final name, :final arg, :final children):
+          sb.write('[$name${arg == null ? '' : '=$arg'}]');
+          sb.write(dumpBb(children));
+          sb.write('[/$name]');
+      }
+    }
+    return sb.toString();
+  }
+
+  test('HTML: терпимый разбор, сущности, текст', () async {
+    final n = parseHtmlFragment(
+      '<b>a<i>b</b>c</i> &amp; &#1087;&laquo;<br/>x<script>bad()</script>',
+    );
+    expectEq(htmlPlainText(n), 'abc & п«\nx');
+    expectEq(htmlUnescape('&#x41;&nbsp;&bogus;'), 'A &bogus;');
+    expectEq(resolveSiteUrl('//4pda.to/a'), 'https://4pda.to/a');
+    expectEq(resolveSiteUrl('/forum/x'), 'https://4pda.to/forum/x');
+    expectEq(resolveSiteUrl('javascript:void(0)'), null);
+    expectEq(resolveSiteUrl('#top'), null);
+  });
+
+  test('HTML -> BbNode: форматирование, цвета, размеры, списки, цитата, код', () async {
+    String conv(String h) => dumpBb(htmlToBb(parseHtmlFragment(h)));
+    expectEq(conv('<b>да</b> <u>нет</u>'), '[b]да[/b] [u]нет[/u]');
+    expectEq(
+      conv('<span style="color:RoyalBlue"><b>x</b></span>'),
+      '[color=RoyalBlue][b]x[/b][/color]',
+    );
+    expectEq(
+      conv('<span style="font-size:14pt;line-height:100%">t</span>'),
+      '[size=4]t[/size]',
+    );
+    expectEq(
+      conv('<span style="font-size:9px;color:gray;">t</span>'),
+      '[color=gray][size=1]t[/size][/color]',
+    );
+    expectEq(
+      conv('<ul><li>a</li><li>b</li></ul>'),
+      '[list][*]a[/*][*]b[/*][/list]',
+    );
+    expectEq(conv('<ol><li>a</li></ol>'), '[list=1][*]a[/*][/list]');
+    expectEq(conv('a<br />\n<br />b'), 'a\n\nb');
+    expectEq(
+      conv('<a title="Ссылка" href="//4pda.to/x">ссылка</a>'),
+      '[url=https://4pda.to/x]ссылка[/url]',
+    );
+    expectEq(
+      conv('<a href="/x"><img src="i.gif" alt="*" /></a>'),
+      '',
+      'пустая ссылка со значком выброшена',
+    );
+    expectEq(
+      conv('<div align="center"><b>t</b></div>'),
+      '[center][b]t[/b][/center]',
+    );
+    expectEq(
+      conv(
+        '<div class="post-block code box"><div class="block-title"></div><div class="block-body noemoticons">dd if=a<br />of=b</div></div>',
+      ),
+      '[code]dd if=a\nof=b[/code]',
+    );
+    expectEq(
+      conv(
+        '<div class="post-block quote"><div class="block-title">Вася &#064; 21.10.26, 20:57 <a href="/forum/index.php?act=findpost&amp;pid=145623804"><img src="x.gif" alt="*"/></a></div><div class="block-body">текст</div></div>',
+      ),
+      '[quote=name="Вася" date="21.10.26, 20:57" post=145623804]текст[/quote]',
+    );
+    expectEq(
+      conv(
+        '<div class="post-block spoil close"><div class="block-title" title="Открыть"></div><div class="block-body">внутри</div></div>',
+      ),
+      '[spoiler]внутри[/spoiler]',
+    );
+    expectEq(
+      conv(
+        '<div class="post-block spoil close"><div class="block-title">Скрины</div><div class="block-body">x</div></div>',
+      ),
+      '[spoiler=Скрины]x[/spoiler]',
+    );
+    expectEq(
+      conv(
+        '<a class="ipb-attach attach-file" href="https://4pda.to/forum/dl/post/1/a.img"><img src="g.gif" alt="Прикрепленный файл"/>a.img</a> ( 4 МБ )',
+      ),
+      '[url=https://4pda.to/forum/dl/post/1/a.img]a.img[/url] ( 4 МБ )',
+    );
+    expectEq(
+      conv(
+        '<table id="ipb-attach-table-1"><tr><td><a href="https://4pda.to/forum/dl/post/1/p.jpg"><img src="https://4pda.to/s/t.jpg" class="attach" width="250" alt="Прикрепленное изображение"/></a></td></tr></table>',
+      ),
+      '[img]https://4pda.to/s/t.jpg[/img]',
+      'миниатюра вложения без табличной обёртки',
+    );
+    expectEq(
+      conv(
+        '<div class="post-block tbl mod"><div class="block-title">M</div><div class="block-body">стоп</div></div>',
+      ),
+      '[mod]стоп[/mod]',
+    );
+  });
+
+  test('страница темы: шапка, 20 постов, пагинация, поля поста', () async {
+    final p =
+        WebTopicPage.parse(File(fx('topic_page1.html')).readAsStringSync())!;
+    expectEq(p.topicId, 894598);
+    expectEq(
+      p.title,
+      'Redmi Note 5 - Неофициальные прошивки | [Смартфон][Note-series]',
+    );
+    expectEq([p.offset, p.page, p.totalPages], [0, 1, 1826]);
+    expect(p.hasNext, 'есть следующая страница');
+    expect(p.pinned == null, 'на первой странице шапка обычный пост');
+    final first = p.posts.first;
+    expectEq([first.id, first.number, first.authorId], [71648296, 1, 2397201]);
+    expectEq(
+      [first.nick, first.group, first.reputation],
+      ['bullik01', 'Постоянный', 2667],
+    );
+    expectEq(first.time, '23.03.18, 23:50');
+    expect(
+      dumpBb(first.body).startsWith('[size=4][b]Xiaomi Redmi Note 5'),
+      'тело поста разобрано',
+    );
+    final all = p.posts.map((x) => dumpBb(x.body)).join('\n');
+    for (final f in [
+      '[spoiler',
+      '[code]',
+      '[mod]',
+      '[list',
+      '[img]https://4pda.to/s/',
+      '[center]',
+      '[color=',
+    ]) {
+      expect(all.contains(f), 'в постах есть $f');
+    }
+    expect(!all.contains('Прикрепленный файл'), 'значок вложения выброшен');
+    expect(!all.contains('<'), 'в тексте не осталось тегов');
+    expect(
+      p.posts.every((x) => x.nick.isNotEmpty && x.id > 0 && x.number > 0),
+      'у всех постов есть автор, id и номер',
+    );
+  });
+
+  test(
+    'страница темы: дальняя страница, шапка темы отдельно, цитаты, ссылки на посты',
+    () async {
+      final p =
+          WebTopicPage.parse(
+            File(fx('topic_page_mid.html')).readAsStringSync(),
+          )!;
+      expectEq([p.offset, p.page, p.totalPages], [36500, 1826, 1826]);
+      expect(!p.hasNext, 'последняя страница');
+      expectEq(p.pinned?.id, 71648296);
+      expectEq(p.pinned?.number, 1);
+      expectEq(p.posts.first.number, 36502);
+      final all = p.posts.map((x) => dumpBb(x.body)).join('\n');
+      expect(
+        all.contains(
+          '[quote=name="Dredd1976" date="21.10.26, 20:57" post=145623804]',
+        ),
+        'цитата с автором, датой и постом',
+      );
+      expect(
+        !all.contains(
+          '[url=https://4pda.to/forum/index.php?act=findpost&pid=145623804][/url]',
+        ),
+        'пустая ссылка выброшена',
+      );
+      expect(
+        p.posts.any((x) => x.time.startsWith('Вчера') || x.time.contains('.')),
+        'время поста',
+      );
+      expectEq(WebTopicPage.parse('<html>нет постов</html>') == null, true);
+    },
+  );
+
+  test('адреса тем и ссылки на посты', () async {
+    expectEq(
+      topicUrl(topicId: 5),
+      'https://4pda.to/forum/index.php?showtopic=5',
+    );
+    expectEq(
+      topicUrl(topicId: 5, offset: 40),
+      'https://4pda.to/forum/index.php?showtopic=5&st=40',
+    );
+    expectEq(
+      topicUrl(topicId: 5, postId: 9),
+      'https://4pda.to/forum/index.php?showtopic=5&view=findpost&p=9',
+    );
+    expectEq(
+      topicUrl(postId: 9),
+      'https://4pda.to/forum/index.php?act=findpost&pid=9',
+    );
+    final a = classifyLink(
+      'https://4pda.to/forum/index.php?showtopic=894598&view=findpost&p=145769360',
+    );
+    expectEq([a.kind, a.id, a.topicId], [LinkKind.post, 145769360, 894598]);
+    final b = classifyLink(
+      'https://4pda.to/forum/index.php?act=findpost&pid=145623804',
+    );
+    expectEq([b.kind, b.id, b.topicId], [LinkKind.post, 145623804, 0]);
+    expectEq(
+      classifyLink('https://4pda.to/forum/index.php?showtopic=7&st=20').kind,
+      LinkKind.topic,
+    );
+  });
+
+  test('адрес картинки: короткое имя файла из протокола', () async {
+    const n = '3fSV63z0qz1XRKQagHBw6IXn3sz2u99wkJH.jpg';
+    expectEq(siteImageUrl(n), 'https://4pda.to/s/$n');
+    expectEq(siteImageUrl('//4pda.to/s/$n'), 'https://4pda.to/s/$n');
+    expectEq(siteImageUrl('https://x.org/a.png'), 'https://x.org/a.png');
+    expectEq(
+      siteImageUrl('screen.jpg'),
+      'screen.jpg',
+      'короткие имена без токена не трогаем',
+    );
+    expect(
+      isShortImageName(n) && !isShortImageName('01/2397201-22612756.png'),
+      'признак токена',
+    );
+    expect(!isShortImageName('System+Launcher.apk'), 'не картинка');
+  });
+
+  test('QMS: вложение-картинка находится среди полей', () async {
+    const tok = '3fSV6MokHNHWlz1YfKxz2IN8OEE5fvLOx0Ht35rYII0QD.jpg';
+    expectEq(
+      QmsAttachment.fromList([1, 0, 'screen.jpg', 1234, tok, 0, 0]).imageName,
+      tok,
+    );
+    expectEq(
+      QmsAttachment.fromList([1, 0, 'screen.jpg', 1234]).imageName,
+      null,
+    );
+    expectEq(QmsAttachment.fromList([1, 0, tok, 1234]).imageName, tok);
+  });
+
+  test('поиск: «redmi note 5» не находит чужие Redmi', () async {
+    const q = 'redmi note 5';
+    final yes = [
+      'Redmi Note 5 Pro',
+      'Redmi Note 5',
+      'Xiaomi Redmi Note 5 / 5 Pro [Whyred] - Прошивки',
+      'Обсуждение Redmi Note 5 (Global)',
+    ];
+    final no = [
+      'Redmi 5 Plus',
+      'Redmi Note 8 Pro 5G',
+      'Redmi Note 5A Prime',
+      'Redmi Note 7',
+      'Redmi Note 15 Pro',
+      'Poco X3 Pro, Note 5',
+      'Redmi Note 50',
+    ];
+    for (final y in yes) {
+      expect(matchesQuery(y, q), 'должно найти: $y');
+    }
+    for (final n in no) {
+      expect(!matchesQuery(n, q), 'не должно находить: $n');
+    }
+    expect(
+      matchScore('Redmi Note 5 Pro', q) >
+          matchScore('Обсуждение Redmi Note 5 (Global)', q),
+      'фраза с начала выше',
+    );
+    expect(
+      matchScore('Redmi Note 5', q) > matchScore('Note: Redmi, версия 5', q),
+      'фраза подряд выше, чем слова врозь',
+    );
+    expect(
+      matchesQuery('Прошивки для Redmi', 'прошивка redmi'),
+      'русские окончания',
+    );
+    expect(!matchesQuery('Redmi 5', '5a redmi'), 'числа с буквами целиком');
+    final idx = [
+      const ForumIndexEntry(1, 'Redmi Note 5 Pro', 96, ''),
+      const ForumIndexEntry(2, 'Redmi 5 Plus', 96, ''),
+      const ForumIndexEntry(3, 'Обсуждение Redmi Note 5', 96, ''),
+    ];
+    expectEq(searchForumIndex(idx, q).map((e) => e.id).toList(), [
+      1,
+      3,
+    ], 'разделы: лучшие выше, чужие убраны');
+  });
+
+  test(
+    'комментарии к новостям: разбор sa[#13], флаги, дерево и очистка удалённых',
+    () async {
+      final article = NewsArticle.fromBody([
+        464887,
+        1798228800,
+        0,
+        <Object>[],
+        64,
+        1929816,
+        'Автор',
+        3,
+        'https://4pda.to/img.jpg',
+        'Заголовок',
+        'Текст новости',
+        <Object>[],
+        <Object>[],
+        [
+          [
+            100,
+            1798229000,
+            0,
+            10,
+            'Alice',
+            0,
+            'Первый &#128514;',
+            5,
+            'https://4pda.to/a.jpg',
+          ],
+          [101, 1798229100, 32, 11, 'Bob', 100, 'Ответ\r\nс переносом', 2, ''],
+          [
+            102,
+            1798229200,
+            2,
+            12,
+            'DelLeaf',
+            100,
+            'удалено без ответов',
+            0,
+            '',
+          ],
+          [103, 1798229300, 2, 13, 'DelParent', 0, 'удалено с ответом', 0, ''],
+          [
+            104,
+            1798229400,
+            4,
+            14,
+            'Charlie',
+            103,
+            'Ответ на удалённый',
+            -1,
+            '',
+          ],
+          [
+            105,
+            1798229500,
+            0,
+            15,
+            'Orphan',
+            99999,
+            'Сирота идёт в корень',
+            0,
+            '',
+          ],
+        ],
+        <Object>[],
+      ]);
+      expectEq(article.commentsCount, 3, 'счётчик комментариев #7');
+      expectEq(article.comments.length, 6, 'все сырые комментарии');
+      expect(
+        article.comments[0].decodedText == 'Первый 😂',
+        'HTML-сущность эмодзи',
+      );
+      expect(
+        article.comments[1].isEdited && !article.comments[1].isDeleted,
+        'флаг 32 = ред.',
+      );
+      expect(
+        article.comments[1].decodedText == 'Ответ\nс переносом',
+        'CRLF -> LF',
+      );
+      expect(article.comments[2].isDeleted, 'флаг 2 = удалён');
+
+      final tree = article.commentTree;
+      expectEq(
+        [for (final n in tree) n.comment.id],
+        [100, 103, 105],
+        'корни дерева',
+      );
+      expectEq(
+        [for (final n in tree[0].replies) n.comment.id],
+        [101],
+        'удалённый лист 102 отброшен',
+      );
+      expectEq(
+        [for (final n in tree[1].replies) n.comment.id],
+        [104],
+        'удалённый родитель 103 сохранён ради живого ответа 104',
+      );
+      expectEq(tree[0].visibleSubtreeCount, 2, 'видимых в ветке 100');
+      expectEq(
+        tree[1].visibleSubtreeCount,
+        1,
+        'видимых в ветке 103 (без удалённого)',
+      );
+      expectEq(newsArticleUrl(464887), 'https://4pda.to/?p=464887');
+    },
+  );
+
+  var failed = 0;
+  for (final (name, body) in _tests) {
+    try {
+      await body().timeout(const Duration(seconds: 20));
+      stdout.writeln('  ok    $name');
+    } catch (e) {
+      failed++;
+      stdout.writeln('  FAIL  $name\n        $e');
+    }
+  }
+  stdout.writeln(
+    failed == 0
+        ? 'OK: ${_tests.length} тестов'
+        : 'ОШИБКИ: $failed из ${_tests.length}',
+  );
+  exit(failed == 0 ? 0 : 1);
+}

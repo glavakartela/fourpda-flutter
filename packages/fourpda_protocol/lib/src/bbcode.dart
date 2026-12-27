@@ -1,0 +1,336 @@
+/// Разбор BBCode форума 4PDA в дерево (чистый Dart, без Flutter).
+///
+/// Парсер терпимый: незакрытые теги закрываются в конце, лишние закрывающие
+/// игнорируются как текст, неизвестные теги остаются обычным текстом.
+/// Внутри `code`, `codebox`, `php`, `html`, `sql` разбор отключён.
+/// Рендер в виджеты лежит в приложении, здесь только структура.
+library;
+
+/// Узел дерева: либо текст, либо тег с аргументом и детьми.
+sealed class BbNode {
+  const BbNode();
+}
+
+final class BbText extends BbNode {
+  const BbText(this.text);
+  final String text;
+  @override
+  String toString() => 'T($text)';
+}
+
+final class BbTag extends BbNode {
+  BbTag(this.name, this.arg, this.children);
+
+  /// Имя в нижнем регистре.
+  final String name;
+
+  /// Аргумент после `=` (`[color=red]` -> `red`), без внешних кавычек.
+  final String? arg;
+  final List<BbNode> children;
+
+  /// Простой текст внутри (без тегов), для подписей и ссылок без аргумента.
+  String get plainText {
+    final sb = StringBuffer();
+    void walk(List<BbNode> l) {
+      for (final n in l) {
+        switch (n) {
+          case BbText(:final text):
+            sb.write(text);
+          case BbTag(:final children):
+            walk(children);
+        }
+      }
+    }
+
+    walk(children);
+    return sb.toString();
+  }
+
+  @override
+  String toString() =>
+      '[$name${arg == null ? '' : '=$arg'}](${children.join(',')})';
+}
+
+/// Теги, которые парсер понимает как теги. Остальное остаётся текстом.
+const Set<String> knownBbTags = {
+  'b',
+  'i',
+  'u',
+  's',
+  'sub',
+  'sup',
+  'color',
+  'size',
+  'font',
+  'background',
+  'left',
+  'center',
+  'right',
+  'url',
+  'email',
+  'img',
+  'list',
+  '*',
+  'quote',
+  'spoiler',
+  'hide',
+  'offtop',
+  'code',
+  'codebox',
+  'php',
+  'html',
+  'sql',
+  'attachment',
+  'table',
+  'tr',
+  'td',
+  'th',
+  'hr',
+  'mergetime',
+  'snapback',
+  'mod',
+  'ex',
+  'cur',
+  'indent',
+  'numlist',
+};
+
+/// Теги без закрывающей пары.
+const Set<String> _selfClosing = {'hr', '*'};
+
+/// Внутри этих тегов разметка не разбирается.
+const Set<String> _rawTags = {'code', 'codebox', 'php', 'html', 'sql'};
+
+class _Open {
+  _Open(this.name, this.arg, this.raw) : children = [];
+  final String name;
+  final String? arg;
+  final String raw;
+  final List<BbNode> children;
+}
+
+String? _stripQuotes(String? a) {
+  if (a == null) return null;
+  var s = a.trim();
+  if (s.length >= 2 &&
+      ((s.startsWith('"') && s.endsWith('"')) ||
+          (s.startsWith("'") && s.endsWith("'")))) {
+    s = s.substring(1, s.length - 1);
+  }
+  return s;
+}
+
+/// Разобрать [src] в список узлов верхнего уровня.
+List<BbNode> parseBbcode(String src) {
+  final root = _Open('', null, '');
+  final stack = <_Open>[root];
+
+  void addText(String t) {
+    if (t.isEmpty) return;
+    final kids = stack.last.children;
+    if (kids.isNotEmpty && kids.last is BbText) {
+      kids[kids.length - 1] = BbText((kids.last as BbText).text + t);
+    } else {
+      kids.add(BbText(t));
+    }
+  }
+
+  void closeTop() {
+    final o = stack.removeLast();
+    stack.last.children.add(BbTag(o.name, o.arg, o.children));
+  }
+
+  var i = 0;
+  final n = src.length;
+  while (i < n) {
+    final lb = src.indexOf('[', i);
+    if (lb < 0) {
+      addText(src.substring(i));
+      break;
+    }
+    if (lb > i) addText(src.substring(i, lb));
+    final rb = src.indexOf(']', lb + 1);
+    if (rb < 0) {
+      addText(src.substring(lb));
+      break;
+    }
+    final inner = src.substring(lb + 1, rb);
+    final raw = src.substring(lb, rb + 1);
+
+    // Внутри «сырого» тега ищем только его закрытие.
+    final top = stack.last;
+    if (_rawTags.contains(top.name)) {
+      if (inner.toLowerCase() == '/${top.name}') {
+        closeTop();
+      } else {
+        addText('[');
+        i = lb + 1;
+        continue;
+      }
+      i = rb + 1;
+      continue;
+    }
+
+    if (inner.startsWith('/')) {
+      final name = inner.substring(1).trim().toLowerCase();
+      var idx = -1;
+      for (var k = stack.length - 1; k > 0; k--) {
+        if (stack[k].name == name) {
+          idx = k;
+          break;
+        }
+      }
+      if (idx < 0) {
+        addText(raw);
+      } else {
+        while (stack.length > idx + 1) {
+          closeTop();
+        }
+        closeTop();
+      }
+      i = rb + 1;
+      continue;
+    }
+
+    // Открывающий тег: имя до '=' или пробела.
+    final m = RegExp(
+      r'^([a-zA-Z*]+)(?:[=\s](.*))?$',
+      dotAll: true,
+    ).firstMatch(inner);
+    final name = m?.group(1)?.toLowerCase();
+    if (m == null || name == null || !knownBbTags.contains(name)) {
+      addText('[');
+      i = lb + 1;
+      continue;
+    }
+    var arg = m.group(2);
+    if (arg != null && inner.substring(name.length).startsWith('=')) {
+      arg = _stripQuotes(arg);
+    }
+
+    if (name == '*') {
+      // новый пункт закрывает предыдущий, если тот ещё открыт в этом списке
+      var k = stack.length - 1;
+      while (k > 0 && stack[k].name != '*' && stack[k].name != 'list') {
+        k--;
+      }
+      if (k > 0 && stack[k].name == '*') {
+        while (stack.length > k) {
+          closeTop();
+        }
+      }
+      stack.add(_Open(name, null, raw));
+    } else if (_selfClosing.contains(name)) {
+      stack.last.children.add(BbTag(name, arg, []));
+    } else {
+      stack.add(_Open(name, arg, raw));
+    }
+    i = rb + 1;
+  }
+
+  while (stack.length > 1) {
+    closeTop();
+  }
+  return root.children;
+}
+
+/// Разбор цвета BBCode: `#RRGGBB`, `#RGB`, имя CSS. Возвращает ARGB или null.
+int? parseBbColor(String? s) {
+  if (s == null) return null;
+  final v = s.trim().toLowerCase();
+  if (v.isEmpty) return null;
+  if (v.startsWith('#')) {
+    var h = v.substring(1);
+    if (h.length == 3) h = h.split('').map((c) => '$c$c').join();
+    if (h.length != 6) return null;
+    final x = int.tryParse(h, radix: 16);
+    return x == null ? null : 0xFF000000 | x;
+  }
+  final bare = int.tryParse(v, radix: 16);
+  if (bare != null && v.length == 6) return 0xFF000000 | bare;
+  return _cssColors[v];
+}
+
+const Map<String, int> _cssColors = {
+  'black': 0xFF000000,
+  'white': 0xFFFFFFFF,
+  'red': 0xFFFF0000,
+  'green': 0xFF008000,
+  'blue': 0xFF0000FF,
+  'yellow': 0xFFFFFF00,
+  'orange': 0xFFFFA500,
+  'purple': 0xFF800080,
+  'gray': 0xFF808080,
+  'grey': 0xFF808080,
+  'silver': 0xFFC0C0C0,
+  'maroon': 0xFF800000,
+  'navy': 0xFF000080,
+  'teal': 0xFF008080,
+  'olive': 0xFF808000,
+  'lime': 0xFF00FF00,
+  'aqua': 0xFF00FFFF,
+  'cyan': 0xFF00FFFF,
+  'fuchsia': 0xFFFF00FF,
+  'magenta': 0xFFFF00FF,
+  'pink': 0xFFFFC0CB,
+  'brown': 0xFFA52A2A,
+  'gold': 0xFFFFD700,
+  'indigo': 0xFF4B0082,
+  'violet': 0xFFEE82EE,
+  'crimson': 0xFFDC143C,
+  'darkred': 0xFF8B0000,
+  'darkgreen': 0xFF006400,
+  'darkblue': 0xFF00008B,
+  'skyblue': 0xFF87CEEB,
+  'royalblue': 0xFF4169E1,
+  'limegreen': 0xFF32CD32,
+  'coral': 0xFFFF7F50,
+  'tomato': 0xFFFF6347,
+  'orangered': 0xFFFF4500,
+  'darkviolet': 0xFF9400D3,
+  'steelblue': 0xFF4682B4,
+  'firebrick': 0xFFB22222,
+  'darkcyan': 0xFF008B8B,
+  'dodgerblue': 0xFF1E90FF,
+  'mediumblue': 0xFF0000CD,
+  'sienna': 0xFFA0522D,
+  'chocolate': 0xFFD2691E,
+  'seagreen': 0xFF2E8B57,
+  'slategray': 0xFF708090,
+  'darkorange': 0xFFFF8C00,
+  'deeppink': 0xFFFF1493,
+};
+
+/// Размер BBCode `[size=N]`: на 4PDA это 1..7 (как в HTML). Возвращает
+/// множитель к базовому размеру текста.
+double bbSizeScale(String? arg) {
+  final n = int.tryParse((arg ?? '').trim());
+  if (n == null) return 1.0;
+  const scale = {1: 0.7, 2: 0.85, 3: 1.0, 4: 1.2, 5: 1.5, 6: 1.9, 7: 2.4};
+  return scale[n.clamp(1, 7)] ?? 1.0;
+}
+
+/// Заголовок цитаты: `[quote name="Ник" date="..." post=123]` на 4PDA
+/// приходит как `[quote name="..." date="..." post=...]` либо `[quote=Ник]`.
+class QuoteMeta {
+  const QuoteMeta({this.author, this.date, this.postId});
+  final String? author, date;
+  final int? postId;
+}
+
+QuoteMeta parseQuoteMeta(BbTag t) {
+  final a = t.arg;
+  if (a == null) return const QuoteMeta();
+  final rawTag = a;
+  final mName = RegExp(r'name="?([^"\]]+?)"?(?:\s+\w+=|$)').firstMatch(rawTag);
+  final mDate = RegExp(r'date="([^"]*)"').firstMatch(rawTag);
+  final mPost = RegExp(r'post=(\d+)').firstMatch(rawTag);
+  if (mName != null || mDate != null || mPost != null) {
+    return QuoteMeta(
+      author: mName?.group(1),
+      date: mDate?.group(1),
+      postId: mPost == null ? null : int.tryParse(mPost.group(1)!),
+    );
+  }
+  return QuoteMeta(author: a);
+}
