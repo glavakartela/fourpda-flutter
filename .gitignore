@@ -21,6 +21,10 @@ web_probe_out.txt
 .env
 *.jks
 *.keystore
+*.p12
+*.pkcs12
+key.properties
+android/keystore/
 
 # Чужой закрытый код и сборки: декомпилят и APK официального клиента не коммитим
 *.apk

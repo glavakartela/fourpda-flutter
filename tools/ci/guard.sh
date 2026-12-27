@@ -5,7 +5,7 @@
 set -euo pipefail
 fail=0
 
-bad=$(git ls-files | grep -Ei '(\.apk$|\.aab$|\.smali$|(^|/)trace[^/]*\.txt$|\.env$|\.jks$|\.keystore$)' || true)
+bad=$(git ls-files | grep -Ei '(\.apk$|\.aab$|\.smali$|(^|/)trace[^/]*\.txt$|\.env$|\.jks$|\.keystore$|\.p12$|\.pkcs12$|(^|/)key\.properties$)' || true)
 if [ -n "$bad" ]; then
   echo "::error::в репозитории не должно быть этих файлов:"
   echo "$bad"
