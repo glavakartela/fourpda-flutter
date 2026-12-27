@@ -1,0 +1,4 @@
+* text=auto eol=lf
+# бинарные фикстуры нельзя трогать переводами строк (иначе на Windows сломаются)
+*.bin binary
+*.zip binary
