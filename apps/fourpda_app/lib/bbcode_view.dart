@@ -92,6 +92,7 @@ class _Ctx {
 const Set<String> _blockNames = {
   'quote',
   'spoiler',
+  'sp',
   'hide',
   'cut',
   'more',
@@ -286,6 +287,7 @@ class _Renderer {
       case 'quote':
         return _quote(t, ctx);
       case 'spoiler':
+      case 'sp':
       case 'hide':
       case 'cut':
       case 'more':
@@ -316,6 +318,16 @@ class _Renderer {
       case 'url':
       case 'email':
         final href = _href(t);
+        // Если внутри `[url=...]` только `[img]`, клик открывает саму ссылку, а не просмотрщик.
+        if (href != null &&
+            t.children.length == 1 &&
+            t.children.first is BbTag &&
+            (t.children.first as BbTag).name == 'img') {
+          return _imageTag(
+            t.children.first as BbTag,
+            onTapOverride: () => openLink(context, href),
+          );
+        }
         return InkWell(
           onTap: href == null ? null : () => openLink(context, href),
           child: blocks(t.children, ctx),
@@ -328,7 +340,7 @@ class _Renderer {
     }
   }
 
-  Widget _imageTag(BbTag t) {
+  Widget _imageTag(BbTag t, {VoidCallback? onTapOverride}) {
     final inner = t.plainText.trim();
     final arg = (t.arg ?? '').trim();
     // [img=fullUrl]thumbUrl[/img] (из HTML-поста) или [img=https://...]
@@ -346,10 +358,10 @@ class _Renderer {
     } else {
       return const SizedBox.shrink();
     }
-    return _image(displayRaw, fullUrl: fullRaw);
+    return _image(displayRaw, fullUrl: fullRaw, onTapOverride: onTapOverride);
   }
 
-  Widget _image(String raw, {String? fullUrl}) {
+  Widget _image(String raw, {String? fullUrl, VoidCallback? onTapOverride}) {
     final url = normalizeImageUrl(raw);
     final full = fullUrl == null ? null : normalizeImageUrl(fullUrl);
     if (!url.startsWith('http')) {
@@ -358,7 +370,9 @@ class _Renderer {
     return Align(
       alignment: Alignment.centerLeft,
       child: GestureDetector(
-        onTap: () => showImageViewer(context, full ?? url, downloadUrl: full),
+        onTap:
+            onTapOverride ??
+            () => showImageViewer(context, full ?? url, downloadUrl: full),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(6),
           child: ConstrainedBox(
@@ -548,9 +562,12 @@ class _Renderer {
   }
 
   Widget _spoiler(BbTag t, _Ctx ctx) {
+    final arg = (t.arg ?? '').trim();
     final title =
-        (t.arg != null && t.arg!.trim().isNotEmpty)
-            ? t.arg!.trim()
+        arg.isNotEmpty
+            ? (t.name == 'hide' && RegExp(r'^\d+$').hasMatch(arg)
+                ? 'Скрытый текст ($arg)'
+                : arg)
             : (t.name == 'hide' ? 'Скрытый текст' : 'Спойлер');
     return Container(
       decoration: BoxDecoration(
@@ -731,7 +748,7 @@ class _Renderer {
   }
 
   Widget _staffBox(BbTag t, _Ctx ctx) {
-    final (label, color) = switch (t.name) {
+    final (defaultLabel, color) = switch (t.name) {
       'mod' => ('Модератор', cs.errorContainer.withValues(alpha: 0.45)),
       'ex' => ('Внимание', cs.tertiaryContainer.withValues(alpha: 0.55)),
       'cur' => ('Куратор', cs.secondaryContainer.withValues(alpha: 0.55)),
@@ -740,6 +757,10 @@ class _Renderer {
       'tip' => ('Совет', cs.secondaryContainer.withValues(alpha: 0.45)),
       _ => ('Заметка', cs.surfaceContainerHighest.withValues(alpha: 0.7)),
     };
+    final label =
+        (t.arg != null && t.arg!.trim().isNotEmpty)
+            ? t.arg!.trim()
+            : defaultLabel;
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
@@ -877,10 +898,22 @@ class _Renderer {
     return TextDecoration.combine([cur, add]);
   }
 
-  InlineSpan _inline(BbNode n, TextStyle base, [GestureRecognizer? rec]) {
+  InlineSpan _inline(
+    BbNode n,
+    TextStyle base, [
+    GestureRecognizer? rec,
+    bool parseSmileys = true,
+  ]) {
     switch (n) {
       case BbText(:final text):
-        return TextSpan(text: text, recognizer: rec);
+        if (!parseSmileys) return TextSpan(text: text, recognizer: rec);
+        final parts = splitSmileys(text);
+        if (parts.length == 1 && parts.first is BbText) {
+          return TextSpan(text: text, recognizer: rec);
+        }
+        return TextSpan(
+          children: [for (final p in parts) _inline(p, base, rec, false)],
+        );
       case BbTag():
         return _inlineTag(n, base, rec);
     }
@@ -890,6 +923,24 @@ class _Renderer {
     switch (t.name) {
       case 'br':
         return const TextSpan(text: '\n');
+      case 'smiley':
+        final url = normalizeImageUrl(t.plainText.trim());
+        final code = (t.arg ?? '').trim();
+        if (!url.startsWith('http')) {
+          return TextSpan(text: code.isEmpty ? ':)' : code, recognizer: outer);
+        }
+        return WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 1.5),
+            child: NetImage(
+              url,
+              height: 22,
+              fit: BoxFit.contain,
+              errorWidget: Text(code.isEmpty ? ':)' : code, style: base),
+            ),
+          ),
+        );
       case 'anchor':
         return TextSpan(
           children: [for (final c in t.children) _inline(c, base, outer)],
@@ -918,20 +969,32 @@ class _Renderer {
         final kids =
             t.children.isEmpty
                 ? <InlineSpan>[TextSpan(text: href ?? '', recognizer: rec)]
-                : [for (final c in t.children) _inline(c, link, rec)];
+                : [for (final c in t.children) _inline(c, link, rec, false)];
         return TextSpan(style: link, children: kids);
       case 'sub':
       case 'sup':
         final small = (base.fontSize ?? 14) * 0.75;
+        final childStyle = base.copyWith(fontSize: small);
         return WidgetSpan(
           alignment:
               t.name == 'sub'
                   ? PlaceholderAlignment.bottom
                   : PlaceholderAlignment.top,
-          child: Text(t.plainText, style: base.copyWith(fontSize: small)),
+          child: Text.rich(
+            TextSpan(
+              style: childStyle,
+              children: [
+                for (final c in t.children) _inline(c, childStyle, outer),
+              ],
+            ),
+          ),
         );
       case 'snapback':
-        final pid = int.tryParse(t.plainText.trim());
+        final rawId =
+            t.plainText.trim().isNotEmpty
+                ? t.plainText.trim()
+                : (t.arg ?? '').trim();
+        final pid = int.tryParse(rawId);
         GestureRecognizer? rec = outer;
         if (pid != null && pid > 0) {
           final r =
@@ -941,7 +1004,7 @@ class _Renderer {
           rec = r;
         }
         return TextSpan(
-          text: ' ↗${t.plainText.trim()} ',
+          text: rawId.isEmpty ? ' ↗ ' : ' ↗#$rawId ',
           style: base.copyWith(
             color: pid != null ? cs.primary : cs.outline,
             fontWeight: FontWeight.w600,

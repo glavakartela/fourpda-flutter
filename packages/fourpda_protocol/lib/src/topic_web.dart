@@ -465,22 +465,51 @@ List<BbNode> _span(HtmlEl e, List<BbNode> kids) {
 List<BbNode> _anchor(HtmlEl e, List<BbNode> kids) {
   final href = resolveSiteUrl(e.attrs['href']);
   if (href == null) return kids;
-  // миниатюра вложения: показываем превью, а при нажатии открываем полный URL
-  final attachImg =
-      e.children
-          .whereType<HtmlEl>()
-          .where((c) => c.name == 'img' && c.hasClass('attach'))
-          .toList();
-  if (attachImg.isNotEmpty) {
-    final thumbSrc = resolveSiteUrl(attachImg.first.attrs['src']);
-    if (thumbSrc != null) {
+
+  // Значок snapback (`<a href="...findpost&pid=ID"><img alt="*"></a>`) -> кликабельный `[snapback]`.
+  final hasSnapImg = e.children.any(
+    (c) =>
+        c is HtmlEl && c.name == 'img' && (c.attrs['alt'] ?? '').trim() == '*',
+  );
+  if (hasSnapImg) {
+    final pidM = RegExp(r'(?:pid|[?&]p)=(\d+)').firstMatch(href);
+    if (pidM != null) {
       return [
-        BbTag('img', href, [BbText(thumbSrc)]),
+        BbTag('snapback', null, [BbText(pidM.group(1)!)]),
       ];
     }
-    return kids;
+    return const [];
   }
-  // ссылка без текста (значок «к сообщению») ничего не показывает
+
+  // Миниатюра вложения (`<a href="full"><img class="attach" src="thumb"></a>`):
+  // если href ведёт на картинку или `dl/post/` с картинкой — открываем просмотрщик,
+  // иначе оборачиваем картинку в `[url=href]` (например, кнопка скачивания / ссылка).
+  final imgs =
+      e.children.whereType<HtmlEl>().where((c) => c.name == 'img').toList();
+  if (imgs.isNotEmpty && htmlPlainText(e.children).trim().isEmpty) {
+    final img = imgs.first;
+    final thumbSrc = resolveSiteUrl(img.attrs['data-src'] ?? img.attrs['src']);
+    if (thumbSrc != null) {
+      final hrefIsImage =
+          img.hasClass('attach') ||
+          RegExp(
+            r'\.(?:jpe?g|png|gif|webp|bmp)(?:$|\?)',
+            caseSensitive: false,
+          ).hasMatch(href);
+      if (hrefIsImage) {
+        return [
+          BbTag('img', href, [BbText(thumbSrc)]),
+        ];
+      }
+      return [
+        BbTag('url', href, [
+          BbTag('img', null, [BbText(thumbSrc)]),
+        ]),
+      ];
+    }
+  }
+
+  // Ссылка без текста и без картинок ничего не показывает.
   if (htmlPlainText(e.children).trim().isEmpty &&
       !e.children.any(
         (c) => c is HtmlEl && c.name == 'img' && _image(c).isNotEmpty,
@@ -491,18 +520,29 @@ List<BbNode> _anchor(HtmlEl e, List<BbNode> kids) {
 }
 
 List<BbNode> _image(HtmlEl e) {
-  final alt = (e.attrs['alt'] ?? '').trim();
-  final src = resolveSiteUrl(e.attrs['src']);
+  final alt = (e.attrs['alt'] ?? e.attrs['title'] ?? '').trim();
+  // Внутри закрытых спойлеров 4PDA кладёт адрес картинки в `data-src`!
+  final rawSrc =
+      (e.attrs['data-src'] ?? '').trim().isNotEmpty
+          ? e.attrs['data-src']
+          : e.attrs['src'];
+  final src = resolveSiteUrl(rawSrc);
   if (src == null) return const [];
-  // служебные значки: «*», «Прикрепленный файл», пустой alt у иконок
+  // служебные значки: «*», «Прикрепленный файл»
   if (alt == '*' || alt == 'Прикрепленный файл') return const [];
+
   final w = int.tryParse(e.attrs['width'] ?? '');
-  if (w != null && w <= 24 && !e.hasClass('attach')) {
-    // Смайлики: сохраняем текстовое обозначение (`:)`, `:D`), если оно есть.
-    if (alt.isNotEmpty && alt.length <= 16 && !alt.startsWith('http')) {
-      return [BbText(' $alt ')];
-    }
-    return const [];
+  final isSmiley =
+      src.contains('style_emoticons') ||
+      src.contains('/as6yuPiz0p3HexBT/') ||
+      e.hasClass('emoticon') ||
+      e.hasClass('smiley') ||
+      (!e.hasClass('attach') && w != null && w <= 36) ||
+      (alt.startsWith(':') && alt.endsWith(':') && alt.length <= 24);
+  if (isSmiley) {
+    return [
+      BbTag('smiley', alt.isEmpty ? ':)' : alt, [BbText(src)]),
+    ];
   }
   return [
     BbTag('img', null, [BbText(src)]),

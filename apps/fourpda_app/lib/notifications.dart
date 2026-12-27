@@ -72,7 +72,9 @@ class NotificationCenter extends ChangeNotifier {
 
   final Map<int, int> _lastQmsTime = {};
   final Set<String> _knownMentionKeys = {};
-  final Map<int, String> _knownFavSig = {};
+  final Map<int, int> _lastProtoFavTime = {};
+  final Map<int, String> _knownWebFavSig = {};
+  final Set<int> _notifiedFavTopics = {};
 
   void attach(Session? session) {
     detach();
@@ -81,7 +83,9 @@ class NotificationCenter extends ChangeNotifier {
     _baselineDone = false;
     _lastQmsTime.clear();
     _knownMentionKeys.clear();
-    _knownFavSig.clear();
+    _lastProtoFavTime.clear();
+    _knownWebFavSig.clear();
+    _notifiedFavTopics.clear();
 
     final uid = session.memberId;
     if (uid != null && uid > 0) {
@@ -125,12 +129,24 @@ class NotificationCenter extends ChangeNotifier {
     final s = _session;
     if (s == null || !s.authenticated || !s.client.isOpen || _checking) return;
     _checking = true;
+    _notifiedFavTopics.clear();
     try {
       await _checkQms(s);
-      await _checkProtocolFavorites(s);
+      final protoFavUnread = await _checkProtocolFavorites(s);
       await _checkProtocolMentions(s);
+      int? webFavUnread;
       if (s.web != null) {
-        await Future.wait([_checkMentions(s.web!), _checkFavorites(s.web!)]);
+        final results = await Future.wait<int?>([
+          _checkMentions(s.web!),
+          _checkFavorites(s.web!),
+        ]);
+        webFavUnread = results[1];
+      }
+      if (protoFavUnread != null || webFavUnread != null) {
+        _unreadFavorites =
+            (protoFavUnread ?? 0) > (webFavUnread ?? 0)
+                ? (protoFavUnread ?? 0)
+                : (webFavUnread ?? 0);
       }
       _baselineDone = true;
       notifyListeners();
@@ -141,33 +157,42 @@ class NotificationCenter extends ChangeNotifier {
     }
   }
 
-  Future<void> _checkProtocolFavorites(Session s) async {
+  Future<int?> _checkProtocolFavorites(Session s) async {
     try {
       final favs = await s.client.memberFavorites();
       var unread = 0;
       for (final f in favs) {
         if (f.unread) unread++;
-        final sig = '${f.lastTime}|${f.lastAuthor}|${f.unread}';
-        final prev = _knownFavSig[f.topicId];
-        _knownFavSig[f.topicId] = sig;
-        if (prev != null && prev != sig && f.unread && _baselineDone) {
-          _emit(
-            AppNotification(
-              id: 'pfav_${f.topicId}_${f.lastTime}',
-              kind: AppNotificationKind.favorite,
-              title: 'Обновление в избранном',
-              body:
-                  f.lastAuthor.isNotEmpty
-                      ? '${f.title} (${f.lastAuthor})'
-                      : f.title,
-              time: DateTime.now(),
-              topicId: f.topicId,
-            ),
-          );
+        if (f.topicId <= 0 || f.lastTime <= 0) continue;
+        final prev = _lastProtoFavTime[f.topicId];
+        if (prev == null) {
+          _lastProtoFavTime[f.topicId] = f.lastTime;
+          continue;
+        }
+        // Срабатываем ТОЛЬКО при строго более новом времени последнего поста.
+        if (f.lastTime > prev) {
+          _lastProtoFavTime[f.topicId] = f.lastTime;
+          if (f.unread && _baselineDone && _notifiedFavTopics.add(f.topicId)) {
+            _emit(
+              AppNotification(
+                id: 'pfav_${f.topicId}_${f.lastTime}',
+                kind: AppNotificationKind.favorite,
+                title: 'Обновление в избранном',
+                body:
+                    f.lastAuthor.isNotEmpty
+                        ? '${f.title} (${f.lastAuthor})'
+                        : f.title,
+                time: DateTime.now(),
+                topicId: f.topicId,
+              ),
+            );
+          }
         }
       }
-      if (unread > _unreadFavorites) _unreadFavorites = unread;
-    } catch (_) {}
+      return unread;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _checkProtocolMentions(Session s) async {
@@ -233,9 +258,10 @@ class NotificationCenter extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _checkMentions(WebSession web) async {
+  Future<int?> _checkMentions(WebSession web) async {
     try {
       final page = await fetchWebMentions(web);
+      if (!page.loggedIn) return null;
       var unread = 0;
       for (final m in page.items) {
         if (m.unread) unread++;
@@ -260,20 +286,41 @@ class NotificationCenter extends ChangeNotifier {
         }
       }
       _unreadMentions = unread;
-    } catch (_) {}
+      return unread;
+    } catch (_) {
+      return null;
+    }
   }
 
-  Future<void> _checkFavorites(WebSession web) async {
+  /// Нормализует строку времени последнего поста из веб-избранного, убирая
+  /// относительные «Сегодня» / «Вчера», чтобы переход через полночь не вызывал
+  /// ложное уведомление о «новом» сообщении.
+  String _stableWebTime(String raw) {
+    final m = RegExp(r'(\d{2}:\d{2})').firstMatch(raw);
+    return m?.group(1) ?? raw.trim();
+  }
+
+  Future<int?> _checkFavorites(WebSession web) async {
     try {
       final page = await fetchWebFavorites(web);
+      if (!page.loggedIn) return null;
       var unread = 0;
       for (final f in page.items) {
         if (f.unread) unread++;
         if (f.topicId <= 0) continue;
-        final sig = '${f.lastTime}|${f.lastAuthor}|${f.unread}';
-        final prev = _knownFavSig[f.topicId];
-        _knownFavSig[f.topicId] = sig;
-        if (prev != null && prev != sig && f.unread && _baselineDone) {
+        // Если тема уже отслеживается через точный протокольный timestamp (`mf`),
+        // веб-опрос не дублирует и не перезаписывает её сигнатуру.
+        if (_lastProtoFavTime.containsKey(f.topicId)) continue;
+        final stableTime = _stableWebTime(f.lastTime);
+        if (stableTime.isEmpty && f.lastAuthor.isEmpty) continue;
+        final sig = '$stableTime|${f.lastAuthor}';
+        final prev = _knownWebFavSig[f.topicId];
+        _knownWebFavSig[f.topicId] = sig;
+        if (prev != null &&
+            prev != sig &&
+            f.unread &&
+            _baselineDone &&
+            _notifiedFavTopics.add(f.topicId)) {
           _emit(
             AppNotification(
               id: 'fav_${f.topicId}_${DateTime.now().millisecondsSinceEpoch}',
@@ -289,8 +336,10 @@ class NotificationCenter extends ChangeNotifier {
           );
         }
       }
-      _unreadFavorites = unread;
-    } catch (_) {}
+      return unread;
+    } catch (_) {
+      return null;
+    }
   }
 
   void _emit(AppNotification n) {

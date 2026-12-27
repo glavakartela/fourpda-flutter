@@ -10,6 +10,7 @@ export 'src/layout_config.dart';
 export 'src/auth.dart';
 export 'src/qms.dart';
 export 'src/bbcode.dart';
+export 'src/smileys.dart';
 export 'src/content.dart';
 export 'src/search.dart';
 export 'src/explore.dart';

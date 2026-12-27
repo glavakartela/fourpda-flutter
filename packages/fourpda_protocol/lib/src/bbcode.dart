@@ -95,10 +95,12 @@ const Set<String> knownBbTags = {
   '*',
   'quote',
   'spoiler',
+  'sp',
   'hide',
   'cut',
   'more',
   'offtop',
+  'smiley',
   'code',
   'codebox',
   'php',
@@ -159,6 +161,28 @@ class _Open {
   final List<BbNode> children;
 }
 
+/// Находит закрывающую `]` для тега, начавшегося в [openBracket],
+/// игнорируя `]` внутри двойных или одинарных кавычек (например,
+/// `[spoiler="Android 14 [PixelOS]"]`).
+int _findClosingBracket(String src, int openBracket) {
+  String? quote;
+  for (var j = openBracket + 1; j < src.length; j++) {
+    final ch = src.codeUnitAt(j);
+    if (quote != null) {
+      if (ch == quote.codeUnitAt(0)) quote = null;
+      continue;
+    }
+    if (ch == 0x22 || ch == 0x27) {
+      quote = String.fromCharCode(ch);
+    } else if (ch == 0x5D) {
+      return j;
+    } else if (ch == 0x0A) {
+      return src.indexOf(']', openBracket + 1);
+    }
+  }
+  return src.indexOf(']', openBracket + 1);
+}
+
 String? _stripQuotes(String? a) {
   if (a == null) return null;
   var s = a.trim();
@@ -202,7 +226,7 @@ List<BbNode> parseBbcode(String src) {
       break;
     }
     if (lb > i) addText(src.substring(i, lb), raw: inRaw);
-    final rb = src.indexOf(']', lb + 1);
+    final rb = inRaw ? src.indexOf(']', lb + 1) : _findClosingBracket(src, lb);
     if (rb < 0) {
       addText(src.substring(lb), raw: inRaw);
       break;
@@ -234,8 +258,8 @@ List<BbNode> parseBbcode(String src) {
         }
       }
       if (idx < 0) {
-        // Лишний [/attachment] после самозакрытого [attachment=...] не печатаем.
-        if (name != 'attachment') addText(raw);
+        // Лишний [/attachment] или [/*] не печатаем как мусор.
+        if (name != 'attachment' && name != '*') addText(raw);
       } else {
         while (stack.length > idx + 1) {
           closeTop();
@@ -258,8 +282,12 @@ List<BbNode> parseBbcode(String src) {
       continue;
     }
     var arg = m.group(2);
-    if (arg != null && inner.substring(name.length).startsWith('=')) {
-      arg = htmlUnescape(_stripQuotes(arg)!);
+    if (arg != null) {
+      if (inner.substring(name.length).startsWith('=')) {
+        arg = htmlUnescape(_stripQuotes(arg)!);
+      } else {
+        arg = htmlUnescape(arg.trim());
+      }
     }
 
     if (name == '*') {
@@ -370,6 +398,38 @@ const Map<String, int> _cssColors = {
   'slategray': 0xFF708090,
   'darkorange': 0xFFFF8C00,
   'deeppink': 0xFFFF1493,
+  'mediumseagreen': 0xFF3CB371,
+  'forestgreen': 0xFF228B22,
+  'deepskyblue': 0xFF00BFFF,
+  'slateblue': 0xFF6A5ACD,
+  'goldenrod': 0xFFDAA520,
+  'plum': 0xFFDDA0DD,
+  'orchid': 0xFFDA70D6,
+  'turquoise': 0xFF40E0D0,
+  'khaki': 0xFFF0E68C,
+  'salmon': 0xFFFA8072,
+  'peru': 0xFFCD853F,
+  'tan': 0xFFD2B48C,
+  'dimgray': 0xFF696969,
+  'dimgrey': 0xFF696969,
+  'darkgray': 0xFFA9A9A9,
+  'darkgrey': 0xFFA9A9A9,
+  'lightgray': 0xFFD3D3D3,
+  'lightgrey': 0xFFD3D3D3,
+  'lightslategray': 0xFF778899,
+  'midnightblue': 0xFF191970,
+  'blueviolet': 0xFF8A2BE2,
+  'mediumvioletred': 0xFFC71585,
+  'hotpink': 0xFFFF69B4,
+  'springgreen': 0xFF00FF7F,
+  'yellowgreen': 0xFF9ACD32,
+  'cadetblue': 0xFF5F9EA0,
+  'cornflowerblue': 0xFF6495ED,
+  'darkmagenta': 0xFF8B008B,
+  'darkgoldenrod': 0xFFB8860B,
+  'darkolivegreen': 0xFF556B2F,
+  'darkslategray': 0xFF2F4F4F,
+  'rebeccapurple': 0xFF663399,
 };
 
 /// Размер BBCode `[size=N]`: понимает шкалу 4PDA `1..7`, а также `px`, `pt`
@@ -405,9 +465,15 @@ QuoteMeta parseQuoteMeta(BbTag t) {
   final a = t.arg;
   if (a == null) return const QuoteMeta();
   final rawTag = a;
-  final mName = RegExp(r'name="?([^"\]]+?)"?(?:\s+\w+=|$)').firstMatch(rawTag);
-  final mDate = RegExp(r'date="([^"]*)"').firstMatch(rawTag);
-  final mPost = RegExp(r'post=(\d+)').firstMatch(rawTag);
+  final mName =
+      RegExp(r'''name="([^"]*)"''').firstMatch(rawTag) ??
+      RegExp(r"""name='([^']*)'""").firstMatch(rawTag) ??
+      RegExp(r'name=([^\s\]]+)').firstMatch(rawTag);
+  final mDate =
+      RegExp(r'''date="([^"]*)"''').firstMatch(rawTag) ??
+      RegExp(r"""date='([^']*)'""").firstMatch(rawTag) ??
+      RegExp(r'date=([^\s\]]+)').firstMatch(rawTag);
+  final mPost = RegExp(r'''post=["']?(\d+)["']?''').firstMatch(rawTag);
   if (mName != null || mDate != null || mPost != null) {
     return QuoteMeta(
       author: mName?.group(1),
@@ -415,5 +481,5 @@ QuoteMeta parseQuoteMeta(BbTag t) {
       postId: mPost == null ? null : int.tryParse(mPost.group(1)!),
     );
   }
-  return QuoteMeta(author: a);
+  return QuoteMeta(author: _stripQuotes(a));
 }

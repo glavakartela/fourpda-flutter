@@ -2278,6 +2278,63 @@ Future<void> main() async {
       'пешка-пустышка отброшена',
     );
     expectEq(encodeFormCp1251('Привет 4PDA!'), '%CF%F0%E8%E2%E5%F2+4PDA%21');
+
+    // Официальные смайлы 4PDA (`splitSmileys`): :4PDA:, :-) без ложных
+    // срабатываний внутри URL и времени `12:30`.
+    final sm = splitSmileys(
+      'С Новым Годом :4PDA: и :-) в 12:30 https://a.b/c:d',
+    );
+    final smileyTags =
+        sm.whereType<BbTag>().where((t) => t.name == 'smiley').toList();
+    expectEq(smileyTags.length, 2, 'распознаны :4PDA: и :-)');
+    expectEq(smileyTags[0].arg, ':4PDA:');
+    expectEq(
+      smileyTags[0].plainText,
+      'https://4pda.to/s/as6yuPiz0p3HexBT/love_4PDA.gif',
+    );
+    expectEq(smileyTags[1].arg, ':-)');
+
+    // BBCode: квадратные скобки внутри кавычек спойлера, одинарные кавычки в
+    // quote, `data-src` картинка внутри спойлера и snapback-иконка `alt="*"`.
+    final spBracket =
+        parseBbcode('[spoiler="Android 14 [PixelOS]"]Текст[/spoiler]').single
+            as BbTag;
+    expectEq(spBracket.name, 'spoiler');
+    expectEq(spBracket.arg, 'Android 14 [PixelOS]');
+    expectEq(spBracket.plainText, 'Текст');
+
+    final qSingle =
+        parseBbcode(
+              "[quote name='Xin2324' date='27.12.26, 08:18' post='36590']Привет[/quote]",
+            ).single
+            as BbTag;
+    final qm = parseQuoteMeta(qSingle);
+    expectEq(
+      [qm.author, qm.date, qm.postId],
+      ['Xin2324', '27.12.26, 08:18', 36590],
+    );
+
+    final htmlNodes = htmlToBb(
+      parseHtmlFragment(
+        '<a href="/forum/index.php?act=findpost&amp;pid=12345"><img alt="*" src="x.gif"/></a>'
+        '<img data-src="https://4pda.to/s/lazy_spoiler.jpg" src="blank.gif"/>',
+      ),
+    );
+    expect(
+      htmlNodes.any(
+        (n) => n is BbTag && n.name == 'snapback' && n.plainText == '12345',
+      ),
+      'snapback сохранён кликабельным',
+    );
+    expect(
+      htmlNodes.any(
+        (n) =>
+            n is BbTag &&
+            n.name == 'img' &&
+            n.plainText.contains('lazy_spoiler.jpg'),
+      ),
+      'data-src картинка внутри спойлера подхвачена',
+    );
   });
 
   var failed = 0;
