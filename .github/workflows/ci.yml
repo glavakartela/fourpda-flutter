@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: Защита от утечек
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/ci/guard.sh
+
+  dart:
+    name: Dart (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # ubuntu-24.04-arm: та же архитектура, что у Raspberry Pi 4/5 (ARM64)
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: packages/fourpda_protocol
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - run: dart pub get
+      - name: Формат
+        if: matrix.os == 'ubuntu-latest'
+        run: dart format --output=none --set-exit-if-changed .
+      - run: dart analyze --fatal-infos
+      - run: dart run test/run_tests.dart
+
+  flutter:
+    name: Flutter анализ и тесты
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/fourpda_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Формат
+        run: dart format --output=none --set-exit-if-changed lib test
+      - run: dart analyze
+      - name: Виджет-тесты
+        run: XDG_CONFIG_HOME="$(mktemp -d)" flutter test
+
+  python:
+    name: Python (кодек и проба)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tools/fourpda_codec.py
+      - run: python tools/test_probe_mock.py
+
+  interop:
+    name: Dart <-> Python совместимость
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Фикстуры совпадают с Python-эталоном
+        run: python tools/check_interop.py fixtures packages/fourpda_protocol/test/fixtures
+      - name: Кадры, собранные Dart, читает Python
+        working-directory: packages/fourpda_protocol
+        run: |
+          dart pub get
+          dart run tool/emit_frames.dart > "$RUNNER_TEMP/frames.txt"
+          python ../../tools/check_interop.py frames "$RUNNER_TEMP/frames.txt"
