@@ -260,6 +260,23 @@ List<BbNode> _convertEl(HtmlEl e) {
       return [const BbText('\n')];
     case 'hr':
       return [BbTag('hr', null, [])];
+    case 'p':
+      return kids.isEmpty ? const [] : [_wrap('p', null, kids)];
+    case 'h1':
+    case 'h2':
+    case 'h3':
+    case 'h4':
+    case 'h5':
+    case 'h6':
+      return [_wrap(e.name, null, kids)];
+    case 'blockquote':
+      return [_wrap('quote', null, kids)];
+    case 'pre':
+      return [
+        _wrap('code', null, [BbText(htmlPlainText(e.children))]),
+      ];
+    case 'code':
+      return [_wrap('tt', null, kids)];
     case 'b':
     case 'strong':
       return [_wrap('b', null, kids)];
@@ -267,6 +284,7 @@ List<BbNode> _convertEl(HtmlEl e) {
     case 'em':
       return [_wrap('i', null, kids)];
     case 'u':
+    case 'ins':
       return [_wrap('u', null, kids)];
     case 's':
     case 'strike':
@@ -278,6 +296,26 @@ List<BbNode> _convertEl(HtmlEl e) {
       return [_wrap('sup', null, kids)];
     case 'center':
       return [_wrap('center', null, kids)];
+    case 'iframe':
+      final src = resolveSiteUrl(e.attrs['src']);
+      if (src == null) return const [];
+      if (src.contains('youtube.com') || src.contains('youtu.be')) {
+        return [
+          _wrap('youtube', null, [BbText(src)]),
+        ];
+      }
+      return [
+        _wrap('video', null, [BbText(src)]),
+      ];
+    case 'video':
+    case 'audio':
+      final src = resolveSiteUrl(e.attrs['src']);
+      if (src != null) {
+        return [
+          _wrap(e.name, null, [BbText(src)]),
+        ];
+      }
+      return kids;
     case 'font':
       var r = kids;
       final size = e.attrs['size'];
@@ -362,11 +400,21 @@ List<BbNode> _span(HtmlEl e, List<BbNode> kids) {
 List<BbNode> _anchor(HtmlEl e, List<BbNode> kids) {
   final href = resolveSiteUrl(e.attrs['href']);
   if (href == null) return kids;
-  // миниатюра вложения: показываем картинку, а не ссылку
-  final hasImg = e.children.any(
-    (c) => c is HtmlEl && c.name == 'img' && c.hasClass('attach'),
-  );
-  if (hasImg) return kids;
+  // миниатюра вложения: показываем превью, а при нажатии открываем полный URL
+  final attachImg =
+      e.children
+          .whereType<HtmlEl>()
+          .where((c) => c.name == 'img' && c.hasClass('attach'))
+          .toList();
+  if (attachImg.isNotEmpty) {
+    final thumbSrc = resolveSiteUrl(attachImg.first.attrs['src']);
+    if (thumbSrc != null) {
+      return [
+        BbTag('img', href, [BbText(thumbSrc)]),
+      ];
+    }
+    return kids;
+  }
   // ссылка без текста (значок «к сообщению») ничего не показывает
   if (htmlPlainText(e.children).trim().isEmpty &&
       !e.children.any(
@@ -378,13 +426,19 @@ List<BbNode> _anchor(HtmlEl e, List<BbNode> kids) {
 }
 
 List<BbNode> _image(HtmlEl e) {
-  final alt = e.attrs['alt'] ?? '';
+  final alt = (e.attrs['alt'] ?? '').trim();
   final src = resolveSiteUrl(e.attrs['src']);
   if (src == null) return const [];
   // служебные значки: «*», «Прикрепленный файл», пустой alt у иконок
   if (alt == '*' || alt == 'Прикрепленный файл') return const [];
   final w = int.tryParse(e.attrs['width'] ?? '');
-  if (w != null && w <= 24 && !e.hasClass('attach')) return const [];
+  if (w != null && w <= 24 && !e.hasClass('attach')) {
+    // Смайлики: сохраняем текстовое обозначение (`:)`, `:D`), если оно есть.
+    if (alt.isNotEmpty && alt.length <= 16 && !alt.startsWith('http')) {
+      return [BbText(' $alt ')];
+    }
+    return const [];
+  }
   return [
     BbTag('img', null, [BbText(src)]),
   ];
@@ -395,9 +449,23 @@ List<BbNode> _div(HtmlEl e, List<BbNode> kids) {
   if (e.hasClass('post-edit-reason')) {
     return [const BbText('\n'), _wrap('offtop', null, kids)];
   }
+  final style = (e.attrs['style'] ?? '').toLowerCase();
   final align = (e.attrs['align'] ?? '').toLowerCase();
-  if (align == 'center') return [_wrap('center', null, kids)];
-  if (align == 'right') return [_wrap('right', null, kids)];
+  if (align == 'center' ||
+      style.contains('text-align:center') ||
+      style.contains('text-align: center')) {
+    return [_wrap('center', null, kids)];
+  }
+  if (align == 'right' ||
+      style.contains('text-align:right') ||
+      style.contains('text-align: right')) {
+    return [_wrap('right', null, kids)];
+  }
+  if (align == 'justify' ||
+      style.contains('text-align:justify') ||
+      style.contains('text-align: justify')) {
+    return [_wrap('justify', null, kids)];
+  }
   if (align == 'left') return [_wrap('left', null, kids)];
   return kids;
 }
@@ -454,8 +522,11 @@ List<BbNode> _postBlock(HtmlEl e) {
     return [_wrap('quote', parts.isEmpty ? null : parts.join(' '), bodyKids)];
   }
   if (e.hasClass('tbl')) {
-    final isMod = e.hasClass('mod') || titleText == 'M';
-    return [_wrap(isMod ? 'mod' : 'ex', null, bodyKids)];
+    if (e.hasClass('mod') || titleText == 'M')
+      return [_wrap('mod', null, bodyKids)];
+    if (e.hasClass('cur') || titleText == 'K')
+      return [_wrap('cur', null, bodyKids)];
+    return [_wrap('ex', null, bodyKids)];
   }
   return _convertList(e.children);
 }

@@ -435,6 +435,33 @@ extension ContentApi on FourpdaClient {
     }
     return out;
   }
+
+  /// Избранные темы аккаунта напрямую по протоколу: `mf [offset, limit]`.
+  /// Работает без веб-куки (в отличие от `act=fav`).
+  Future<List<ProtocolFavorite>> memberFavorites({
+    int offset = 0,
+    int limit = 100,
+  }) async {
+    final b = _ok(await call('mf', [offset, limit]), 'mf');
+    final rows = _rows(b, 1).toList();
+    final out = <ProtocolFavorite>[];
+    for (final r in rows) {
+      final fav = ProtocolFavorite.tryFromList(r);
+      if (fav != null) out.add(fav);
+    }
+    return out;
+  }
+
+  /// Упоминания аккаунта по протоколу: `mn [sinceTs, 0, 0]`.
+  Future<List<ProtocolMention>> memberMentions({int sinceTs = 0}) async {
+    final b = _ok(await call('mn', [sinceTs, 0, 0]), 'mn');
+    final out = <ProtocolMention>[];
+    for (final r in _rows(b, 4)) {
+      final m = ProtocolMention.tryFromList(r);
+      if (m != null) out.add(m);
+    }
+    return out;
+  }
 }
 
 /// Закладка из протокольной синхронизации `mb`.
@@ -447,4 +474,113 @@ class ServerBookmark {
   final int id;
   final String title;
   final String url;
+}
+
+/// Избранная тема из протокольного ответа `mf`.
+class ProtocolFavorite {
+  const ProtocolFavorite({
+    required this.topicId,
+    required this.title,
+    required this.description,
+    required this.lastAuthor,
+    required this.lastTime,
+    required this.unread,
+    required this.pinned,
+  });
+
+  final int topicId, lastTime;
+  final String title, description, lastAuthor;
+  final bool unread, pinned;
+
+  static ProtocolFavorite? tryFromList(List<Object> r) {
+    if (r.length < 2) return null;
+    // Вариант A (как TopicRow из `fs`): [topicId, title, desc, flags, replies, lastTs, lastAuthorId, lastAuthor]
+    if (r[0] is int && r[1] is String && (r[1] as String).isNotEmpty) {
+      final flags = _i(r, 3);
+      return ProtocolFavorite(
+        topicId: r[0] as int,
+        title: r[1] as String,
+        description: _s(r, 2),
+        lastAuthor: _s(r, 7),
+        lastTime: _i(r, 5),
+        unread: (flags & 1) != 0,
+        pinned: (flags & 2) != 0,
+      );
+    }
+    // Вариант B: [favId, topicId, title, ...] — ищем id темы и заголовок.
+    int topicId = 0;
+    String title = '';
+    String lastAuthor = '';
+    int lastTime = 0;
+    for (var i = 0; i < r.length; i++) {
+      final v = r[i];
+      if (v is int && topicId == 0 && v > 0 && v < 100000000) {
+        // Если первых два числа — второе обычно topicId.
+        topicId =
+            (i == 0 && r.length > 1 && r[1] is int && (r[1] as int) > 0)
+                ? r[1] as int
+                : v;
+      } else if (v is int && v >= 1000000000 && v <= 4000000000) {
+        if (v > lastTime) lastTime = v;
+      } else if (v is String && v.trim().isNotEmpty) {
+        if (title.isEmpty) {
+          title = v.trim();
+        } else {
+          lastAuthor = v.trim();
+        }
+      }
+    }
+    if (topicId <= 0 || title.isEmpty) return null;
+    return ProtocolFavorite(
+      topicId: topicId,
+      title: title,
+      description: '',
+      lastAuthor: lastAuthor,
+      lastTime: lastTime,
+      unread: false,
+      pinned: false,
+    );
+  }
+}
+
+/// Упоминание из протокольного ответа `mn`.
+class ProtocolMention {
+  const ProtocolMention({
+    required this.topicId,
+    required this.postId,
+    required this.title,
+    required this.author,
+    required this.time,
+  });
+
+  final int topicId, postId, time;
+  final String title, author;
+
+  static ProtocolMention? tryFromList(List<Object> r) {
+    if (r.isEmpty) return null;
+    int topicId = 0, postId = 0, time = 0;
+    final strings = <String>[];
+    final smallInts = <int>[];
+    for (final v in r) {
+      if (v is int) {
+        if (v >= 1000000000 && v <= 4000000000) {
+          time = v;
+        } else if (v > 0) {
+          smallInts.add(v);
+        }
+      } else if (v is String && v.trim().isNotEmpty) {
+        strings.add(v.trim());
+      }
+    }
+    if (strings.isEmpty && smallInts.isEmpty) return null;
+    if (smallInts.isNotEmpty) topicId = smallInts.first;
+    if (smallInts.length >= 2) postId = smallInts[1];
+    return ProtocolMention(
+      topicId: topicId,
+      postId: postId,
+      title: strings.isNotEmpty ? strings.first : 'Упоминание',
+      author: strings.length > 1 ? strings.last : '',
+      time: time,
+    );
+  }
 }

@@ -1350,10 +1350,17 @@ Future<void> main() async {
       userPostsSearchUrl('abc'),
       'https://4pda.to/forum/index.php?act=search&source=pst&noform=1&username=abc',
     );
-    expect(userPostsSearchUrl('Вася') == null, 'кириллица не подставляется');
+    expect(
+      userPostsSearchUrl('Вася')!.endsWith('&username=%C2%E0%F1%FF'),
+      'кириллица кодируется в windows-1251',
+    );
     expect(
       userPostsSearchUrl('a&b=1') == null,
       'мусор в нике не подставляется',
+    );
+    expectEq(
+      classifyLink('https://4pda.to/forum/index.php?act=qms&mid=42').kind,
+      LinkKind.qmsContact,
     );
     expectEq(classifyLink(favoritesUrl).kind, LinkKind.favorites);
     expectEq(classifyLink(mentionsUrl).kind, LinkKind.mentions);
@@ -1534,7 +1541,7 @@ Future<void> main() async {
       conv(
         '<table id="ipb-attach-table-1"><tr><td><a href="https://4pda.to/forum/dl/post/1/p.jpg"><img src="https://4pda.to/s/t.jpg" class="attach" width="250" alt="Прикрепленное изображение"/></a></td></tr></table>',
       ),
-      '[img]https://4pda.to/s/t.jpg[/img]',
+      '[img=https://4pda.to/forum/dl/post/1/p.jpg]https://4pda.to/s/t.jpg[/img]',
       'миниатюра вложения без табличной обёртки',
     );
     expectEq(
@@ -1962,6 +1969,49 @@ Future<void> main() async {
       [mentions.items.first.topicId, mentions.items.first.postId],
       [500, 9001],
     );
+
+    // Объявления сайта из globalmesscontent не должны попадать в темы пользователя!
+    final searchWithAnn = WebSearchPageData.parse('''
+      <title>Поиск - 4PDA</title>
+      <div id="go_1"><h4>Объявления</h4>
+        <div class="globalmesscontent">
+          <a href="https://4pda.to/forum/index.php?showtopic=1130816">С наступающим Новым Годом!</a>
+        </div>
+      </div>
+      <div id="navstrip"><a href="index.php?act=idx">4PDA</a></div>
+      <table class="ipbtable">
+        <tr><td><a href="https://4pda.to/forum/index.php?showtopic=777">Моя тема про Android</a></td></tr>
+      </table>
+    ''');
+    expectEq(searchWithAnn.hits.length, 1, 'только тема пользователя');
+    expectEq(searchWithAnn.hits.single.title, 'Моя тема про Android');
+    expectEq(
+      searchWithAnn.announcements.length,
+      1,
+      'объявление вынесено отдельно',
+    );
+    expectEq(
+      searchWithAnn.announcements.single.title,
+      'С наступающим Новым Годом!',
+    );
+
+    // Самозакрытие [attachment="1:dummy"], HTML-сущности, youtube, rgb, size px.
+    final bb = parseBbcode(
+      'До [attachment="1:dummy"] После &nbsp; &#8594; [youtube]dQw4w9WgXcQ[/youtube] [h2]Заголовок[/h2]',
+    );
+    expect(
+      bb.any(
+        (n) => n is BbText && n.text.contains('После') && n.text.contains('→'),
+      ),
+      'текст после [attachment="1:dummy"] не съеден и сущности декодированы',
+    );
+    expect(
+      bb.any((n) => n is BbTag && n.name == 'youtube'),
+      'тег youtube распознан',
+    );
+    expect(bb.any((n) => n is BbTag && n.name == 'h2'), 'тег h2 распознан');
+    expectEq(parseBbColor('rgb(255, 0, 128)'), 0xFFFF0080);
+    expect(bbSizeScale('14px') == 1.0 && bbSizeScale('150%') == 1.5);
   });
 
   var failed = 0;

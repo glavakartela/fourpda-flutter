@@ -3,8 +3,10 @@
 /// Парсер терпимый: незакрытые теги закрываются в конце, лишние закрывающие
 /// игнорируются как текст, неизвестные теги остаются обычным текстом.
 /// Внутри `code`, `codebox`, `php`, `html`, `sql` разбор отключён.
-/// Рендер в виджеты лежит в приложении, здесь только структура.
+/// В обычном тексте подставляются HTML-сущности (`&nbsp;`, `&#128514;` и т. п.).
 library;
+
+import 'topic_web.dart' show htmlUnescape;
 
 /// Узел дерева: либо текст, либо тег с аргументом и детьми.
 sealed class BbNode {
@@ -54,11 +56,18 @@ final class BbTag extends BbNode {
 /// Теги, которые парсер понимает как теги. Остальное остаётся текстом.
 const Set<String> knownBbTags = {
   'b',
+  'strong',
   'i',
+  'em',
   'u',
+  'ins',
   's',
+  'strike',
+  'del',
   'sub',
   'sup',
+  'tt',
+  'mono',
   'color',
   'size',
   'font',
@@ -66,14 +75,29 @@ const Set<String> knownBbTags = {
   'left',
   'center',
   'right',
+  'justify',
   'url',
   'email',
   'img',
+  'youtube',
+  'video',
+  'rutube',
+  'vk',
+  'vimeo',
+  'coub',
+  'media',
+  'audio',
   'list',
+  'numlist',
+  'ul',
+  'ol',
+  'li',
   '*',
   'quote',
   'spoiler',
   'hide',
+  'cut',
+  'more',
   'offtop',
   'code',
   'codebox',
@@ -81,22 +105,48 @@ const Set<String> knownBbTags = {
   'html',
   'sql',
   'attachment',
+  'gallery',
   'table',
+  'thead',
+  'tbody',
+  'tfoot',
   'tr',
   'td',
   'th',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'p',
   'hr',
+  'br',
+  'anchor',
   'mergetime',
   'snapback',
   'mod',
   'ex',
   'cur',
+  'note',
+  'warning',
+  'info',
+  'tip',
   'indent',
-  'numlist',
+  'user',
+  'member',
+  'topic',
+  'post',
+  'forum',
+  'news',
+  'devdb',
 };
 
 /// Теги без закрывающей пары.
-const Set<String> _selfClosing = {'hr', '*'};
+const Set<String> _selfClosing = {'hr', 'br', '*'};
+
+/// Теги-списки, внутри которых `[*]` закрывает предыдущий пункт.
+const Set<String> _listContainers = {'list', 'numlist', 'ul', 'ol'};
 
 /// Внутри этих тегов разметка не разбирается.
 const Set<String> _rawTags = {'code', 'codebox', 'php', 'html', 'sql'};
@@ -125,13 +175,14 @@ List<BbNode> parseBbcode(String src) {
   final root = _Open('', null, '');
   final stack = <_Open>[root];
 
-  void addText(String t) {
+  void addText(String t, {bool raw = false}) {
     if (t.isEmpty) return;
+    final val = raw ? t : htmlUnescape(t);
     final kids = stack.last.children;
     if (kids.isNotEmpty && kids.last is BbText) {
-      kids[kids.length - 1] = BbText((kids.last as BbText).text + t);
+      kids[kids.length - 1] = BbText((kids.last as BbText).text + val);
     } else {
-      kids.add(BbText(t));
+      kids.add(BbText(val));
     }
   }
 
@@ -140,18 +191,20 @@ List<BbNode> parseBbcode(String src) {
     stack.last.children.add(BbTag(o.name, o.arg, o.children));
   }
 
+  final lowerSrc = src.toLowerCase();
   var i = 0;
   final n = src.length;
   while (i < n) {
     final lb = src.indexOf('[', i);
+    final inRaw = _rawTags.contains(stack.last.name);
     if (lb < 0) {
-      addText(src.substring(i));
+      addText(src.substring(i), raw: inRaw);
       break;
     }
-    if (lb > i) addText(src.substring(i, lb));
+    if (lb > i) addText(src.substring(i, lb), raw: inRaw);
     final rb = src.indexOf(']', lb + 1);
     if (rb < 0) {
-      addText(src.substring(lb));
+      addText(src.substring(lb), raw: inRaw);
       break;
     }
     final inner = src.substring(lb + 1, rb);
@@ -160,10 +213,10 @@ List<BbNode> parseBbcode(String src) {
     // Внутри «сырого» тега ищем только его закрытие.
     final top = stack.last;
     if (_rawTags.contains(top.name)) {
-      if (inner.toLowerCase() == '/${top.name}') {
+      if (inner.trim().toLowerCase() == '/${top.name}') {
         closeTop();
       } else {
-        addText('[');
+        addText('[', raw: true);
         i = lb + 1;
         continue;
       }
@@ -181,7 +234,8 @@ List<BbNode> parseBbcode(String src) {
         }
       }
       if (idx < 0) {
-        addText(raw);
+        // Лишний [/attachment] после самозакрытого [attachment=...] не печатаем.
+        if (name != 'attachment') addText(raw);
       } else {
         while (stack.length > idx + 1) {
           closeTop();
@@ -192,9 +246,9 @@ List<BbNode> parseBbcode(String src) {
       continue;
     }
 
-    // Открывающий тег: имя до '=' или пробела.
+    // Открывающий тег: имя (буквы/цифры/*/_/-) до '=' или пробела.
     final m = RegExp(
-      r'^([a-zA-Z*]+)(?:[=\s](.*))?$',
+      r'^([a-zA-Z0-9*_-]+)(?:[=\s](.*))?$',
       dotAll: true,
     ).firstMatch(inner);
     final name = m?.group(1)?.toLowerCase();
@@ -205,13 +259,15 @@ List<BbNode> parseBbcode(String src) {
     }
     var arg = m.group(2);
     if (arg != null && inner.substring(name.length).startsWith('=')) {
-      arg = _stripQuotes(arg);
+      arg = htmlUnescape(_stripQuotes(arg)!);
     }
 
     if (name == '*') {
       // новый пункт закрывает предыдущий, если тот ещё открыт в этом списке
       var k = stack.length - 1;
-      while (k > 0 && stack[k].name != '*' && stack[k].name != 'list') {
+      while (k > 0 &&
+          stack[k].name != '*' &&
+          !_listContainers.contains(stack[k].name)) {
         k--;
       }
       if (k > 0 && stack[k].name == '*') {
@@ -221,6 +277,11 @@ List<BbNode> parseBbcode(String src) {
       }
       stack.add(_Open(name, null, raw));
     } else if (_selfClosing.contains(name)) {
+      stack.last.children.add(BbTag(name, arg, []));
+    } else if (name == 'attachment' &&
+        (arg != null || lowerSrc.indexOf('[/attachment]', rb + 1) < 0)) {
+      // На 4PDA `[attachment="1:dummy"]` и `[attachment=123:file]` не имеют
+      // закрывающего тега; без самозакрытия они съедают остаток текста!
       stack.last.children.add(BbTag(name, arg, []));
     } else {
       stack.add(_Open(name, arg, raw));
@@ -234,7 +295,8 @@ List<BbNode> parseBbcode(String src) {
   return root.children;
 }
 
-/// Разбор цвета BBCode: `#RRGGBB`, `#RGB`, имя CSS. Возвращает ARGB или null.
+/// Разбор цвета BBCode: `#RRGGBB`, `#RGB`, `rgb(r,g,b)`, `rgba(...)`, CSS имя.
+/// Возвращает ARGB или null.
 int? parseBbColor(String? s) {
   if (s == null) return null;
   final v = s.trim().toLowerCase();
@@ -245,6 +307,15 @@ int? parseBbColor(String? s) {
     if (h.length != 6) return null;
     final x = int.tryParse(h, radix: 16);
     return x == null ? null : 0xFF000000 | x;
+  }
+  final rgb = RegExp(
+    r'^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*[\d.]+)?\s*\)$',
+  ).firstMatch(v);
+  if (rgb != null) {
+    final r = int.parse(rgb.group(1)!).clamp(0, 255);
+    final g = int.parse(rgb.group(2)!).clamp(0, 255);
+    final b = int.parse(rgb.group(3)!).clamp(0, 255);
+    return 0xFF000000 | (r << 16) | (g << 8) | b;
   }
   final bare = int.tryParse(v, radix: 16);
   if (bare != null && v.length == 6) return 0xFF000000 | bare;
@@ -301,13 +372,25 @@ const Map<String, int> _cssColors = {
   'deeppink': 0xFFFF1493,
 };
 
-/// Размер BBCode `[size=N]`: на 4PDA это 1..7 (как в HTML). Возвращает
-/// множитель к базовому размеру текста.
+/// Размер BBCode `[size=N]`: понимает шкалу 4PDA `1..7`, а также `px`, `pt`
+/// и проценты (`120%`).
 double bbSizeScale(String? arg) {
-  final n = int.tryParse((arg ?? '').trim());
-  if (n == null) return 1.0;
-  const scale = {1: 0.7, 2: 0.85, 3: 1.0, 4: 1.2, 5: 1.5, 6: 1.9, 7: 2.4};
-  return scale[n.clamp(1, 7)] ?? 1.0;
+  final raw = (arg ?? '').trim().toLowerCase();
+  if (raw.isEmpty) return 1.0;
+  final n = int.tryParse(raw);
+  if (n != null) {
+    const scale = {1: 0.7, 2: 0.85, 3: 1.0, 4: 1.2, 5: 1.5, 6: 1.9, 7: 2.4};
+    return scale[n.clamp(1, 7)] ?? 1.0;
+  }
+  final m = RegExp(r'^([\d.]+)\s*(px|pt|%)$').firstMatch(raw);
+  if (m != null) {
+    final v = double.tryParse(m.group(1)!) ?? 14;
+    final u = m.group(2)!;
+    if (u == '%') return (v / 100.0).clamp(0.6, 2.4);
+    if (u == 'pt') return (v / 11.0).clamp(0.6, 2.4);
+    return (v / 14.0).clamp(0.6, 2.4);
+  }
+  return 1.0;
 }
 
 /// Заголовок цитаты: `[quote name="Ник" date="..." post=123]` на 4PDA

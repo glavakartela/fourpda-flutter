@@ -1,6 +1,6 @@
-/// Разбор ссылок 4PDA: куда они ведут внутри приложения.
-library;
+import 'cp1251.dart';
 
+/// Разбор ссылок 4PDA: куда они ведут внутри приложения.
 enum LinkKind {
   topic,
   forum,
@@ -10,6 +10,7 @@ enum LinkKind {
   reputation,
   favorites,
   mentions,
+  qmsContact,
   devdb,
   attachment,
   search,
@@ -39,7 +40,7 @@ final RegExp _devdbPath = RegExp(r'^/devdb/([^/?#]+)(?:/|$)');
 
 /// Нормализует относительную или http-ссылку 4PDA к `https://4pda.to/...`.
 String normalizeFourpdaUrl(String url) {
-  final u = url.trim();
+  final u = url.trim().replaceAll('&amp;', '&');
   if (u.startsWith('//')) return 'https:$u';
   if (u.startsWith('/')) return 'https://4pda.to$u';
   if (u.startsWith('forum/')) return 'https://4pda.to/$u';
@@ -92,6 +93,10 @@ InternalLink classifyLink(String url) {
     final mid = num('mid') ?? 0;
     if (mid > 0) return InternalLink(LinkKind.reputation, mid, u);
   }
+  if (act == 'qms') {
+    final mid = num('mid') ?? 0;
+    if (mid > 0) return InternalLink(LinkKind.qmsContact, mid, u);
+  }
   if (act == 'fav') return InternalLink(LinkKind.favorites, 0, u);
   if (act == 'mentions') return InternalLink(LinkKind.mentions, 0, u);
   if (act == 'search') return InternalLink(LinkKind.search, 0, u);
@@ -128,13 +133,44 @@ String reputationHistoryUrl(int memberId, {int offset = 0}) =>
 const String favoritesUrl = 'https://4pda.to/forum/index.php?act=fav';
 const String mentionsUrl = 'https://4pda.to/forum/index.php?act=mentions';
 
-/// Поиск тем и постов пользователя на сайте.
+/// Поиск тем и постов пользователя на сайте (поддерживает и кириллицу через
+/// кодирование windows-1251, как ожидает IPB форума 4PDA).
 String? userTopicsSearchUrl(String nick) =>
     _searchUrl(nick, 'top', '&result=topics');
 String? userPostsSearchUrl(String nick) => _searchUrl(nick, 'pst', '');
 
 String? _searchUrl(String nick, String source, String extra) {
-  if (!RegExp(r'^[A-Za-z0-9_.-]+$').hasMatch(nick)) return null;
+  final t = nick.trim();
+  if (t.isEmpty || t.contains('&') || t.contains('=')) return null;
+  final encoded = _encodeQueryCp1251(t);
+  if (encoded == null) return null;
   return 'https://4pda.to/forum/index.php?act=search&source=$source'
-      '&noform=1$extra&username=$nick';
+      '&noform=1$extra&username=$encoded';
+}
+
+String? _encodeQueryCp1251(String s) {
+  final sb = StringBuffer();
+  for (final r in s.runes) {
+    int? b;
+    if (r < 0x80) {
+      b = r;
+    } else {
+      final idx = cp1251High.indexOf(r);
+      if (idx >= 0) b = 0x80 + idx;
+    }
+    if (b == null) return null;
+    if ((b >= 0x30 && b <= 0x39) ||
+        (b >= 0x41 && b <= 0x5A) ||
+        (b >= 0x61 && b <= 0x7A) ||
+        b == 0x2D ||
+        b == 0x2E ||
+        b == 0x5F) {
+      sb.writeCharCode(b);
+    } else if (b == 0x20) {
+      sb.write('%20');
+    } else {
+      sb.write('%${b.toRadixString(16).toUpperCase().padLeft(2, '0')}');
+    }
+  }
+  return sb.isEmpty ? null : sb.toString();
 }

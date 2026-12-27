@@ -65,9 +65,15 @@ bool isFourpdaHost(String host) {
 }
 
 Uri _normalizeUri(String url) {
-  var u = url.trim();
+  var u = htmlUnescape(url).trim();
   if (u.startsWith('//')) u = 'https:$u';
   if (u.startsWith('/')) u = 'https://4pda.to$u';
+  if (u.startsWith('forum/')) u = 'https://4pda.to/$u';
+  // Кодируем пробелы, кириллицу и квадратные скобки, не трогая уже закодированные %XX.
+  u = u.replaceAllMapped(
+    RegExp(r'[\s\[\]{}|\\^<>"]|[^\x20-\x7E]'),
+    (m) => Uri.encodeComponent(m.group(0)!),
+  );
   var uri = Uri.parse(u);
   if (uri.scheme == 'http' && isFourpdaHost(uri.host)) {
     uri = uri.replace(scheme: 'https');
@@ -75,8 +81,28 @@ Uri _normalizeUri(String url) {
   return uri;
 }
 
+bool _isCdnPath(String path) =>
+    path.startsWith('/s/') || path.startsWith('/static/');
+
+bool _cookieWasCleared(HttpHeaders headers) {
+  final cookies = headers[HttpHeaders.setCookieHeader];
+  if (cookies == null) return false;
+  for (final c in cookies) {
+    final low = c.toLowerCase();
+    if (low.contains('pass_hash=deleted') ||
+        low.contains('member_id=deleted')) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// Скачать сырые байты со страницы 4PDA с поддержкой редиректов, куки и
 /// повторной попытки при временной сетевой ошибке.
+///
+/// Если сайт отклонил куки (`Set-Cookie: pass_hash=deleted` + `302` на тот же
+/// адрес, или `400`/`403` с куками), куки сбрасываются, чтобы публичные
+/// страницы открывались без бесконечного цикла редиректов.
 Future<
   ({
     int status,
@@ -95,6 +121,7 @@ _fetchRaw(
   Object? lastError;
   for (var attempt = 0; attempt < 2; attempt++) {
     var uri = _normalizeUri(url);
+    var useCookies = s != null && !_isCdnPath(uri.path);
     final client = HttpClient()..connectionTimeout = timeout;
     try {
       for (var hop = 0; hop < 8; hop++) {
@@ -108,7 +135,7 @@ _fetchRaw(
         if (referer != null) {
           req.headers.set(HttpHeaders.refererHeader, referer);
         }
-        if (s != null) {
+        if (useCookies && s != null && !_isCdnPath(uri.path)) {
           req.headers.set(
             HttpHeaders.cookieHeader,
             'member_id=${s.memberId}; pass_hash=${s.passHash}',
@@ -126,7 +153,16 @@ _fetchRaw(
           if (next.scheme == 'http' && isFourpdaHost(next.host)) {
             next = next.replace(scheme: 'https');
           }
+          if (_cookieWasCleared(res.headers) ||
+              (useCookies && next.toString() == uri.toString())) {
+            useCookies = false;
+          }
           uri = next;
+          continue;
+        }
+        // Если сайт вернул 400/403 с куками, пробуем один раз без куки.
+        if (useCookies && (res.statusCode == 400 || res.statusCode == 403)) {
+          useCookies = false;
           continue;
         }
         return (
@@ -755,6 +791,60 @@ class WebFavoriteItem {
   final bool unread, pinned, isForum;
 }
 
+/// Глобальное объявление форума (из блока `<div class="globalmesscontent">`).
+class SiteAnnouncement {
+  const SiteAnnouncement(this.title, this.url);
+  final String title, url;
+}
+
+/// Извлекает глобальные объявления сайта из шапки страницы 4PDA, чтобы
+/// показывать их отдельно и не смешивать с темами пользователя / избранным.
+List<SiteAnnouncement> extractGlobalAnnouncements(String html) {
+  final out = <SiteAnnouncement>[];
+  final seen = <String>{};
+  for (final b in RegExp(
+    r'<div class="globalmesscontent">(.*?)</div>\s*</div>',
+    dotAll: true,
+  ).allMatches(html)) {
+    for (final a in RegExp(
+      r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
+      dotAll: true,
+    ).allMatches(b.group(1)!)) {
+      final url = _abs4pdaUrl(_unescape(a.group(1)!));
+      final title = _text(a.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (url.isNotEmpty && title.isNotEmpty && seen.add('$url|$title')) {
+        out.add(SiteAnnouncement(title, url));
+      }
+    }
+  }
+  return out;
+}
+
+/// Вырезает шапку сайта, глобальные объявления (`globalmesscontent`, `go_1`)
+/// и подвал, оставляя только основное содержимое страницы.
+String stripPageChrome(String html) {
+  var body = html;
+  final navIdx = body.indexOf('<div id="navstrip"');
+  if (navIdx >= 0) {
+    final navEnd = body.indexOf('</div>', navIdx);
+    if (navEnd > navIdx) body = body.substring(navEnd + 6);
+  }
+  // Убираем глобальные объявления, если страница без navstrip.
+  body = body.replaceAll(
+    RegExp(r'<div[^>]+id="go_\d+"[^>]*>.*?</div>\s*</div>', dotAll: true),
+    '',
+  );
+  body = body.replaceAll(
+    RegExp(r'<div class="globalmesscontent">.*?</div>', dotAll: true),
+    '',
+  );
+  final foIdx = body.indexOf('<div id="fo"');
+  if (foIdx > 0) body = body.substring(0, foIdx);
+  final footerIdx = body.indexOf('<footer');
+  if (footerIdx > 0) body = body.substring(0, footerIdx);
+  return body;
+}
+
 class WebFavoritesPage {
   const WebFavoritesPage({
     required this.items,
@@ -767,6 +857,7 @@ class WebFavoritesPage {
 
   /// Разбор `https://4pda.to/forum/index.php?act=fav`.
   static WebFavoritesPage parse(String html) {
+    final content = stripPageChrome(html);
     final items = <WebFavoriteItem>[];
     final seenTopics = <int>{};
     final seenForums = <int>{};
@@ -776,7 +867,7 @@ class WebFavoritesPage {
         RegExp(
           r'<(?:tr|div|li)[^>]+data-item-fid="(\d+)"[^>]*>(.*?)</(?:tr|div|li)>',
           dotAll: true,
-        ).allMatches(html).toList();
+        ).allMatches(content).toList();
 
     for (final m in favBlocks) {
       final chunk = m.group(2)!;
@@ -789,12 +880,12 @@ class WebFavoritesPage {
       }
     }
 
-    // Вариант 2: табличные строки `<tr>` или блоки `topic_title_post` с `showtopic=`.
+    // Вариант 2: табличные строки `<tr>` с `showtopic=` / `showforum=`.
     if (items.isEmpty) {
       for (final row in RegExp(
         r'<tr\b[^>]*>(.*?)</tr>',
         dotAll: true,
-      ).allMatches(html)) {
+      ).allMatches(content)) {
         final chunk = row.group(1)!;
         if (!chunk.contains('showtopic=') && !chunk.contains('showforum=')) {
           continue;
@@ -809,12 +900,12 @@ class WebFavoritesPage {
       }
     }
 
-    // Вариант 3: прямые ссылки `showtopic=ID` внутри основного контейнера.
+    // Вариант 3: прямые ссылки `showtopic=ID` внутри очищенного контента.
     if (items.isEmpty) {
       for (final m in RegExp(
         r'<a[^>]+href="([^"]*showtopic=(\d+)[^"]*)"[^>]*>(.*?)</a>',
         dotAll: true,
-      ).allMatches(html)) {
+      ).allMatches(content)) {
         final tid = int.tryParse(m.group(2)!) ?? 0;
         final href = _unescape(m.group(1)!);
         final title = _text(m.group(3)!).replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -836,8 +927,8 @@ class WebFavoritesPage {
               lastAuthor: '',
               lastTime: '',
               unread:
-                  html.contains('showtopic=$tid&amp;view=getnewpost') ||
-                  html.contains('showtopic=$tid&view=getnewpost'),
+                  content.contains('showtopic=$tid&amp;view=getnewpost') ||
+                  content.contains('showtopic=$tid&view=getnewpost'),
               pinned: false,
               isForum: false,
             ),
@@ -846,7 +937,7 @@ class WebFavoritesPage {
       }
     }
 
-    final hasMore = RegExp(r'''act=fav[^"']*st=\d+''').hasMatch(html);
+    final hasMore = RegExp(r'''act=fav[^"']*st=\d+''').hasMatch(content);
     return WebFavoritesPage(
       items: items,
       loggedIn: pageLooksLoggedIn(html),
@@ -976,6 +1067,7 @@ class WebMentionsPage {
 
   /// Разбор `https://4pda.to/forum/index.php?act=mentions`.
   static WebMentionsPage parse(String html) {
+    final content = stripPageChrome(html);
     final items = <WebMentionItem>[];
     final seen = <String>{};
 
@@ -983,7 +1075,7 @@ class WebMentionsPage {
         RegExp(
           r'<(?:div|tr|li)[^>]+class="[^"]*mention[^"]*"[^>]*>(.*?)</(?:div|tr|li)>',
           dotAll: true,
-        ).allMatches(html).toList();
+        ).allMatches(content).toList();
 
     Iterable<String> candidates = [for (final b in blocks) b.group(0)!];
     if (blocks.isEmpty) {
@@ -991,7 +1083,7 @@ class WebMentionsPage {
         for (final r in RegExp(
           r'<tr\b[^>]*>(.*?)</tr>',
           dotAll: true,
-        ).allMatches(html))
+        ).allMatches(content))
           r.group(0)!,
       ];
     }
@@ -1079,9 +1171,16 @@ class WebSearchHit {
 }
 
 class WebSearchPageData {
-  const WebSearchPageData({required this.title, required this.hits});
+  const WebSearchPageData({
+    required this.title,
+    required this.hits,
+    this.announcements = const [],
+  });
   final String title;
   final List<WebSearchHit> hits;
+
+  /// Глобальные объявления сайта вынесены отдельно и никогда не попадают в [hits].
+  final List<SiteAnnouncement> announcements;
 
   static WebSearchPageData parse(String html) {
     final title =
@@ -1092,25 +1191,118 @@ class WebSearchPageData {
               ).firstMatch(html)?.group(1) ??
               'Поиск',
         ).replaceAll(RegExp(r'\s*-\s*4PDA\s*$'), '').trim();
+    final announcements = extractGlobalAnnouncements(html);
+    final content = stripPageChrome(html);
     final hits = <WebSearchHit>[];
     final seen = <String>{};
 
-    // Посты (`data-post="ID"`) или темы (`showtopic=ID`) в выдаче поиска.
-    for (final m in RegExp(
-      r'<a[^>]+href="([^"]*(?:showtopic=\d+|act=findpost)[^"]*)"[^>]*>(.*?)</a>',
-      dotAll: true,
-    ).allMatches(html)) {
-      final url = _abs4pdaUrl(_unescape(m.group(1)!));
-      final text = _text(m.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
-      if (text.length < 3 ||
-          RegExp(r'^\d+$').hasMatch(text) ||
-          url.contains('view=getlastpost') ||
-          !seen.add(url)) {
-        continue;
-      }
-      hits.add(WebSearchHit(title: text, url: url, snippet: '', meta: ''));
+    // 1. Посты в выдаче поиска (`data-post="ID"`).
+    final postBlocks =
+        RegExp(
+          r'<div[^>]+data-post="(\d+)"[^>]*>(.*?)</div>\s*(?=<div[^>]+data-post=|</div>\s*<div class="borderwrap|<div id="fo|$)',
+          dotAll: true,
+        ).allMatches(content).toList();
+    for (final pb in postBlocks) {
+      final chunk = pb.group(2)!;
+      final linkM = RegExp(
+        r'<a[^>]+href="([^"]*(?:showtopic=\d+[^"]*findpost[^"]*|act=findpost[^"]*|showtopic=\d+[^"]*))"[^>]*>(.*?)</a>',
+        dotAll: true,
+      ).firstMatch(chunk);
+      if (linkM == null) continue;
+      final url = _abs4pdaUrl(_unescape(linkM.group(1)!));
+      final text =
+          _text(linkM.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (text.length < 2 || !seen.add(url)) continue;
+      final bodyM = RegExp(
+        r'class="post_body[^"]*"[^>]*>(.*?)</div>',
+        dotAll: true,
+      ).firstMatch(chunk);
+      final snippet =
+          bodyM == null
+              ? ''
+              : _text(bodyM.group(1)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+      final timeM = RegExp(
+        r'(\d{2}\.\d{2}\.\d{2,4},?\s*\d{2}:\d{2}|(?:Сегодня|Вчера),?\s*\d{2}:\d{2})',
+      ).firstMatch(chunk);
+      hits.add(
+        WebSearchHit(
+          title: text,
+          url: url,
+          snippet:
+              snippet.length > 220 ? '${snippet.substring(0, 220)}…' : snippet,
+          meta: timeM?.group(1) ?? '',
+        ),
+      );
     }
-    return WebSearchPageData(title: title, hits: hits);
+
+    // 2. Темы в таблице результатов поиска (`<tr>` внутри очищенного контента).
+    if (hits.isEmpty) {
+      for (final row in RegExp(
+        r'<tr\b[^>]*>(.*?)</tr>',
+        dotAll: true,
+      ).allMatches(content)) {
+        final chunk = row.group(1)!;
+        if (!chunk.contains('showtopic=')) continue;
+        // Пропускаем служебные строки объявлений и заголовков.
+        if (chunk.contains('globalmesscontent') || chunk.contains('<th')) {
+          continue;
+        }
+        final linkM = RegExp(
+          r'<a[^>]+href="([^"]*showtopic=\d+[^"]*)"[^>]*>(.*?)</a>',
+          dotAll: true,
+        ).firstMatch(chunk);
+        if (linkM == null) continue;
+        final url = _abs4pdaUrl(_unescape(linkM.group(1)!));
+        final text =
+            _text(linkM.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+        if (text.length < 2 ||
+            RegExp(r'^\d+$').hasMatch(text) ||
+            url.contains('view=getlastpost') ||
+            url.contains('view=getnewpost') ||
+            !seen.add(url)) {
+          continue;
+        }
+        final timeM = RegExp(
+          r'(\d{2}\.\d{2}\.\d{2,4},?\s*\d{2}:\d{2}|(?:Сегодня|Вчера),?\s*\d{2}:\d{2})',
+        ).firstMatch(chunk);
+        final descM = RegExp(
+          r'class="[^"]*desc[^"]*"[^>]*>(.*?)</(?:span|div)>',
+          dotAll: true,
+        ).firstMatch(chunk);
+        hits.add(
+          WebSearchHit(
+            title: text,
+            url: url,
+            snippet: descM == null ? '' : _text(descM.group(1)!),
+            meta: timeM?.group(1) ?? '',
+          ),
+        );
+      }
+    }
+
+    // 3. Fallback: ссылки на темы/посты внутри очищенного контента (без шапки и объявлений).
+    if (hits.isEmpty) {
+      for (final m in RegExp(
+        r'<a[^>]+href="([^"]*(?:showtopic=\d+|act=findpost)[^"]*)"[^>]*>(.*?)</a>',
+        dotAll: true,
+      ).allMatches(content)) {
+        final url = _abs4pdaUrl(_unescape(m.group(1)!));
+        final text = _text(m.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+        if (text.length < 3 ||
+            RegExp(r'^\d+$').hasMatch(text) ||
+            url.contains('view=getlastpost') ||
+            url.contains('view=getnewpost') ||
+            !seen.add(url)) {
+          continue;
+        }
+        hits.add(WebSearchHit(title: text, url: url, snippet: '', meta: ''));
+      }
+    }
+    return WebSearchPageData(
+      title: title,
+      hits: hits,
+      announcements: announcements,
+    );
   }
 }
 
@@ -1148,15 +1340,8 @@ class WebGenericPage {
               '4PDA',
         ).replaceAll(RegExp(r'\s*-\s*4PDA\s*$'), '').trim();
 
-    // Пытаемся выделить основной контейнер страницы (правила, статью, ipb-контент).
-    final mainMatch =
-        RegExp(
-          r'<div class="(?:borderwrap|post_body|content-box|article)[^"]*"[^>]*>(.*?)</div>\s*<(?:div id="fo|footer|script)',
-          dotAll: true,
-        ).firstMatch(html) ??
-        RegExp(r'<body[^>]*>(.*?)</body>', dotAll: true).firstMatch(html);
-    final rawHtml = mainMatch?.group(1) ?? html;
-    final cleaned = rawHtml
+    final content = stripPageChrome(html);
+    final cleaned = content
         .replaceAll(RegExp(r'<header\b.*?</header>', dotAll: true), '')
         .replaceAll(RegExp(r'<nav\b.*?</nav>', dotAll: true), '')
         .replaceAll(RegExp(r'<footer\b.*?</footer>', dotAll: true), '');
