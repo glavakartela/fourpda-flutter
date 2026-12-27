@@ -18,7 +18,7 @@ jobs:
     name: Защита от утечек
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: bash tools/ci/guard.sh
 
   dart:
@@ -33,7 +33,7 @@ jobs:
       run:
         working-directory: packages/fourpda_protocol
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: stable
@@ -51,7 +51,7 @@ jobs:
       run:
         working-directory: apps/fourpda_app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -67,7 +67,7 @@ jobs:
     name: Python (кодек и проба)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -78,7 +78,7 @@ jobs:
     name: Dart <-> Python совместимость
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: stable
