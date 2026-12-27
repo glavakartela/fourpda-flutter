@@ -295,6 +295,7 @@ class PostCard extends StatelessWidget {
                       padding: const EdgeInsets.all(2),
                       child: ProfileAvatar(
                         memberId: post.authorId,
+                        fallbackUrl: post.avatarUrl,
                         nick: post.nick,
                         radius: 14,
                       ),

@@ -80,6 +80,7 @@ class ProfilePage extends StatelessWidget {
                 fallbackUrl: me.avatarUrl,
                 nick: me.nick,
                 radius: 44,
+                fetchProfile: true,
               ),
             ),
             const SizedBox(height: 12),
@@ -221,7 +222,9 @@ Future<WebPage> loadWebPage(
   return f;
 }
 
-/// Аватар: сначала адрес из профиля сайта (он полный), затем запасной URL.
+/// Аватар пользователя: использует переданный [fallbackUrl] (из поста,
+/// комментария, QMS или `ms`), а при [fetchProfile] подгружает его со страницы
+/// профиля. При ошибке загрузки картинки аккуратно показывает первую букву ника.
 class ProfileAvatar extends StatelessWidget {
   const ProfileAvatar({
     super.key,
@@ -229,10 +232,12 @@ class ProfileAvatar extends StatelessWidget {
     this.fallbackUrl = '',
     this.nick = '',
     this.radius = 24,
+    this.fetchProfile = false,
   });
   final int memberId;
   final String fallbackUrl, nick;
   final double radius;
+  final bool fetchProfile;
 
   @override
   Widget build(BuildContext context) {
@@ -250,9 +255,19 @@ class ProfileAvatar extends StatelessWidget {
       child: SizedBox(
         width: radius * 2,
         height: radius * 2,
-        child: NetImage(url, width: radius * 2, height: radius * 2),
+        child: NetImage(
+          url,
+          width: radius * 2,
+          height: radius * 2,
+          errorWidget: letter(),
+        ),
       ),
     );
+
+    final direct = normalizeImageUrl(fallbackUrl);
+    if (!fetchProfile || direct.startsWith('http')) {
+      return direct.startsWith('http') ? photo(direct) : letter();
+    }
     return FutureBuilder<WebPage>(
       future: memberId > 0 ? loadWebPage(memberId, web: web) : null,
       builder: (context, snap) {
@@ -359,7 +374,12 @@ class WebProfileView extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 12),
             child: Column(
               children: [
-                ProfileAvatar(memberId: memberId, nick: p.nick, radius: 48),
+                ProfileAvatar(
+                  memberId: memberId,
+                  fallbackUrl: p.avatarUrl,
+                  nick: p.nick,
+                  radius: 48,
+                ),
                 const SizedBox(height: 8),
                 Text(p.nick, style: t.textTheme.headlineSmall),
                 if (p.title.isNotEmpty) Text(p.title),

@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'bbcode.dart';
 import 'topic_web.dart'
-    show htmlPlainText, htmlToBb, htmlUnescape, parseHtmlFragment;
+    show htmlPlainText, htmlToBb, htmlUnescape, parseHtmlFragment, siteImageUrl;
 
 /// Чтение страниц и вложений сайта 4pda.to.
 ///
@@ -220,9 +220,11 @@ _fetchRaw(
   for (var attempt = 0; attempt < 2; attempt++) {
     var uri = _normalizeUri(url);
     var useCookies = s != null && !_isCdnPath(uri.path);
+    final visited = <String>{};
     final client = HttpClient()..connectionTimeout = timeout;
     try {
       for (var hop = 0; hop < 8; hop++) {
+        visited.add(uri.toString());
         if ((uri.scheme != 'https' && uri.scheme != 'http') ||
             !isFourpdaHost(uri.host)) {
           throw ArgumentError('запрещённый адрес: $uri');
@@ -258,7 +260,7 @@ _fetchRaw(
             next = next.replace(scheme: 'https');
           }
           if (_cookieWasCleared(res.headers) ||
-              (useCookies && next.toString() == uri.toString())) {
+              (useCookies && visited.contains(next.toString()))) {
             useCookies = false;
           }
           uri = next;
@@ -499,7 +501,7 @@ class WebProfile {
       dotAll: true,
     ).firstMatch(afterH1)?.group(1);
     final avatar = RegExp(
-      r'<div class="photo">\s*<img src="(.*?)"',
+      r'''<div[^>]+class="[^"]*photo[^"]*"[^>]*>.*?<img\b[^>]+(?:data-src|src)=["']([^"']+)["']''',
       dotAll: true,
     ).firstMatch(html)?.group(1);
     final pairs = _pairs(html);
@@ -591,7 +593,7 @@ class WebProfile {
       nick: t(nickM.group(1)),
       title: t(title),
       group: t(group),
-      avatarUrl: _unescape(avatar ?? ''),
+      avatarUrl: siteImageUrl(_unescape(avatar ?? '')) ?? '',
       gender: gender ?? '',
       city: pairs['Город:'] ?? '',
       registered: pairs['Регистрация:'] ?? '',
@@ -1349,9 +1351,12 @@ class WebSearchHit {
     required this.url,
     required this.snippet,
     required this.meta,
+    this.author = '',
+    this.body = const [],
   });
 
-  final String title, url, snippet, meta;
+  final String title, url, snippet, meta, author;
+  final List<BbNode> body;
 }
 
 class WebSearchPageData {
@@ -1359,12 +1364,15 @@ class WebSearchPageData {
     required this.title,
     required this.hits,
     this.announcements = const [],
+    this.prevUrl,
+    this.nextUrl,
   });
   final String title;
   final List<WebSearchHit> hits;
 
   /// Глобальные объявления сайта вынесены отдельно и никогда не попадают в [hits].
   final List<SiteAnnouncement> announcements;
+  final String? prevUrl, nextUrl;
 
   static WebSearchPageData parse(String html) {
     final title =
@@ -1379,6 +1387,39 @@ class WebSearchPageData {
     final content = stripPageChrome(html);
     final hits = <WebSearchHit>[];
     final seen = <String>{};
+
+    // Пагинация (для страниц поиска форума и `/pages/posts|comments/`).
+    String? nextUrl;
+    String? prevUrl;
+    final nextM =
+        RegExp(
+          r'''<a[^>]+rel=["']next["'][^>]+href=["']([^"']+)["']''',
+          caseSensitive: false,
+        ).firstMatch(html) ??
+        RegExp(
+          r'''<a[^>]+href=["']([^"']+)["'][^>]*rel=["']next["']''',
+          caseSensitive: false,
+        ).firstMatch(html) ??
+        RegExp(
+          r'''<a[^>]+href=["']([^"']*(?:act=search[^"']*st=\d+|/page/\d+/?)[^"']*)["'][^>]*>(?:\s*&gt;\s*|\s*»\s*|Следующая|Вперёд)</a>''',
+          caseSensitive: false,
+        ).firstMatch(html);
+    if (nextM != null) nextUrl = _abs4pdaUrl(_unescape(nextM.group(1)!));
+
+    final prevM =
+        RegExp(
+          r'''<a[^>]+rel=["']prev["'][^>]+href=["']([^"']+)["']''',
+          caseSensitive: false,
+        ).firstMatch(html) ??
+        RegExp(
+          r'''<a[^>]+href=["']([^"']+)["'][^>]*rel=["']prev["']''',
+          caseSensitive: false,
+        ).firstMatch(html) ??
+        RegExp(
+          r'''<a[^>]+href=["']([^"']*(?:act=search[^"']*st=\d+|/page/\d+/?)[^"']*)["'][^>]*>(?:\s*&lt;\s*|\s*«\s*|Предыдущая|Назад)</a>''',
+          caseSensitive: false,
+        ).firstMatch(html);
+    if (prevM != null) prevUrl = _abs4pdaUrl(_unescape(prevM.group(1)!));
 
     // 0a. Комментарии пользователя на сайте (`/pages/comments/<id>/`).
     if (content.contains('class="comment-list')) {
@@ -1404,12 +1445,14 @@ class WebSearchPageData {
           r'<div\b[^>]*class="content"[^>]*>',
         ).firstMatch(chunk);
         var snippet = '';
+        List<BbNode> bodyNodes = const [];
         if (bodyOpen != null) {
           final bodyEnd = _findBalancedDivEnd(chunk, bodyOpen.end);
           final rawBody = chunk.substring(
             bodyOpen.end,
             bodyEnd > 6 ? bodyEnd - 6 : bodyEnd,
           );
+          bodyNodes = htmlToBb(parseHtmlFragment(rawBody));
           snippet = _text(rawBody).replaceAll(RegExp(r'\s+'), ' ').trim();
         }
         hits.add(
@@ -1417,10 +1460,11 @@ class WebSearchPageData {
             title: text,
             url: url,
             snippet:
-                snippet.length > 220
-                    ? '${snippet.substring(0, 220)}…'
+                snippet.length > 260
+                    ? '${snippet.substring(0, 260)}…'
                     : snippet,
             meta: metaM == null ? '' : _text(metaM.group(1)!),
+            body: bodyNodes,
           ),
         );
       }
@@ -1458,8 +1502,8 @@ class WebSearchPageData {
             title: text,
             url: url,
             snippet:
-                snippet.length > 220
-                    ? '${snippet.substring(0, 220)}…'
+                snippet.length > 260
+                    ? '${snippet.substring(0, 260)}…'
                     : snippet,
             meta: dateM == null ? '' : _text(dateM.group(1)!),
           ),
@@ -1467,43 +1511,175 @@ class WebSearchPageData {
       }
     }
 
-    // 1. Посты в выдаче поиска (`data-post="ID"`).
-    final postBlocks =
-        RegExp(
-          r'<div[^>]+data-post="(\d+)"[^>]*>(.*?)</div>\s*(?=<div[^>]+data-post=|</div>\s*<div class="borderwrap|<div id="fo|$)',
+    // 1. Посты в выдаче поиска форума (`data-post="ID"` или `borderwrap` с `post_body`/`postcolor`).
+    if (hits.isEmpty) {
+      final starts =
+          RegExp(
+            r'<(?:div|table)\b[^>]*\bdata-post="(\d+)"[^>]*>',
+            caseSensitive: false,
+          ).allMatches(content).toList();
+      for (var i = 0; i < starts.length; i++) {
+        final pid = starts[i].group(1)!;
+        final end =
+            i + 1 < starts.length ? starts[i + 1].start : content.length;
+        final chunk = content.substring(starts[i].start, end);
+
+        // Ищем ссылку на тему/пост (из заголовка блока, а не из тела поста).
+        final bodyOpen =
+            RegExp(
+              r'<div\b[^>]*class="post_body[^"]*"[^>]*>',
+            ).firstMatch(chunk) ??
+            RegExp(
+              r'<div\b[^>]*class="postcolor[^"]*"[^>]*>',
+              caseSensitive: false,
+            ).firstMatch(chunk);
+        final head =
+            bodyOpen == null ? chunk : chunk.substring(0, bodyOpen.start);
+        final postLinkM =
+            RegExp(
+              r'<a[^>]+href="([^"]*(?:showtopic=\d+[^"]*findpost[^"]*|act=findpost[^"]*))"[^>]*>(.*?)</a>',
+              dotAll: true,
+            ).firstMatch(head) ??
+            RegExp(
+              r'<a[^>]+href="([^"]*showtopic=\d+[^"]*)"[^>]*>(.*?)</a>',
+              dotAll: true,
+            ).firstMatch(head) ??
+            RegExp(
+              r'<a[^>]+href="([^"]*(?:showtopic=\d+[^"]*findpost[^"]*|act=findpost[^"]*|showtopic=\d+[^"]*))"[^>]*>(.*?)</a>',
+              dotAll: true,
+            ).firstMatch(chunk);
+        if (postLinkM == null) continue;
+        var url = _abs4pdaUrl(_unescape(postLinkM.group(1)!));
+        // Если в ссылке нет findpost, но известен pid — формируем точную ссылку на пост.
+        if (!url.contains('findpost') && pid.isNotEmpty) {
+          final tidM = RegExp(r'showtopic=(\d+)').firstMatch(url);
+          if (tidM != null) {
+            url =
+                'https://4pda.to/forum/index.php?showtopic=${tidM.group(1)}&view=findpost&p=$pid';
+          }
+        }
+        var postTitle =
+            _text(postLinkM.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+        // Если ссылка на пост имела текст вроде `#123` или `Перейти`, берём название темы из заголовка.
+        if (postTitle.length < 3 ||
+            postTitle.startsWith('#') ||
+            RegExp(r'^\d+$').hasMatch(postTitle)) {
+          final topicTitleM = RegExp(
+            r'<a[^>]+href="[^"]*showtopic=\d+[^"]*"[^>]*>([^<]{3,})</a>',
+          ).firstMatch(head);
+          if (topicTitleM != null) {
+            postTitle =
+                _text(
+                  topicTitleM.group(1)!,
+                ).replaceAll(RegExp(r'\s+'), ' ').trim();
+          }
+        }
+        if (postTitle.isEmpty || !seen.add('$url|$pid')) continue;
+
+        var snippet = '';
+        List<BbNode> bodyNodes = const [];
+        if (bodyOpen != null) {
+          final bodyEnd = _findBalancedDivEnd(chunk, bodyOpen.end);
+          final rawBody = chunk.substring(
+            bodyOpen.end,
+            bodyEnd > 6 ? bodyEnd - 6 : bodyEnd,
+          );
+          bodyNodes = htmlToBb(parseHtmlFragment(rawBody));
+          snippet = _text(rawBody).replaceAll(RegExp(r'\s+'), ' ').trim();
+        }
+        final authorM = RegExp(
+          r'showuser=\d+[^>]*>(.*?)</a>',
           dotAll: true,
-        ).allMatches(content).toList();
-    for (final pb in postBlocks) {
-      final chunk = pb.group(2)!;
-      final linkM = RegExp(
-        r'<a[^>]+href="([^"]*(?:showtopic=\d+[^"]*findpost[^"]*|act=findpost[^"]*|showtopic=\d+[^"]*))"[^>]*>(.*?)</a>',
-        dotAll: true,
-      ).firstMatch(chunk);
-      if (linkM == null) continue;
-      final url = _abs4pdaUrl(_unescape(linkM.group(1)!));
-      final text =
-          _text(linkM.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
-      if (text.length < 2 || !seen.add(url)) continue;
-      final bodyM = RegExp(
-        r'class="post_body[^"]*"[^>]*>(.*?)</div>',
-        dotAll: true,
-      ).firstMatch(chunk);
-      final snippet =
-          bodyM == null
-              ? ''
-              : _text(bodyM.group(1)!).replaceAll(RegExp(r'\s+'), ' ').trim();
-      final timeM = RegExp(
-        r'(\d{2}\.\d{2}\.\d{2,4},?\s*\d{2}:\d{2}|(?:Сегодня|Вчера),?\s*\d{2}:\d{2})',
-      ).firstMatch(chunk);
-      hits.add(
-        WebSearchHit(
-          title: text,
-          url: url,
-          snippet:
-              snippet.length > 220 ? '${snippet.substring(0, 220)}…' : snippet,
-          meta: timeM?.group(1) ?? '',
-        ),
-      );
+        ).firstMatch(head);
+        final author =
+            authorM == null
+                ? ''
+                : _text(
+                  authorM.group(1)!,
+                ).replaceAll(RegExp(r'\s+'), ' ').trim();
+        final timeM = RegExp(
+          r'(\d{2}\.\d{2}\.\d{2,4},?\s*\d{2}:\d{2}|(?:Сегодня|Вчера),?\s*\d{2}:\d{2})',
+        ).firstMatch(head);
+        hits.add(
+          WebSearchHit(
+            title: postTitle,
+            url: url,
+            snippet:
+                snippet.length > 260
+                    ? '${snippet.substring(0, 260)}…'
+                    : snippet,
+            meta: timeM?.group(1) ?? '',
+            author: author,
+            body: bodyNodes,
+          ),
+        );
+      }
+    }
+
+    // 1b. Посты в классической IPB-выдаче поиска (`<div class="borderwrap">` + `postcolor`).
+    if (hits.isEmpty && content.contains('class="postcolor')) {
+      for (final m in RegExp(
+        r'<div\b[^>]*class="borderwrap[^"]*"[^>]*>',
+      ).allMatches(content)) {
+        final end = _findBalancedDivEnd(content, m.end);
+        final chunk = content.substring(m.end, end);
+        final bodyOpen = RegExp(
+          r'<div\b[^>]*class="postcolor[^"]*"[^>]*>',
+        ).firstMatch(chunk);
+        if (bodyOpen == null) continue;
+        final head = chunk.substring(0, bodyOpen.start);
+        final linkM = RegExp(
+          r'<a[^>]+href="([^"]*showtopic=\d+[^"]*)"[^>]*>(.*?)</a>',
+          dotAll: true,
+        ).firstMatch(head);
+        if (linkM == null) continue;
+        var url = _abs4pdaUrl(_unescape(linkM.group(1)!));
+        final postTitle =
+            _text(linkM.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+        final pidM = RegExp(
+          r'(?:findpost&(?:amp;)?p|pid)=(\d+)',
+        ).firstMatch(chunk);
+        if (pidM != null && !url.contains('findpost')) {
+          final tidM = RegExp(r'showtopic=(\d+)').firstMatch(url);
+          if (tidM != null) {
+            url =
+                'https://4pda.to/forum/index.php?showtopic=${tidM.group(1)}&view=findpost&p=${pidM.group(1)}';
+          }
+        }
+        if (postTitle.length < 2 || !seen.add(url)) continue;
+        final bodyEnd = _findBalancedDivEnd(chunk, bodyOpen.end);
+        final rawBody = chunk.substring(
+          bodyOpen.end,
+          bodyEnd > 6 ? bodyEnd - 6 : bodyEnd,
+        );
+        final bodyNodes = htmlToBb(parseHtmlFragment(rawBody));
+        final snippet = _text(rawBody).replaceAll(RegExp(r'\s+'), ' ').trim();
+        final authorM = RegExp(
+          r'showuser=\d+[^>]*>(.*?)</a>',
+          dotAll: true,
+        ).firstMatch(chunk);
+        final timeM = RegExp(
+          r'(\d{2}\.\d{2}\.\d{2,4},?\s*\d{2}:\d{2}|(?:Сегодня|Вчера),?\s*\d{2}:\d{2})',
+        ).firstMatch(chunk);
+        hits.add(
+          WebSearchHit(
+            title: postTitle,
+            url: url,
+            snippet:
+                snippet.length > 260
+                    ? '${snippet.substring(0, 260)}…'
+                    : snippet,
+            meta: timeM?.group(1) ?? '',
+            author:
+                authorM == null
+                    ? ''
+                    : _text(
+                      authorM.group(1)!,
+                    ).replaceAll(RegExp(r'\s+'), ' ').trim(),
+            body: bodyNodes,
+          ),
+        );
+      }
     }
 
     // 2. Темы в таблице результатов поиска (`<tr>` внутри очищенного контента).
@@ -1514,7 +1690,6 @@ class WebSearchPageData {
       ).allMatches(content)) {
         final chunk = row.group(1)!;
         if (!chunk.contains('showtopic=')) continue;
-        // Пропускаем служебные строки объявлений и заголовков.
         if (chunk.contains('globalmesscontent') || chunk.contains('<th')) {
           continue;
         }
@@ -1526,11 +1701,7 @@ class WebSearchPageData {
         final url = _abs4pdaUrl(_unescape(linkM.group(1)!));
         final text =
             _text(linkM.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
-        if (text.length < 2 ||
-            RegExp(r'^\d+$').hasMatch(text) ||
-            url.contains('view=getlastpost') ||
-            url.contains('view=getnewpost') ||
-            !seen.add(url)) {
+        if (_isJunkSearchLink(text, url) || !seen.add(url)) {
           continue;
         }
         final timeM = RegExp(
@@ -1559,11 +1730,7 @@ class WebSearchPageData {
       ).allMatches(content)) {
         final url = _abs4pdaUrl(_unescape(m.group(1)!));
         final text = _text(m.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
-        if (text.length < 3 ||
-            RegExp(r'^\d+$').hasMatch(text) ||
-            url.contains('view=getlastpost') ||
-            url.contains('view=getnewpost') ||
-            !seen.add(url)) {
+        if (_isJunkSearchLink(text, url) || !seen.add(url)) {
           continue;
         }
         hits.add(WebSearchHit(title: text, url: url, snippet: '', meta: ''));
@@ -1573,8 +1740,24 @@ class WebSearchPageData {
       title: title,
       hits: hits,
       announcements: announcements,
+      prevUrl: prevUrl,
+      nextUrl: nextUrl,
     );
   }
+}
+
+bool _isJunkSearchLink(String text, String url) {
+  if (text.length < 3 || RegExp(r'^[\d#\[\]\s]+$').hasMatch(text)) return true;
+  if (url.contains('view=getlastpost') || url.contains('view=getnewpost')) {
+    return true;
+  }
+  final low = text.toLowerCase();
+  return low == 'ответить' ||
+      low == 'цитировать' ||
+      low == 'наверх' ||
+      low == 'жалоба' ||
+      low == 'профиль' ||
+      low.startsWith('перейти к');
 }
 
 Future<WebSearchPageData> fetchWebSearch(WebSession? s, String url) async {

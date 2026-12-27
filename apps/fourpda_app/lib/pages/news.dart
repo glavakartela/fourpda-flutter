@@ -484,23 +484,24 @@ class _CommentBranchState extends State<_CommentBranch> {
     );
 
     Widget avatar() {
+      final ch =
+          c.author.isEmpty ? '?' : String.fromCharCode(c.author.runes.first);
+      final letter = CircleAvatar(
+        radius: 14,
+        backgroundColor: cs.primaryContainer,
+        child: Text(ch, style: t.textTheme.labelMedium),
+      );
       final url = normalizeImageUrl(c.avatarUrl);
       if (url.startsWith('http')) {
         return ClipOval(
           child: SizedBox(
             width: 28,
             height: 28,
-            child: NetImage(url, width: 28, height: 28),
+            child: NetImage(url, width: 28, height: 28, errorWidget: letter),
           ),
         );
       }
-      final ch =
-          c.author.isEmpty ? '?' : String.fromCharCode(c.author.runes.first);
-      return CircleAvatar(
-        radius: 14,
-        backgroundColor: cs.primaryContainer,
-        child: Text(ch, style: t.textTheme.labelMedium),
-      );
+      return letter;
     }
 
     void openAuthor() {

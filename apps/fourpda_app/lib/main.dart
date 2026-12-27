@@ -218,10 +218,8 @@ class _FourpdaAppState extends State<FourpdaApp> {
   }
 }
 
-enum _LoginMode { password, hash }
-
-/// Вход: по логину и паролю (с капчей), по хэшу сессии (`ma`) или в гостевом
-/// режиме. Пароль нигде не хранится; при включённом «Запомнить вход» на диск
+/// Вход по логину и паролю (с капчей) или в гостевом режиме.
+/// Пароль нигде не хранится; при включённом «Запомнить вход» на диск
 /// записывается только ключ входа (`SessionStore`).
 class ConnectScreen extends StatefulWidget {
   const ConnectScreen({
@@ -239,14 +237,10 @@ class ConnectScreen extends StatefulWidget {
 }
 
 class _ConnectScreenState extends State<ConnectScreen> {
-  _LoginMode _mode = _LoginMode.password;
   final _login = TextEditingController();
   final _pass = TextEditingController();
-  final _id = TextEditingController();
-  final _hash = TextEditingController();
   bool _hidden = false;
-  bool _allowPlain = false;
-  bool _remember = false;
+  bool _remember = true;
   bool _obscurePass = true;
   bool _busy = false;
   String? _error;
@@ -274,27 +268,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
     } on ConnectException catch (e) {
       _fail(e.toString());
     } catch (e) {
-      _fail('$e');
+      _fail(formatUserError(e));
     }
-  }
-
-  Future<void> _connectByHash() async {
-    final id = int.tryParse(_id.text.trim());
-    final hash = _hash.text.trim();
-    if (id == null || hash.length != 32) {
-      _fail('Нужен member id (число) и хэш из 32 символов');
-      return;
-    }
-    final s = await connectSession(
-      memberId: id,
-      sessionHash: hash,
-      preferred: widget.preferredEndpoint,
-    );
-    if (!mounted) {
-      await s.client.close();
-      return;
-    }
-    widget.onConnected(s, _remember);
   }
 
   Future<void> _connectByPassword() async {
@@ -306,13 +281,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
     final s = await connectSession(preferred: widget.preferredEndpoint);
     var captcha = 0;
     while (true) {
+      // Основной мобильный сервер 4PDA (`app.4pda.to:993`) работает по
+      // raw TCP без TLS (как и официальный клиент).
       final outcome = await loginWithPassword(
         s,
         login: login,
         password: _pass.text,
         hidden: _hidden,
         captcha: captcha,
-        allowPlaintext: _allowPlain,
+        allowPlaintext: true,
       );
       if (!mounted) {
         s.client.close();
@@ -350,11 +327,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (challenge.startsWith('http'))
-                  Image.network(
-                    challenge,
-                    height: 90,
-                    errorBuilder: (_, _, _) => Text('Капча: $challenge'),
-                  )
+                  NetImage(challenge, height: 90, fit: BoxFit.contain)
                 else
                   Text('Капча: $challenge'),
                 TextField(
@@ -387,23 +360,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
       _error = null;
     });
     try {
-      if (_mode == _LoginMode.hash) {
-        await _connectByHash();
-      } else {
-        await _connectByPassword();
-      }
-    } on InsecureTransportException catch (e) {
-      _fail(
-        'Доступен только незащищённый путь (${e.endpoint.label}). '
-        'Включите переключатель ниже, если согласны отправить пароль без TLS, '
-        'либо подключитесь из сети, где доступен app.4pda.ru:443.',
-      );
+      await _connectByPassword();
     } on AuthException catch (e) {
       _fail('Вход отклонён, статус ${e.status}');
     } on ConnectException catch (e) {
       _fail(e.toString());
     } catch (e) {
-      _fail('$e');
+      _fail(formatUserError(e));
     }
   }
 
@@ -411,14 +374,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
   void dispose() {
     _login.dispose();
     _pass.dispose();
-    _id.dispose();
-    _hash.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final byPassword = _mode == _LoginMode.password;
     return Scaffold(
       appBar: AppBar(title: const Text('4PDA: вход')),
       body: Center(
@@ -428,80 +388,38 @@ class _ConnectScreenState extends State<ConnectScreen> {
             shrinkWrap: true,
             padding: const EdgeInsets.all(20),
             children: [
-              SegmentedButton<_LoginMode>(
-                segments: const [
-                  ButtonSegment(
-                    value: _LoginMode.password,
-                    label: Text('Логин и пароль'),
-                  ),
-                  ButtonSegment(value: _LoginMode.hash, label: Text('По хэшу')),
-                ],
-                selected: {_mode},
-                onSelectionChanged: (s) => setState(() => _mode = s.first),
+              TextField(
+                controller: _login,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(labelText: 'Логин'),
               ),
               const SizedBox(height: 12),
-              if (byPassword) ...[
-                TextField(
-                  controller: _login,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(labelText: 'Логин'),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _pass,
-                  obscureText: _obscurePass,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: _busy ? null : (_) => _connect(),
-                  decoration: InputDecoration(
-                    labelText: 'Пароль',
-                    suffixIcon: IconButton(
-                      tooltip: _obscurePass ? 'Показать' : 'Скрыть',
-                      icon: Icon(
-                        _obscurePass
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                      ),
-                      onPressed:
-                          () => setState(() => _obscurePass = !_obscurePass),
+              TextField(
+                controller: _pass,
+                obscureText: _obscurePass,
+                textInputAction: TextInputAction.done,
+                onSubmitted: _busy ? null : (_) => _connect(),
+                decoration: InputDecoration(
+                  labelText: 'Пароль',
+                  suffixIcon: IconButton(
+                    tooltip: _obscurePass ? 'Показать' : 'Скрыть',
+                    icon: Icon(
+                      _obscurePass
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
                     ),
+                    onPressed:
+                        () => setState(() => _obscurePass = !_obscurePass),
                   ),
                 ),
-                SwitchListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Скрытый вход'),
-                  value: _hidden,
-                  onChanged: (v) => setState(() => _hidden = v),
-                ),
-                SwitchListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Разрешить пароль без шифрования'),
-                  subtitle: const Text(
-                    'Нужно, только если защищённый путь недоступен',
-                  ),
-                  value: _allowPlain,
-                  onChanged: (v) => setState(() => _allowPlain = v),
-                ),
-              ] else ...[
-                TextField(
-                  controller: _id,
-                  keyboardType: TextInputType.number,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(labelText: 'Member ID'),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _hash,
-                  obscureText: true,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: _busy ? null : (_) => _connect(),
-                  decoration: const InputDecoration(
-                    labelText: 'Хэш сессии (32 символа)',
-                  ),
-                ),
-              ],
-              const SizedBox(height: 8),
+              ),
+              SwitchListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Скрытый вход'),
+                value: _hidden,
+                onChanged: (v) => setState(() => _hidden = v),
+              ),
               CheckboxListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
@@ -978,16 +896,17 @@ class _QmsPageState extends State<QmsPage> {
                 leading: Badge(
                   isLabelVisible: c.unread > 0,
                   label: Text('${c.unread}'),
-                  child: CircleAvatar(
-                    child:
-                        c.isSystem
-                            ? const Icon(Icons.notifications_outlined)
-                            : Text(
-                              c.nick.isEmpty
-                                  ? '?'
-                                  : String.fromCharCode(c.nick.runes.first),
-                            ),
-                  ),
+                  child:
+                      c.isSystem
+                          ? const CircleAvatar(
+                            child: Icon(Icons.notifications_outlined),
+                          )
+                          : ProfileAvatar(
+                            memberId: c.memberId,
+                            fallbackUrl: c.avatarUrl,
+                            nick: c.nick,
+                            radius: 20,
+                          ),
                 ),
                 title: Text(c.nick),
                 subtitle: Text(fmtTime(c.lastMessageTime)),

@@ -183,14 +183,23 @@ String htmlPlainText(List<HtmlNode> nodes) {
 
 // ------------------------------------------------------- HTML -> BbNode
 
-/// Адрес из `href`/`src`: `//host/..` и `/path` приводятся к https://4pda.to.
+/// Адрес из `href`/`src`: `//host/..` и `/path` приводятся к https://4pda.to,
+/// устаревший домен `4pda.ru` переписывается на `4pda.to`, а `http://` на
+/// хостах 4PDA обновляется до `https://` (на Android 9+ cleartext запрещён).
 String? resolveSiteUrl(String? raw) {
-  final u = (raw ?? '').trim();
+  var u = (raw ?? '').trim();
   if (u.isEmpty || u.startsWith('#')) return null;
   final low = u.toLowerCase();
   if (low.startsWith('javascript:') || low.startsWith('data:')) return null;
-  if (u.startsWith('//')) return 'https:$u';
-  if (u.startsWith('/')) return 'https://4pda.to$u';
+  if (u.startsWith('//')) u = 'https:$u';
+  if (u.startsWith('/')) u = 'https://4pda.to$u';
+  u = u.replaceFirstMapped(
+    RegExp(
+      r'^https?://((?:[\w-]+\.)?)4pda\.(?:to|ru)(?=[/?#]|$)',
+      caseSensitive: false,
+    ),
+    (m) => 'https://${m.group(1)!}4pda.to',
+  );
   return u;
 }
 
@@ -199,15 +208,24 @@ final RegExp _shortImage = RegExp(
   caseSensitive: false,
 );
 
+/// Относительный путь аватара из атрибута `data-av="01/2397201-22612756.png"`.
+final RegExp _relativeAvatarPath = RegExp(
+  r'^\d{1,3}/[A-Za-z0-9_.-]+\.(?:jpe?g|png|gif|webp|bmp)$',
+  caseSensitive: false,
+);
+
 /// Это «короткое имя файла» из протокола (`3fSV63z0...jpg`) без адреса.
 bool isShortImageName(String s) => _shortImage.hasMatch(s.trim());
 
-/// Адрес картинки: протокол отдаёт только имя файла, и полный адрес это
-/// `https://4pda.to/s/<имя>` (подтверждено на аватарках и QMS). Остальное
-/// как у [resolveSiteUrl].
+/// Адрес картинки: протокол отдаёт только имя файла (`https://4pda.to/s/<имя>`),
+/// а `data-av` в постах — относительный путь (`https://4pda.to/static/forum/uploads/<путь>`).
 String? siteImageUrl(String? raw) {
   final u = (raw ?? '').trim();
+  if (u.isEmpty) return null;
   if (isShortImageName(u)) return 'https://4pda.to/s/$u';
+  if (_relativeAvatarPath.hasMatch(u)) {
+    return 'https://4pda.to/static/forum/uploads/$u';
+  }
   return resolveSiteUrl(u);
 }
 
@@ -572,11 +590,12 @@ class WebPost {
     required this.group,
     required this.reputation,
     required this.body,
+    this.avatarUrl = '',
   });
 
   /// id поста, номер `#N` в теме, время как на сайте («24.03.18, 00:13»).
   final int id, number, authorId;
-  final String time, nick, group;
+  final String time, nick, group, avatarUrl;
   final int? reputation;
   final List<BbNode> body;
 }
@@ -602,16 +621,34 @@ class WebTopicPage {
   int get page => offset ~/ pageSize + 1;
   bool get hasNext => page < totalPages;
 
-  /// Разбор страницы темы. Null, если это не страница темы.
+  /// Разбор страницы темы. Поддерживает как мобильную/гостевую разметку
+  /// (`<div data-post="ID">` + `post_body`), так и классическую десктопную
+  /// IPB-разметку авторизованных аккаунтов (`<table ... data-post="ID">` +
+  /// `postcolor`). Null, если это не страница темы.
   static WebTopicPage? parse(String html, {String? sourceUrl}) {
-    final starts =
-        RegExp(r'<div\b[^>]*\bdata-post="(\d+)"').allMatches(html).toList();
+    var starts =
+        RegExp(
+          r'<(?:div|table)\b[^>]*\bdata-post="(\d+)"',
+          caseSensitive: false,
+        ).allMatches(html).toList();
+    if (starts.isEmpty) {
+      starts =
+          RegExp(
+            r'<a\s+name="entry(\d+)"[^>]*>',
+            caseSensitive: false,
+          ).allMatches(html).toList();
+    }
     if (starts.isEmpty) return null;
 
-    final titleRaw = RegExp(
-      r'class="topic_title_post">(.*?)<br',
-      dotAll: true,
-    ).firstMatch(html)?.group(1);
+    final titleRaw =
+        RegExp(
+          r'class="topic_title_post"[^>]*>(.*?)<br',
+          dotAll: true,
+        ).firstMatch(html)?.group(1) ??
+        RegExp(
+          r'class="maintitle"[^>]*>.*?<b>(.*?)</b>',
+          dotAll: true,
+        ).firstMatch(html)?.group(1);
     var title =
         titleRaw == null
             ? ''
@@ -628,21 +665,30 @@ class WebTopicPage {
     }
 
     const pageSize = 20;
-    final pag = RegExp(
-      r'<div class="pagination">(.*?)</div>',
-      dotAll: true,
-    ).firstMatch(html)?.group(1);
+    final pag =
+        RegExp(
+          r'<div class="pagination"[^>]*>(.*?)</div>',
+          dotAll: true,
+        ).firstMatch(html)?.group(1) ??
+        RegExp(
+          r'<span class="pagelink"[^>]*>.*?</span>(?:.*?(?:</div>|</td>))',
+          dotAll: true,
+        ).firstMatch(html)?.group(0);
     var current = 1;
     var totalPages = 1;
     if (pag != null) {
       current =
           int.tryParse(
-            RegExp(r'class="pagecurrent">(\d+)<').firstMatch(pag)?.group(1) ??
+            RegExp(
+                  r'class="pagecurrent"[^>]*>\[?(\d+)\]?<',
+                ).firstMatch(pag)?.group(1) ??
                 '',
           ) ??
           1;
       final said = int.tryParse(
-        RegExp(r'(\d+)\s+страниц').firstMatch(pag)?.group(1) ?? '',
+        RegExp(r'(\d+)\s+страниц').firstMatch(pag)?.group(1) ??
+            RegExp(r'\((\d+)\)').firstMatch(pag)?.group(1) ??
+            '',
       );
       var lastOffset = 0;
       for (final m in RegExp(r'st=(\d+)').allMatches(pag)) {
@@ -686,11 +732,13 @@ class WebTopicPage {
           group: p.group,
           reputation: p.reputation,
           body: p.body,
+          avatarUrl: p.avatarUrl,
         );
         continue;
       }
       posts.add(p);
     }
+    if (posts.isEmpty && pinned == null) return null;
     return WebTopicPage(
       topicId: topicId,
       title: title,
@@ -711,7 +759,11 @@ WebPost? _parsePost(String block, int id) {
       RegExp(
         r'<div\b[^>]*id="post-main-\d+"[^>]*class="post_body[^"]*"[^>]*>',
       ).firstMatch(block) ??
-      RegExp(r'<div\b[^>]*class="post_body[^"]*"[^>]*>').firstMatch(block);
+      RegExp(r'<div\b[^>]*class="post_body[^"]*"[^>]*>').firstMatch(block) ??
+      RegExp(
+        r'<div\b[^>]*class="postcolor[^"]*"[^>]*>',
+        caseSensitive: false,
+      ).firstMatch(block);
   if (open == null) return null;
   // тело поста: до парного </div>
   var depth = 1;
@@ -726,19 +778,46 @@ WebPost? _parsePost(String block, int id) {
   final bodyHtml = block.substring(open.end, end);
   final head = block.substring(0, open.start);
 
-  final dm = RegExp(
-    r'class="post_date">(.*?)(?:&nbsp;|\s)*\|\s*<a [^>]*>#(\d+)</a>',
-    dotAll: true,
-  ).firstMatch(head);
-  final nickBlock = RegExp(
-    r'<span class="post_nick">(.*?)</span>',
-    dotAll: true,
+  final dm =
+      RegExp(
+        r'class="post_date"[^>]*>(.*?)(?:&nbsp;|\s)*\|\s*<a [^>]*>#(\d+)</a>',
+        dotAll: true,
+      ).firstMatch(head) ??
+      RegExp(
+        r'class="postdetails"[^>]*>.*?(\d{2}\.\d{2}\.\d{2,4},?\s*\d{2}:\d{2}|(?:Сегодня|Вчера),?\s*\d{2}:\d{2}).*?#(\d+)</a>',
+        dotAll: true,
+      ).firstMatch(head);
+  final numFallback = RegExp(r'>#(\d+)</a>').firstMatch(head)?.group(1);
+  final timeFallback = RegExp(
+    r'(\d{2}\.\d{2}\.\d{2,4},?\s*\d{2}:\d{2}|(?:Сегодня|Вчера),?\s*\d{2}:\d{2})',
   ).firstMatch(head)?.group(1);
+
+  final nickBlock =
+      RegExp(
+        r'<span class="post_nick"[^>]*>(.*?)</span>',
+        dotAll: true,
+      ).firstMatch(head)?.group(1) ??
+      RegExp(
+        r'<span class="normalname"[^>]*>(.*?)</span>',
+        dotAll: true,
+      ).firstMatch(head)?.group(1);
   var nick = '';
   var authorId = 0;
+  var avatarUrl = '';
+
+  final avM =
+      RegExp(r'data-av="([^"]+)"').firstMatch(head) ??
+      RegExp(
+        r'<img[^>]+src="([^"]*(?:uploads/|/s/)[^"]+\.(?:jpe?g|png|gif|webp))"',
+        caseSensitive: false,
+      ).firstMatch(head);
+  if (avM != null) {
+    avatarUrl = siteImageUrl(htmlUnescape(avM.group(1)!)) ?? '';
+  }
+
   if (nickBlock != null) {
     final a = RegExp(
-      r'showuser=(\d+)"[^>]*>(.*?)(?:<i |</a>)',
+      r'showuser=(\d+)["\x27][^>]*>(.*?)(?:<i |</a>)',
       dotAll: true,
     ).firstMatch(nickBlock);
     if (a != null) {
@@ -750,12 +829,21 @@ WebPost? _parsePost(String block, int id) {
             parseHtmlFragment(nickBlock),
           ).replaceAll('●', '').trim();
     }
+  } else {
+    final a = RegExp(
+      r'showuser=(\d+)["\x27][^>]*>(.*?)</a>',
+      dotAll: true,
+    ).firstMatch(head);
+    if (a != null) {
+      authorId = int.parse(a.group(1)!);
+      nick = htmlPlainText(parseHtmlFragment(a.group(2)!)).trim();
+    }
   }
   final group =
       htmlPlainText(
         parseHtmlFragment(
           RegExp(
-                r'<span class="post_user_info">(.*?)</span><br',
+                r'<span class="post_user_info"[^>]*>(.*?)</span>',
                 dotAll: true,
               ).firstMatch(head)?.group(1) ??
               '',
@@ -767,16 +855,20 @@ WebPost? _parsePost(String block, int id) {
 
   return WebPost(
     id: id,
-    number: int.tryParse(dm?.group(2) ?? '') ?? 0,
+    number: int.tryParse(dm?.group(2) ?? numFallback ?? '') ?? 0,
     time:
         htmlUnescape(
-          (dm?.group(1) ?? '').replaceAll(RegExp(r'<[^>]*>'), ''),
+          (dm?.group(1) ?? timeFallback ?? '').replaceAll(
+            RegExp(r'<[^>]*>'),
+            '',
+          ),
         ).trim(),
     authorId: authorId,
     nick: nick,
     group: group,
     reputation: rep,
     body: htmlToBb(parseHtmlFragment(bodyHtml)),
+    avatarUrl: avatarUrl,
   );
 }
 
@@ -799,24 +891,57 @@ String topicUrl({int topicId = 0, int offset = 0, int? postId}) {
 /// Если пост по [postId] был удалён/перенесён, сайт отдаёт страницу с ссылкой
 /// `zfp_proceed` (переход к ближайшему посту) — переходим по ней автоматически,
 /// а при ошибке `findpost` и известном [topicId] открываем саму тему.
+/// Если запрос с куками [session] не разобрался (например, кастомный скин или
+/// сброшенная сессия), автоматически повторяем один раз в гостевом режиме.
 Future<WebTopicPage> fetchTopicPage({
   int topicId = 0,
   int offset = 0,
   int? postId,
   WebSession? session,
 }) async {
-  var page = await fetchWebPage(
-    session,
-    topicUrl(topicId: topicId, offset: offset, postId: postId),
-  );
-
-  // Если пост удалён, `findpost` может вернуть 404 или HTML с `zfp_proceed`.
-  if (page.status != 200 && postId != null && topicId > 0) {
-    page = await fetchWebPage(
-      session,
-      topicUrl(topicId: topicId, offset: offset),
+  Future<(WebPage, WebTopicPage?)> attempt(WebSession? s) async {
+    var page = await fetchWebPage(
+      s,
+      topicUrl(topicId: topicId, offset: offset, postId: postId),
     );
+    if (page.status != 200 && postId != null && topicId > 0) {
+      page = await fetchWebPage(s, topicUrl(topicId: topicId, offset: offset));
+    }
+    if (page.status != 200) return (page, null);
+    var p = WebTopicPage.parse(page.html, sourceUrl: page.finalUrl);
+    if (p == null) {
+      final redir = extractRedirectUrl(page.html);
+      if (redir != null && redir != page.finalUrl) {
+        final next = await fetchWebPage(s, redir);
+        if (next.status == 200) {
+          p = WebTopicPage.parse(next.html, sourceUrl: next.finalUrl);
+          if (p != null) return (next, p);
+        }
+      }
+    }
+    if (p == null && postId != null && topicId > 0) {
+      final fallback = await fetchWebPage(
+        s,
+        topicUrl(topicId: topicId, offset: offset),
+      );
+      if (fallback.status == 200) {
+        p = WebTopicPage.parse(fallback.html, sourceUrl: fallback.finalUrl);
+        if (p != null) return (fallback, p);
+      }
+    }
+    return (page, p);
   }
+
+  var (page, p) = await attempt(session);
+  if (p == null && session != null) {
+    try {
+      final (guestPage, guestParsed) = await attempt(null);
+      if (guestParsed != null) return guestParsed;
+      if (page.status != 200 && guestPage.status == 200) page = guestPage;
+    } catch (_) {}
+  }
+  if (p != null) return p;
+
   if (page.status != 200) {
     final err = extractSiteErrorMessage(page.html);
     throw WebSiteException(
@@ -826,34 +951,11 @@ Future<WebTopicPage> fetchTopicPage({
       isCloudflare: page.status == 403 || isCloudflareChallenge(page.html),
     );
   }
-
-  var p = WebTopicPage.parse(page.html, sourceUrl: page.finalUrl);
-  if (p == null) {
-    final redir = extractRedirectUrl(page.html);
-    if (redir != null && redir != page.finalUrl) {
-      final next = await fetchWebPage(session, redir);
-      if (next.status == 200) {
-        p = WebTopicPage.parse(next.html, sourceUrl: next.finalUrl);
-      }
-    }
-  }
-  if (p == null && postId != null && topicId > 0) {
-    final fallback = await fetchWebPage(
-      session,
-      topicUrl(topicId: topicId, offset: offset),
-    );
-    if (fallback.status == 200) {
-      p = WebTopicPage.parse(fallback.html, sourceUrl: fallback.finalUrl);
-    }
-  }
-  if (p == null) {
-    final err = extractSiteErrorMessage(page.html);
-    throw WebSiteException(
-      err ??
-          'Страница пришла, но постов в ней не нашлось (тема закрыта, скрыта или нужен вход).',
-      statusCode: page.status,
-      isCloudflare: isCloudflareChallenge(page.html),
-    );
-  }
-  return p;
+  final err = extractSiteErrorMessage(page.html);
+  throw WebSiteException(
+    err ??
+        'Страница пришла, но постов в ней не нашлось (тема закрыта, скрыта или нужен вход).',
+    statusCode: page.status,
+    isCloudflare: isCloudflareChallenge(page.html),
+  );
 }

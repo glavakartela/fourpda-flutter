@@ -2166,6 +2166,62 @@ Future<void> main() async {
     expectEq(fp.announcements.single.title, 'Правила раздела "Android"');
     expectEq(fp.topics.single.title, 'Тема "Тест"');
     expectEq(fp.topics.single.description, 'Описание & FAQ');
+
+    // Классический IPB-скин темы (`<table data-post>` + `postcolor`) + `data-av`.
+    final classicTopic =
+        WebTopicPage.parse('''
+      <title>Классическая тема - 4PDA</title>
+      <table class="ipbtable" data-post="55501">
+        <tr>
+          <td><span class="normalname"><a href="https://4pda.to/forum/index.php?showuser=42" data-av="01/42-999.png">ClassicUser</a></span></td>
+          <td><span class="postdetails">27.12.26, 12:00 <a href="index.php?showtopic=900&amp;view=findpost&amp;p=55501">#1</a></span></td>
+        </tr>
+        <tr><td><div class="postcolor" id="post-55501">Привет <b>мир</b>!</div></td></tr>
+      </table>
+    ''', sourceUrl: 'https://4pda.to/forum/index.php?showtopic=900')!;
+    expectEq(classicTopic.topicId, 900);
+    expectEq(classicTopic.posts.length, 1);
+    expectEq(classicTopic.posts.single.nick, 'ClassicUser');
+    expectEq(
+      classicTopic.posts.single.avatarUrl,
+      'https://4pda.to/static/forum/uploads/01/42-999.png',
+    );
+
+    // URL-нормализация картинок (4pda.ru -> 4pda.to, http -> https, data-av).
+    expectEq(
+      siteImageUrl('http://4pda.ru/static/forum/uploads/01/1-2.jpg'),
+      'https://4pda.to/static/forum/uploads/01/1-2.jpg',
+    );
+    expectEq(
+      siteImageUrl('01/2397201-22612756.png'),
+      'https://4pda.to/static/forum/uploads/01/2397201-22612756.png',
+    );
+
+    // Посты пользователя в поиске (вложенные <div> не обрывают текст).
+    final userPosts = WebSearchPageData.parse('''
+      <title>Поиск - 4PDA</title>
+      <div class="borderwrap">
+        <div class="maintitle"><a href="https://4pda.to/forum/index.php?showtopic=888">Прошивка смартфона</a></div>
+        <a href="https://4pda.to/forum/index.php?showuser=7">Tester</a> 27.12.26, 14:20
+        <a href="https://4pda.to/forum/index.php?act=findpost&amp;pid=77701">#77701</a>
+        <div class="postcolor">
+          <div class="post-block quote"><div class="block-title">Цитата</div><div class="block-body">Старый текст</div></div>
+          Мой ответ после цитаты!
+        </div>
+      </div>
+      <a rel="next" href="/forum/index.php?act=search&amp;st=20">Вперёд</a>
+    ''');
+    expectEq(userPosts.hits.length, 1);
+    expectEq(userPosts.hits.single.title, 'Прошивка смартфона');
+    expect(
+      userPosts.hits.single.snippet.contains('Мой ответ после цитаты!'),
+      'вложенный div цитаты не оборвал пост',
+    );
+    expect(userPosts.hits.single.body.isNotEmpty, 'есть BBCode-дерево поста');
+    expectEq(
+      userPosts.nextUrl,
+      'https://4pda.to/forum/index.php?act=search&st=20',
+    );
   });
 
   var failed = 0;

@@ -497,6 +497,7 @@ class WebSearchResultsPage extends StatefulWidget {
 }
 
 class _WebSearchResultsPageState extends State<WebSearchResultsPage> {
+  late String _url = widget.url;
   late Future<WebSearchPageData> _future;
   bool _started = false;
 
@@ -505,22 +506,23 @@ class _WebSearchResultsPageState extends State<WebSearchResultsPage> {
     super.didChangeDependencies();
     if (!_started) {
       _started = true;
-      _future = fetchWebSearch(
-        widget.web ?? ClientScope.webOf(context),
-        widget.url,
-      );
+      _future = fetchWebSearch(widget.web ?? ClientScope.webOf(context), _url);
     }
   }
 
   Future<void> _reload() async {
-    final next = fetchWebSearch(
-      widget.web ?? ClientScope.webOf(context),
-      widget.url,
-    );
+    final next = fetchWebSearch(widget.web ?? ClientScope.webOf(context), _url);
     setState(() => _future = next);
     try {
       await next;
     } catch (_) {}
+  }
+
+  void _openUrl(String target) {
+    setState(() {
+      _url = target;
+      _future = fetchWebSearch(widget.web ?? ClientScope.webOf(context), _url);
+    });
   }
 
   @override
@@ -537,9 +539,9 @@ class _WebSearchResultsPageState extends State<WebSearchResultsPage> {
           ),
           PopupMenuButton<String>(
             onSelected: (v) {
-              if (v == 'web') openExternal(context, widget.url);
+              if (v == 'web') openExternal(context, _url);
               if (v == 'link') {
-                copyText(context, widget.url, 'Ссылка скопирована');
+                copyText(context, _url, 'Ссылка скопирована');
               }
             },
             itemBuilder:
@@ -616,63 +618,153 @@ class _WebSearchResultsPageState extends State<WebSearchResultsPage> {
           if (data.hits.isEmpty && data.announcements.isEmpty) {
             return const Center(child: Text('Ничего не найдено'));
           }
-          return RefreshIndicator(
-            onRefresh: _reload,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: [
-                if (data.announcements.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-                    child: Card(
-                      child: ExpansionTile(
-                        leading: const Icon(Icons.campaign_outlined),
-                        title: Text(
-                          'Объявления сайта (${data.announcements.length})',
-                        ),
-                        initiallyExpanded: true,
-                        children: [
-                          for (final a in data.announcements)
-                            ListTile(
-                              dense: true,
-                              title: Text(a.title),
-                              onTap: () => openLink(context, a.url),
+          final t = Theme.of(context);
+          final cs = t.colorScheme;
+          return Column(
+            children: [
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: _reload,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      if (data.announcements.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                          child: Card(
+                            child: ExpansionTile(
+                              leading: const Icon(Icons.campaign_outlined),
+                              title: Text(
+                                'Объявления сайта (${data.announcements.length})',
+                              ),
+                              initiallyExpanded: true,
+                              children: [
+                                for (final a in data.announcements)
+                                  ListTile(
+                                    dense: true,
+                                    title: Text(a.title),
+                                    onTap: () => openLink(context, a.url),
+                                  ),
+                              ],
                             ),
+                          ),
+                        ),
+                      if (data.hits.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Center(
+                            child: Text('Тем или постов не найдено'),
+                          ),
+                        )
+                      else
+                        for (final h in data.hits)
+                          if (h.body.isNotEmpty)
+                            Card(
+                              margin: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () => openLink(context, h.url),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        h.title,
+                                        style: t.textTheme.titleSmall?.copyWith(
+                                          color: cs.primary,
+                                        ),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      if (h.author.isNotEmpty ||
+                                          h.meta.isNotEmpty) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          [
+                                            if (h.author.isNotEmpty) h.author,
+                                            if (h.meta.isNotEmpty) h.meta,
+                                          ].join(' · '),
+                                          style: t.textTheme.labelSmall
+                                              ?.copyWith(
+                                                color: cs.onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ],
+                                      const SizedBox(height: 8),
+                                      BbcodeView.nodes(h.body),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            )
+                          else ...[
+                            ListTile(
+                              leading: const Icon(Icons.article_outlined),
+                              title: Text(
+                                h.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle:
+                                  (h.snippet.isNotEmpty || h.meta.isNotEmpty)
+                                      ? Text(
+                                        [
+                                          if (h.snippet.isNotEmpty) h.snippet,
+                                          if (h.meta.isNotEmpty) h.meta,
+                                        ].join('\n'),
+                                        maxLines: 3,
+                                        overflow: TextOverflow.ellipsis,
+                                      )
+                                      : null,
+                              onTap: () => openLink(context, h.url),
+                            ),
+                            const Divider(height: 1),
+                          ],
+                    ],
+                  ),
+                ),
+              ),
+              if (data.prevUrl != null || data.nextUrl != null)
+                SafeArea(
+                  top: false,
+                  child: Material(
+                    elevation: 2,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          TextButton.icon(
+                            onPressed:
+                                data.prevUrl == null
+                                    ? null
+                                    : () => _openUrl(data.prevUrl!),
+                            icon: const Icon(Icons.chevron_left),
+                            label: const Text('Назад'),
+                          ),
+                          TextButton.icon(
+                            onPressed:
+                                data.nextUrl == null
+                                    ? null
+                                    : () => _openUrl(data.nextUrl!),
+                            iconAlignment: IconAlignment.end,
+                            icon: const Icon(Icons.chevron_right),
+                            label: const Text('Вперёд'),
+                          ),
                         ],
                       ),
                     ),
                   ),
-                if (data.hits.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: Text('Тем или постов не найдено')),
-                  )
-                else
-                  for (final h in data.hits) ...[
-                    ListTile(
-                      leading: const Icon(Icons.article_outlined),
-                      title: Text(
-                        h.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle:
-                          (h.snippet.isNotEmpty || h.meta.isNotEmpty)
-                              ? Text(
-                                [
-                                  if (h.snippet.isNotEmpty) h.snippet,
-                                  if (h.meta.isNotEmpty) h.meta,
-                                ].join('\n'),
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                              )
-                              : null,
-                      onTap: () => openLink(context, h.url),
-                    ),
-                    const Divider(height: 1),
-                  ],
-              ],
-            ),
+                ),
+            ],
           );
         },
       ),

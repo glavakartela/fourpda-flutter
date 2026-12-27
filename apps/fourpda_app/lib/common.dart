@@ -603,12 +603,14 @@ class NetImage extends StatefulWidget {
     this.url, {
     super.key,
     this.fallbackUrl,
+    this.errorWidget,
     this.height,
     this.width,
     this.fit = BoxFit.cover,
   });
   final String url;
   final String? fallbackUrl;
+  final Widget? errorWidget;
   final double? height, width;
   final BoxFit fit;
 
@@ -638,13 +640,15 @@ class _NetImageState extends State<NetImage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final web = ClientScope.webOf(context);
-    Widget fallback() => Container(
-      height: widget.height,
-      width: widget.width,
-      color: cs.surfaceContainerHighest,
-      alignment: Alignment.center,
-      child: Icon(Icons.image_not_supported_outlined, color: cs.outline),
-    );
+    Widget fallback() =>
+        widget.errorWidget ??
+        Container(
+          height: widget.height,
+          width: widget.width,
+          color: cs.surfaceContainerHighest,
+          alignment: Alignment.center,
+          child: Icon(Icons.image_not_supported_outlined, color: cs.outline),
+        );
 
     final u = normalizeImageUrl(widget.url);
     if (!u.startsWith('http')) return fallback();
