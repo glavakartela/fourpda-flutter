@@ -5,6 +5,7 @@ import 'package:fourpda_protocol/fourpda_protocol.dart';
 
 import 'bbcode_view.dart';
 import 'common.dart';
+import 'downloads.dart';
 import 'local_store.dart';
 import 'notifications.dart';
 import 'pages/favorites.dart';
@@ -18,6 +19,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initLocalStore();
   LocalFavorites.instance.load();
+  DownloadManager.instance.load();
   runApp(const FourpdaApp());
 }
 
@@ -657,6 +659,7 @@ class _HomeShellState extends State<HomeShell> {
               appBar: AppBar(
                 title: Text(title),
                 actions: [
+                  const DownloadsActionButton(),
                   if (widget.session.authenticated)
                     IconButton(
                       tooltip: 'Уведомления',
@@ -737,7 +740,16 @@ class _HomeShellState extends State<HomeShell> {
 
                   String label(DockItem it) => it.label ?? _meta(it.id).label;
                   void select(int i) => setState(() => _index = i);
-                  final body = Expanded(child: _tabBody(items, index));
+                  final dockAtTop = !p.vertical && p.edge == DockPosition.top;
+                  final body = Expanded(
+                    child: Column(
+                      children: [
+                        if (!dockAtTop) const ActiveDownloadsBar(),
+                        Expanded(child: _tabBody(items, index)),
+                        if (dockAtTop) const ActiveDownloadsBar(),
+                      ],
+                    ),
+                  );
 
                   if (p.vertical) {
                     final rail = NavigationRail(

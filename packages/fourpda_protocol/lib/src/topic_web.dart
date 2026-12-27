@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'bbcode.dart';
+import 'cp1251.dart';
 import 'web.dart';
 
 /// Чтение тем через сайт: страница `showtopic=ID&st=OFFSET` -> посты.
@@ -216,6 +219,50 @@ final RegExp _relativeAvatarPath = RegExp(
 
 /// Это «короткое имя файла» из протокола (`3fSV63z0...jpg`) без адреса.
 bool isShortImageName(String s) => _shortImage.hasMatch(s.trim());
+
+/// Известный URL стандартной пустой аватарки 4PDA (серая пешка).
+bool isBlankAvatarUrl(String url) {
+  final low = url.toLowerCase();
+  return low.contains('as6yrkvipllhbyviyz0bfq8zbbvbad9wy') ||
+      low.contains('av-blank') ||
+      low.contains('noavatar') ||
+      low.contains('p_online') ||
+      low.contains('p_offline');
+}
+
+/// Кодирует строку в `application/x-www-form-urlencoded` в кодировке
+/// Windows-1251 (как ожидает форум IPB на 4PDA).
+String encodeFormCp1251(String s) {
+  final sb = StringBuffer();
+  for (final r in s.runes) {
+    if (r == 0x20) {
+      sb.write('+');
+    } else if ((r >= 0x30 && r <= 0x39) ||
+        (r >= 0x41 && r <= 0x5A) ||
+        (r >= 0x61 && r <= 0x7A) ||
+        r == 0x2D ||
+        r == 0x2E ||
+        r == 0x5F ||
+        r == 0x7E) {
+      sb.writeCharCode(r);
+    } else if (r < 0x80) {
+      sb.write('%${r.toRadixString(16).toUpperCase().padLeft(2, '0')}');
+    } else {
+      final idx = cp1251High.indexOf(r);
+      if (idx >= 0) {
+        final b = 0x80 + idx;
+        sb.write('%${b.toRadixString(16).toUpperCase().padLeft(2, '0')}');
+      } else {
+        // Не-cp1251 символы (эмодзи и т. п.) кодируем как HTML-сущность `&#NNNN;`.
+        final ent = '&#$r;';
+        for (final c in ent.codeUnits) {
+          sb.write('%${c.toRadixString(16).toUpperCase().padLeft(2, '0')}');
+        }
+      }
+    }
+  }
+  return sb.toString();
+}
 
 /// Адрес картинки: протокол отдаёт только имя файла (`https://4pda.to/s/<имя>`),
 /// а `data-av` в постах — относительный путь (`https://4pda.to/static/forum/uploads/<путь>`).
@@ -609,10 +656,12 @@ class WebTopicPage {
     required this.totalPages,
     required this.posts,
     required this.pinned,
+    this.forumId = 0,
+    this.authKey = '',
   });
 
-  final int topicId, offset, pageSize, totalPages;
-  final String title;
+  final int topicId, forumId, offset, pageSize, totalPages;
+  final String title, authKey;
   final List<WebPost> posts;
 
   /// Шапка темы (пост №1), которую сайт дублирует над другими страницами.
@@ -620,6 +669,7 @@ class WebTopicPage {
 
   int get page => offset ~/ pageSize + 1;
   bool get hasNext => page < totalPages;
+  bool get canReply => forumId > 0 && authKey.isNotEmpty;
 
   /// Разбор страницы темы. Поддерживает как мобильную/гостевую разметку
   /// (`<div data-post="ID">` + `post_body`), так и классическую десктопную
@@ -640,20 +690,17 @@ class WebTopicPage {
     }
     if (starts.isEmpty) return null;
 
-    final titleRaw =
-        RegExp(
-          r'class="topic_title_post"[^>]*>(.*?)<br',
-          dotAll: true,
-        ).firstMatch(html)?.group(1) ??
-        RegExp(
-          r'class="maintitle"[^>]*>.*?<b>(.*?)</b>',
-          dotAll: true,
-        ).firstMatch(html)?.group(1);
+    // Заголовок темы: сначала `topic_title_post`, иначе `<title>` (без `- 4PDA`).
+    // `maintitle` не используем, так как у авторизованных на нём бывает «Вошли как: ...».
+    final titleRaw = RegExp(
+      r'class="topic_title_post"[^>]*>(.*?)<br',
+      dotAll: true,
+    ).firstMatch(html)?.group(1);
     var title =
         titleRaw == null
             ? ''
             : htmlPlainText(parseHtmlFragment(titleRaw)).trim();
-    if (title.isEmpty) {
+    if (title.isEmpty || title.startsWith('Вошли как')) {
       title =
           htmlUnescape(
             RegExp(
@@ -665,40 +712,44 @@ class WebTopicPage {
     }
 
     const pageSize = 20;
-    final pag =
-        RegExp(
-          r'<div class="pagination"[^>]*>(.*?)</div>',
-          dotAll: true,
-        ).firstMatch(html)?.group(1) ??
-        RegExp(
-          r'<span class="pagelink"[^>]*>.*?</span>(?:.*?(?:</div>|</td>))',
-          dotAll: true,
-        ).firstMatch(html)?.group(0);
-    var current = 1;
-    var totalPages = 1;
-    if (pag != null) {
-      current =
-          int.tryParse(
-            RegExp(
-                  r'class="pagecurrent"[^>]*>\[?(\d+)\]?<',
-                ).firstMatch(pag)?.group(1) ??
-                '',
-          ) ??
-          1;
-      final said = int.tryParse(
-        RegExp(r'(\d+)\s+страниц').firstMatch(pag)?.group(1) ??
-            RegExp(r'\((\d+)\)').firstMatch(pag)?.group(1) ??
-            '',
+    final pag = RegExp(
+      r'<div class="pagination"[^>]*>(.*?)</div>',
+      dotAll: true,
+    ).firstMatch(html)?.group(1);
+
+    // Ищем текущую страницу по `pagecurrent` (учитывая вложенные `<b>`/`[`).
+    int? parsedCurrent = int.tryParse(
+      RegExp(
+            r'class="pagecurrent"[^>]*>(?:<[^>]+>|\s|\[)*(\d+)',
+            caseSensitive: false,
+          ).firstMatch(pag ?? html)?.group(1) ??
+          '',
+    );
+    // Фолбэк по `st=` в конечном URL страницы.
+    if (parsedCurrent == null) {
+      final stFromUrl = int.tryParse(
+        RegExp(r'[?&]st=(\d+)').firstMatch(sourceUrl ?? '')?.group(1) ?? '',
       );
-      var lastOffset = 0;
+      if (stFromUrl != null) parsedCurrent = stFromUrl ~/ pageSize + 1;
+    }
+
+    var current = parsedCurrent ?? 1;
+    final pagScope = pag ?? html;
+    final said = int.tryParse(
+      RegExp(r'(\d+)\s+страниц').firstMatch(pagScope)?.group(1) ?? '',
+    );
+    var lastOffset = 0;
+    for (final m in RegExp(r'showtopic=\d+[^"<>]*?st=(\d+)').allMatches(html)) {
+      final v = int.parse(m.group(1)!);
+      if (v > lastOffset) lastOffset = v;
+    }
+    if (lastOffset == 0 && pag != null) {
       for (final m in RegExp(r'st=(\d+)').allMatches(pag)) {
         final v = int.parse(m.group(1)!);
         if (v > lastOffset) lastOffset = v;
       }
-      totalPages = said ?? (lastOffset ~/ pageSize + 1);
-      if (current > totalPages) totalPages = current;
     }
-    final offset = (current - 1) * pageSize;
+    var totalPages = said ?? (lastOffset ~/ pageSize + 1);
 
     final topicId =
         int.tryParse(
@@ -709,6 +760,36 @@ class WebTopicPage {
               '',
         ) ??
         0;
+    final forumId =
+        int.tryParse(
+          RegExp(
+                r'<input[^>]+name="f"[^>]+value="(\d+)"',
+                caseSensitive: false,
+              ).firstMatch(html)?.group(1) ??
+              RegExp(
+                r'<input[^>]+value="(\d+)"[^>]+name="f"',
+                caseSensitive: false,
+              ).firstMatch(html)?.group(1) ??
+              RegExp(
+                r'showforum=(\d+)',
+              ).allMatches(html).lastOrNull?.group(1) ??
+              '',
+        ) ??
+        0;
+    final authKey =
+        RegExp(
+          r'''name=["']auth_key["'][^>]+value=["']([0-9a-fA-F]{16,64})["']''',
+          caseSensitive: false,
+        ).firstMatch(html)?.group(1) ??
+        RegExp(
+          r'''value=["']([0-9a-fA-F]{16,64})["'][^>]+name=["']auth_key["']''',
+          caseSensitive: false,
+        ).firstMatch(html)?.group(1) ??
+        RegExp(
+          r'''auth_key\s*=\s*["']([0-9a-fA-F]{16,64})["']''',
+          caseSensitive: false,
+        ).firstMatch(html)?.group(1) ??
+        '';
 
     final posts = <WebPost>[];
     final seen = <int>{};
@@ -720,8 +801,7 @@ class WebTopicPage {
       if (p == null || !seen.add(p.id)) continue;
       // на страницах после первой сайт дублирует шапку темы с кнопкой
       // «Скрыть опрос и шапку»; её номер на странице не настоящий
-      if (offset > 0 &&
-          pinned == null &&
+      if (pinned == null &&
           block.contains('data-spoil-poll-pinned-action="close"')) {
         pinned = WebPost(
           id: p.id,
@@ -739,8 +819,28 @@ class WebTopicPage {
       posts.add(p);
     }
     if (posts.isEmpty && pinned == null) return null;
+
+    // Если страница так и осталась «1», но номера постов явно с дальней
+    // страницы (например, #36593) — вычисляем точную страницу по номеру поста.
+    if (parsedCurrent == null || current == 1) {
+      final firstRegular = posts.where((p) => p.number > pageSize).firstOrNull;
+      if (firstRegular != null) {
+        current = (firstRegular.number - 1) ~/ pageSize + 1;
+      }
+    }
+    if (current > totalPages) totalPages = current;
+    final offset = (current - 1) * pageSize;
+
+    // На первой странице шапка не должна пропадать, если у неё случайно совпал флаг.
+    if (offset == 0 && pinned != null) {
+      posts.insert(0, pinned);
+      pinned = null;
+    }
+
     return WebTopicPage(
       topicId: topicId,
+      forumId: forumId,
+      authKey: authKey,
       title: title,
       offset: offset,
       pageSize: pageSize,
@@ -808,11 +908,17 @@ WebPost? _parsePost(String block, int id) {
   final avM =
       RegExp(r'data-av="([^"]+)"').firstMatch(head) ??
       RegExp(
-        r'<img[^>]+src="([^"]*(?:uploads/|/s/)[^"]+\.(?:jpe?g|png|gif|webp))"',
+        r'''<div[^>]*class="[^"]*avatar[^"]*"[^>]*>.*?<img[^>]+src=["']([^"']+)["']''',
+        dotAll: true,
+        caseSensitive: false,
+      ).firstMatch(head) ??
+      RegExp(
+        r'<img[^>]+src="([^"]*uploads/[^"]+\.(?:jpe?g|png|gif|webp))"',
         caseSensitive: false,
       ).firstMatch(head);
   if (avM != null) {
-    avatarUrl = siteImageUrl(htmlUnescape(avM.group(1)!)) ?? '';
+    final resolved = siteImageUrl(htmlUnescape(avM.group(1)!)) ?? '';
+    if (!isBlankAvatarUrl(resolved)) avatarUrl = resolved;
   }
 
   if (nickBlock != null) {
@@ -958,4 +1064,77 @@ Future<WebTopicPage> fetchTopicPage({
     statusCode: page.status,
     isCloudflare: isCloudflareChallenge(page.html),
   );
+}
+
+/// Отправить ответ в тему через стандартную форму IPB (`act=Post&CODE=03`).
+Future<void> sendTopicReply({
+  required WebSession session,
+  required int forumId,
+  required int topicId,
+  required String authKey,
+  required String text,
+  Duration timeout = const Duration(seconds: 20),
+}) async {
+  final bodyText = text.trim();
+  if (bodyText.isEmpty) {
+    throw const WebSiteException('Введите текст сообщения');
+  }
+  if (forumId <= 0 || topicId <= 0 || authKey.isEmpty) {
+    throw const WebSiteException(
+      'Отправка ответа недоступна (тема закрыта или нет веб-сессии сайта)',
+    );
+  }
+  final uri = Uri.parse('https://4pda.to/forum/index.php');
+  final payload =
+      'act=Post&CODE=03&f=$forumId&t=$topicId'
+      '&auth_key=${Uri.encodeQueryComponent(authKey)}'
+      '&enableemo=yes&enablesig=yes'
+      '&Post=${encodeFormCp1251(bodyText)}';
+  final client = HttpClient()..connectionTimeout = timeout;
+  try {
+    final req = await client.postUrl(uri).timeout(timeout);
+    req.followRedirects = false;
+    req.headers.set(
+      HttpHeaders.contentTypeHeader,
+      'application/x-www-form-urlencoded',
+    );
+    req.headers.set(HttpHeaders.acceptLanguageHeader, 'ru,en;q=0.5');
+    req.headers.set(
+      HttpHeaders.refererHeader,
+      'https://4pda.to/forum/index.php?showtopic=$topicId',
+    );
+    req.headers.set(
+      HttpHeaders.cookieHeader,
+      'member_id=${session.memberId}; pass_hash=${session.passHash.trim()}',
+    );
+    req.write(payload);
+    final res = await req.close().timeout(timeout);
+    final raw = <int>[];
+    await for (final chunk in res.timeout(timeout)) {
+      raw.addAll(chunk);
+    }
+    if (res.statusCode >= 300 && res.statusCode < 400) {
+      return;
+    }
+    final html = decodeWebBody(
+      raw,
+      res.headers.value(HttpHeaders.contentTypeHeader),
+    );
+    final err = extractSiteErrorMessage(html);
+    if (err != null) {
+      throw WebSiteException(
+        err,
+        statusCode: res.statusCode,
+        isCloudflare: isCloudflareChallenge(html),
+      );
+    }
+    if (res.statusCode != 200) {
+      throw WebSiteException(
+        'Не удалось отправить сообщение (HTTP ${res.statusCode})',
+        statusCode: res.statusCode,
+      );
+    }
+  } finally {
+    client.close(force: true);
+  }
 }

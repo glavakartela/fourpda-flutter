@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
 
+import 'package:fourpda_app/downloads.dart';
 import 'package:fourpda_app/main.dart';
 import 'package:fourpda_app/pages/news.dart';
 
@@ -176,5 +177,35 @@ void main() {
 
     expect(find.text('rom.zip (200.0 КБ)'), findsOneWidget);
     expect(find.byType(ActionChip), findsOneWidget);
+  });
+
+  testWidgets('экран и полоска загрузок отображают историю скачиваний', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      await DownloadManager.instance.clearHistory();
+      DownloadManager.instance.recordSavedFile(
+        filename: 'update_v2.apk',
+        url: 'https://4pda.to/forum/dl/post/12345/update_v2.apk',
+        savePath: '/tmp/update_v2.apk',
+        sizeBytes: 2 * 1024 * 1024,
+        contentType: 'application/vnd.android.package-archive',
+      );
+    });
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [ActiveDownloadsBar(), Expanded(child: DownloadsPage())],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('update_v2.apk'), findsNWidgets(2));
+    expect(find.text('Загрузки'), findsAtLeastNWidgets(2));
+    await tester.runAsync(() => DownloadManager.instance.clearHistory());
   });
 }

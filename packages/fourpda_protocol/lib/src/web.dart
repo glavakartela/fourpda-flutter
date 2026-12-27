@@ -5,7 +5,13 @@ import 'dart:typed_data';
 
 import 'bbcode.dart';
 import 'topic_web.dart'
-    show htmlPlainText, htmlToBb, htmlUnescape, parseHtmlFragment, siteImageUrl;
+    show
+        htmlPlainText,
+        htmlToBb,
+        htmlUnescape,
+        isBlankAvatarUrl,
+        parseHtmlFragment,
+        siteImageUrl;
 
 /// Чтение страниц и вложений сайта 4pda.to.
 ///
@@ -215,6 +221,7 @@ _fetchRaw(
   String url, {
   Duration timeout = const Duration(seconds: 20),
   String? referer,
+  void Function(int received, int total)? onProgress,
 }) async {
   Object? lastError;
   for (var attempt = 0; attempt < 2; attempt++) {
@@ -248,9 +255,16 @@ _fetchRaw(
           );
         }
         final res = await req.close().timeout(timeout);
+        final total = res.contentLength;
+        final isRedirect = res.statusCode >= 300 && res.statusCode < 400;
         final b = BytesBuilder(copy: false);
+        var received = 0;
         await for (final d in res.timeout(timeout)) {
           b.add(d);
+          received += d.length;
+          if (!isRedirect && onProgress != null) {
+            onProgress(received, total);
+          }
         }
         final bytes = b.takeBytes();
         final loc = res.headers.value(HttpHeaders.locationHeader);
@@ -326,24 +340,33 @@ Future<WebPage> fetchWebPage(
 ///
 /// Если сайт отдал промежуточную HTML-страницу скачивания
 /// (`/forum/dl/post/<id>/<name>`), автоматически извлекает прямую ссылку
-/// `index.php?act=attach&id=...&dlsess=...` и скачивает сам файл.
+/// `index.php?act=attach&id=...&dlsess=...` (или CDN `cs*.4pda.to`) и
+/// скачивает сам файл с передачей прогресса в [onProgress].
 Future<DownloadedFile> downloadAttachment(
   WebSession? s,
   String url, {
   String fallbackName = '',
-  Duration timeout = const Duration(seconds: 30),
+  Duration timeout = const Duration(seconds: 60),
+  void Function(int received, int total)? onProgress,
 }) async {
   var r = await _fetchRaw(
     s,
     url,
     timeout: timeout,
     referer: 'https://4pda.to/',
+    onProgress: onProgress,
   );
   if (r.status == 200 && r.contentType.toLowerCase().contains('text/html')) {
     final html = decodeWebBody(r.bytes, r.contentType);
-    final direct = extractDirectAttachUrl(html);
-    if (direct != null) {
-      r = await _fetchRaw(s, direct, timeout: timeout, referer: r.finalUrl);
+    final direct = extractDirectAttachUrl(html) ?? extractRedirectUrl(html);
+    if (direct != null && direct != r.finalUrl) {
+      r = await _fetchRaw(
+        s,
+        direct,
+        timeout: timeout,
+        referer: r.finalUrl,
+        onProgress: onProgress,
+      );
     }
   }
   final name = _extractFilename(r.disposition, r.finalUrl, fallbackName);
@@ -356,16 +379,26 @@ Future<DownloadedFile> downloadAttachment(
   );
 }
 
-/// Извлекает прямую ссылку скачивания (`act=attach&...&dlsess=...`) со
-/// страницы вложения 4PDA.
+/// Извлекает прямую ссылку скачивания (`act=attach&...&dlsess=...` или
+/// `cs*.4pda.to/...`) со страницы вложения 4PDA.
 String? extractDirectAttachUrl(String html) {
-  final m = RegExp(
-    r'''(?:href|src)\s*=\s*["']([^"']*index\.php\?[^"']*act=attach[^"']*dlsess=[^"']+)["']''',
-    caseSensitive: false,
-  ).firstMatch(html);
+  final m =
+      RegExp(
+        r'''(?:href|src)\s*=\s*["']([^"']*index\.php\?[^"']*act=attach[^"']*dlsess=[^"']+)["']''',
+        caseSensitive: false,
+      ).firstMatch(html) ??
+      RegExp(
+        r'''(?:href|src)\s*=\s*["'](https?://cs\d+(?:-\d+)?\.4pda\.(?:to|ru)/[^"']+)["']''',
+        caseSensitive: false,
+      ).firstMatch(html);
   if (m == null) return null;
   final raw = htmlUnescape(m.group(1)!).trim();
-  if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+  if (raw.startsWith('http://') || raw.startsWith('https://')) {
+    return raw.replaceFirst(
+      RegExp(r'^http://', caseSensitive: false),
+      'https://',
+    );
+  }
   if (raw.startsWith('//')) return 'https:$raw';
   if (raw.startsWith('/')) return 'https://4pda.to$raw';
   return 'https://4pda.to/forum/$raw';
@@ -593,7 +626,10 @@ class WebProfile {
       nick: t(nickM.group(1)),
       title: t(title),
       group: t(group),
-      avatarUrl: siteImageUrl(_unescape(avatar ?? '')) ?? '',
+      avatarUrl: () {
+        final u = siteImageUrl(_unescape(avatar ?? '')) ?? '';
+        return isBlankAvatarUrl(u) ? '' : u;
+      }(),
       gender: gender ?? '',
       city: pairs['Город:'] ?? '',
       registered: pairs['Регистрация:'] ?? '',

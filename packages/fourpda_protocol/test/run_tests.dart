@@ -2222,6 +2222,62 @@ Future<void> main() async {
       userPosts.nextUrl,
       'https://4pda.to/forum/index.php?act=search&st=20',
     );
+
+    // Ссылки на скачивание файлов 4PDA (CDN cs*, /dl/post/, /stat/go?u=).
+    expectEq(
+      classifyLink('https://cs5-3.4pda.to/36193219/app_v1.apk').kind,
+      LinkKind.attachment,
+    );
+    expectEq(
+      classifyLink('https://4pda.to/dl/post/36193219/archive.zip').kind,
+      LinkKind.attachment,
+    );
+    expectEq(
+      classifyLink(
+        'https://4pda.to/stat/go?u=https%3A%2F%2F4pda.to%2Fforum%2Fdl%2Fpost%2F12345%2Fmod.zip',
+      ).kind,
+      LinkKind.attachment,
+    );
+    expectEq(
+      extractDirectAttachUrl(
+        '<a href="http://cs5-1.4pda.to/999/test.apk">Скачать</a>',
+      ),
+      'https://cs5-1.4pda.to/999/test.apk',
+    );
+
+    // Заголовок темы не должен затираться «Вошли как: ...», текущая страница
+    // определяется даже при `<b>1830</b>` или по номеру поста #36593, а пустая
+    // пешка `as6yrkVipllhByvIyz0bfQ8ZBBvbAD9WY.jpg` отбрасывается.
+    final loggedTopic =
+        WebTopicPage.parse('''
+      <title>PixelOS для Redmi Note 8 - 4PDA</title>
+      <div class="maintitle"><b>Вошли как: glavakartela</b></div>
+      <span class="pagelink">1830 страниц</span>
+      <span class="pagecurrent"><b>1830</b></span>
+      <input type="hidden" name="f" value="268" />
+      <input type="hidden" name="auth_key" value="0123456789abcdef0123456789abcdef" />
+      <table class="ipbtable" data-post="99901">
+        <tr>
+          <td>
+            <img src="https://4pda.to/s/as6yrkVipllhByvIyz0bfQ8ZBBvbAD9WY.jpg" />
+            <span class="normalname"><a href="https://4pda.to/forum/index.php?showuser=101">Xin2324</a></span>
+          </td>
+          <td><span class="postdetails">Сегодня, 10:44 <a href="index.php?showtopic=900&amp;view=findpost&amp;p=99901">#36593</a></span></td>
+        </tr>
+        <tr><td><div class="postcolor">Clean Flash</div></td></tr>
+      </table>
+    ''', sourceUrl: 'https://4pda.to/forum/index.php?showtopic=900&st=36580')!;
+    expectEq(loggedTopic.title, 'PixelOS для Redmi Note 8');
+    expectEq(loggedTopic.page, 1830);
+    expectEq(loggedTopic.totalPages, 1830);
+    expectEq(loggedTopic.forumId, 268);
+    expect(loggedTopic.canReply, 'auth_key и forumId извлечены');
+    expectEq(
+      loggedTopic.posts.single.avatarUrl,
+      '',
+      'пешка-пустышка отброшена',
+    );
+    expectEq(encodeFormCp1251('Привет 4PDA!'), '%CF%F0%E8%E2%E5%F2+4PDA%21');
   });
 
   var failed = 0;

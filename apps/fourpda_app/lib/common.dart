@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -7,6 +6,7 @@ import 'package:fourpda_protocol/fourpda_protocol.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'downloads.dart';
 import 'main.dart' show QmsDialogsPage;
 import 'pages/favorites.dart';
 import 'pages/forum.dart';
@@ -327,9 +327,10 @@ Future<File> _saveBytesToDisk(Uint8List bytes, String filename) async {
   return f;
 }
 
-/// Скачивает вложение с 4PDA (с куками и авторазбором страницы `dlsess`)
-/// и открывает его внутри приложения: картинки — в просмотрщике, текстовые
-/// файлы — во встроенном окне, остальные — сохраняет на устройство.
+/// Скачивает вложение с 4PDA внутри приложения (без перехода на сайт):
+/// картинки открывает сразу в просмотрщике, а остальные файлы (APK, ZIP,
+/// PDF, документы и т. д.) скачивает через [DownloadManager] с отображением
+/// прогресса и сохранением в истории загрузок.
 Future<void> openAttachmentInApp(
   BuildContext context,
   String url, {
@@ -337,146 +338,73 @@ Future<void> openAttachmentInApp(
 }) async {
   final web = ClientScope.webOf(context);
   final norm = normalizeImageUrl(url);
+  final looksImageByName = RegExp(
+    r'\.(?:jpe?g|png|gif|webp|bmp)(?:$|\?)',
+    caseSensitive: false,
+  ).hasMatch(filename.isNotEmpty ? filename : norm);
 
-  showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder:
-        (_) => const PopScope(
-          canPop: false,
-          child: AlertDialog(
-            content: Row(
-              children: [
-                CircularProgressIndicator(),
-                SizedBox(width: 16),
-                Expanded(child: Text('Загружаю вложение…')),
-              ],
-            ),
-          ),
-        ),
-  );
-
-  DownloadedFile? file;
-  Object? err;
-  try {
-    file = await loadAttachmentCached(web, norm, fallbackName: filename);
-  } catch (e) {
-    err = e;
-  }
-  if (!context.mounted) return;
-  Navigator.of(context, rootNavigator: true).pop();
-
-  if (err != null || file == null || !file.ok) {
-    final code = file?.status;
-    snack(
+  if (looksImageByName) {
+    showImageViewer(
       context,
-      err != null
-          ? 'Ошибка загрузки: $err'
-          : code == 404
-          ? 'Вложение недоступно (HTTP 404 — требуется вход в аккаунт)'
-          : 'Не удалось загрузить вложение (HTTP ${code ?? '?'})',
+      norm,
+      downloadUrl: norm,
+      filename: filename.isEmpty ? 'image.jpg' : filename,
     );
     return;
   }
 
-  final f = file;
-  final looksImage =
-      f.isImage ||
-      RegExp(
-        r'\.(?:jpe?g|png|gif|webp|bmp)$',
-        caseSensitive: false,
-      ).hasMatch(f.filename);
+  final messenger = ScaffoldMessenger.of(context);
+  final nav = Navigator.of(context);
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(
+          filename.isNotEmpty ? 'Скачиваю: $filename' : 'Скачивание начато…',
+        ),
+        action: SnackBarAction(
+          label: 'Загрузки',
+          onPressed: () {
+            nav.push(
+              MaterialPageRoute<void>(builder: (_) => const DownloadsPage()),
+            );
+          },
+        ),
+      ),
+    );
 
-  if (looksImage) {
-    showMemoryImageViewer(context, f.bytes, filename: f.filename, url: norm);
-    return;
-  }
+  final entry = await DownloadManager.instance.startDownload(
+    url: norm,
+    web: web,
+    fallbackName: filename,
+  );
+  if (!context.mounted) return;
 
-  if (f.isText && f.bytes.length <= 512 * 1024) {
-    final text = utf8.decode(f.bytes, allowMalformed: true);
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder:
-            (_) => Scaffold(
-              appBar: AppBar(
-                title: Text(f.filename),
-                actions: [
-                  IconButton(
-                    tooltip: 'Копировать',
-                    icon: const Icon(Icons.copy),
-                    onPressed:
-                        () => copyText(context, text, 'Текст скопирован'),
-                  ),
-                  IconButton(
-                    tooltip: 'Сохранить',
-                    icon: const Icon(Icons.download),
-                    onPressed: () async {
-                      final saved = await _saveBytesToDisk(f.bytes, f.filename);
-                      if (context.mounted) {
-                        snack(context, 'Сохранено: ${saved.path}');
-                      }
-                    },
-                  ),
-                ],
-              ),
-              body: SelectionArea(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(
-                    text,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              ),
+  if (entry.status == DownloadStatus.completed) {
+    if (entry.isImage) {
+      await openDownloadedEntry(context, entry);
+      return;
+    }
+    snack(
+      context,
+      'Скачано: ${entry.filename} (${fmtBytes(entry.receivedBytes)})',
+      action: SnackBarAction(
+        label: 'Открыть',
+        onPressed: () => openDownloadedEntry(context, entry),
+      ),
+    );
+  } else {
+    snack(
+      context,
+      entry.error ?? 'Не удалось скачать файл',
+      action: SnackBarAction(
+        label: 'Загрузки',
+        onPressed:
+            () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const DownloadsPage()),
             ),
       ),
     );
-    return;
-  }
-
-  // Бинарный файл (APK, ZIP, PDF и т. д.): сохраняем и предлагаем открыть.
-  try {
-    final saved = await _saveBytesToDisk(f.bytes, f.filename);
-    if (!context.mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder:
-          (ctx) => AlertDialog(
-            title: Text(f.filename),
-            content: Text(
-              'Файл сохранён (${fmtBytes(f.bytes.length)}):\n${saved.path}',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  copyText(ctx, saved.path, 'Путь скопирован');
-                },
-                child: const Text('Копировать путь'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  Navigator.of(ctx).pop();
-                  try {
-                    await launchUrl(
-                      Uri.file(saved.path),
-                      mode: LaunchMode.externalApplication,
-                    );
-                  } catch (_) {
-                    if (context.mounted) {
-                      snack(context, 'Файл сохранён: ${saved.path}');
-                    }
-                  }
-                },
-                child: const Text('Открыть'),
-              ),
-            ],
-          ),
-    );
-  } catch (e) {
-    if (context.mounted) snack(context, 'Не удалось сохранить файл: $e');
   }
 }
 
@@ -507,6 +435,13 @@ void showMemoryImageViewer(
                   icon: const Icon(Icons.download),
                   onPressed: () async {
                     final saved = await _saveBytesToDisk(bytes, filename);
+                    DownloadManager.instance.recordSavedFile(
+                      filename: filename,
+                      url: url ?? '',
+                      savePath: saved.path,
+                      sizeBytes: bytes.length,
+                      contentType: 'image/png',
+                    );
                     if (context.mounted) {
                       snack(context, 'Сохранено: ${saved.path}');
                     }
@@ -568,6 +503,13 @@ void showImageViewer(
                         return;
                       }
                       final saved = await _saveBytesToDisk(f.bytes, f.filename);
+                      DownloadManager.instance.recordSavedFile(
+                        filename: f.filename,
+                        url: downloadUrl ?? u,
+                        savePath: saved.path,
+                        sizeBytes: f.bytes.length,
+                        contentType: f.contentType,
+                      );
                       if (ctx.mounted) snack(ctx, 'Сохранено: ${saved.path}');
                     } catch (e) {
                       if (ctx.mounted) snack(ctx, 'Ошибка: $e');

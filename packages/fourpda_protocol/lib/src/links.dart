@@ -35,9 +35,17 @@ final RegExp _host = RegExp(
   caseSensitive: false,
 );
 final RegExp _newsPath = RegExp(r'^/(\d{4})/(\d{2})/(\d{2})/(\d+)(?:/|$)');
-final RegExp _dlPostPath = RegExp(r'^/forum/dl/post/(\d+)(?:/|$)');
+final RegExp _dlPostPath = RegExp(r'^/(?:forum/)?dl/post/(\d+)(?:/|$)');
 final RegExp _devdbPath = RegExp(r'^/devdb/([^/?#]+)(?:/|$)');
 final RegExp _siteUserFeedPath = RegExp(r'^/pages/(?:posts|comments)/\d+');
+final RegExp _cdnAttachHost = RegExp(
+  r'^cs\d+(?:-\d+)?\.4pda\.(?:to|ru)$',
+  caseSensitive: false,
+);
+final RegExp _downloadableFileExt = RegExp(
+  r'\.(?:apk|apks|xapk|zip|rar|7z|tar|gz|tgz|bz2|xz|pdf|img|bin|iso|exe|msi|deb|rpm|dmg|txt|log|xml|json|cfg|ini|conf|mp3|flac|ogg|wav|mp4|mkv|epub|fb2|docx?|xlsx?|pptx?|patch|diff|sh|py|ttf|otf)$',
+  caseSensitive: false,
+);
 const Set<String> _devdbCatalogRoots = {
   'search',
   'phones',
@@ -74,6 +82,13 @@ InternalLink classifyLink(String url) {
   final q = uri.queryParameters;
   int? num(String k) => int.tryParse(q[k] ?? '');
 
+  // Разворачиваем служебный редиректор 4PDA `/stat/go?u=...`, чтобы файлы и
+  // внутренние ссылки не открывались как HTML-страница сайта.
+  if (uri.path == '/stat/go' && (q['u'] ?? '').isNotEmpty) {
+    final target = q['u']!.trim();
+    if (target != u) return classifyLink(target);
+  }
+
   final dlM = _dlPostPath.firstMatch(uri.path);
   if (dlM != null) {
     return InternalLink(LinkKind.attachment, int.parse(dlM.group(1)!), u);
@@ -81,6 +96,15 @@ InternalLink classifyLink(String url) {
   final act = (q['act'] ?? '').toLowerCase();
   if (act == 'attach') {
     return InternalLink(LinkKind.attachment, num('id') ?? 0, u);
+  }
+  if (_cdnAttachHost.hasMatch(uri.host) ||
+      _downloadableFileExt.hasMatch(uri.path)) {
+    final idM = RegExp(r'/(\d+)/').firstMatch(uri.path);
+    return InternalLink(
+      LinkKind.attachment,
+      int.tryParse(idM?.group(1) ?? '') ?? 0,
+      u,
+    );
   }
 
   final topic = num('showtopic');
