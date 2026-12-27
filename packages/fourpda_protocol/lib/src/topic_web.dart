@@ -951,14 +951,54 @@ WebPost? _parsePost(String block, int id) {
         r'''<div[^>]*class="[^"]*avatar[^"]*"[^>]*>.*?<img[^>]+src=["']([^"']+)["']''',
         dotAll: true,
         caseSensitive: false,
-      ).firstMatch(head) ??
-      RegExp(
-        r'<img[^>]+src="([^"]*uploads/[^"]+\.(?:jpe?g|png|gif|webp))"',
-        caseSensitive: false,
       ).firstMatch(head);
   if (avM != null) {
     final resolved = siteImageUrl(htmlUnescape(avM.group(1)!)) ?? '';
     if (!isBlankAvatarUrl(resolved)) avatarUrl = resolved;
+  }
+  // В классическом десктопном скине IPB аватарки часто лежат в `/s/as6y...`
+  // или `uploads/` без `data-av` и без `<div class="avatar">`: перебираем
+  // `<img>` в шапке поста, отбрасывая пустую пешку и мелкие служебные иконки.
+  if (avatarUrl.isEmpty) {
+    for (final im in RegExp(
+      r'<img\b[^>]*>',
+      caseSensitive: false,
+    ).allMatches(head)) {
+      final tag = im.group(0)!;
+      final lowTag = tag.toLowerCase();
+      if (lowTag.contains('linked-image') ||
+          lowTag.contains('class="attach"')) {
+        continue;
+      }
+      final srcM = RegExp(
+        r'''(?:data-src|src)=["']([^"']+)["']''',
+        caseSensitive: false,
+      ).firstMatch(tag);
+      if (srcM == null) continue;
+      final resolved = siteImageUrl(htmlUnescape(srcM.group(1)!)) ?? '';
+      if (resolved.isEmpty || isBlankAvatarUrl(resolved)) continue;
+      final is4pdaAvPath =
+          resolved.contains('/uploads/') ||
+          (resolved.contains('/s/') &&
+              RegExp(
+                r'\.(?:jpe?g|png|gif|webp)$',
+                caseSensitive: false,
+              ).hasMatch(resolved));
+      if (!is4pdaAvPath) continue;
+      final w = int.tryParse(
+        RegExp(r'width=["\x27]?(\d+)').firstMatch(tag)?.group(1) ?? '',
+      );
+      final h = int.tryParse(
+        RegExp(r'height=["\x27]?(\d+)').firstMatch(tag)?.group(1) ?? '',
+      );
+      if ((w != null && w <= 24) || (h != null && h <= 24)) continue;
+      final alt =
+          RegExp(r'alt=["\x27]([^"\x27]*)["\x27]').firstMatch(tag)?.group(1) ??
+          '';
+      if (alt == '*' || alt == 'Online' || alt == 'Offline') continue;
+      avatarUrl = resolved;
+      break;
+    }
   }
 
   if (nickBlock != null) {

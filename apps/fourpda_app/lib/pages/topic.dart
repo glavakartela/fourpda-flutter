@@ -8,9 +8,58 @@ import '../local_store.dart';
 import 'profile.dart';
 import 'web_views.dart';
 
+const List<String> _popularSmileys = [
+  ':)',
+  ':-D',
+  ';)',
+  ':P',
+  ':(',
+  ':happy:',
+  ':good:',
+  ':thank_you:',
+  ':friends:',
+  ':4PDA:',
+  ':rofl:',
+  ':wallbash:',
+  ':blush:',
+  ':angry:',
+  ':shok:',
+  ':unsure:',
+  ':wacko:',
+  'o_O',
+  'B)',
+  ":'(",
+  ':ph34r:',
+  ':yes:',
+  ':no:',
+  ':ok:',
+  ':congratulate:',
+  ':drinks:',
+  ':hemp:',
+  ':heart:',
+  ':yahoo:',
+  ':sorry:',
+  ':clapping:',
+  ':victory:',
+  ':rtfm:',
+  ':search:',
+  ':offtopic:',
+  '=^.^=',
+];
+
+const List<(String, String, Color)> _bbColorChoices = [
+  ('Красный', 'red', Colors.red),
+  ('Синий', 'royalblue', Color(0xFF4169E1)),
+  ('Зелёный', 'seagreen', Color(0xFF2E8B57)),
+  ('Оранжевый', 'darkorange', Color(0xFFFF8C00)),
+  ('Фиолетовый', 'purple', Colors.purple),
+  ('Бирюзовый', 'teal', Colors.teal),
+  ('Серый', 'gray', Colors.grey),
+];
+
 /// Чтение темы и отправка ответов: страницы по 20 постов, шапка темы,
-/// цитирование, обращение к автору (`[b]Ник,[/b]`), спойлеры, код, вложения,
-/// ссылки на посты.
+/// предпросмотр ответа, расширенная панель BBCode, выбор официальных смайлов,
+/// цитирование и обращение к автору (`[b]Ник,[/b]`).
 class TopicPage extends StatefulWidget {
   const TopicPage({
     super.key,
@@ -40,6 +89,8 @@ class _TopicPageState extends State<TopicPage> {
   String _title = '';
   bool _sending = false;
   bool _showBbBar = false;
+  bool _showSmileys = false;
+  bool _showPreview = false;
   late Future<WebTopicPage> _f;
   bool _started = false;
 
@@ -154,6 +205,97 @@ class _TopicPageState extends State<TopicPage> {
     _replyFocus.requestFocus();
   }
 
+  Future<void> _insertUrlDialog() async {
+    final urlCtrl = TextEditingController();
+    final textCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('Вставить ссылку'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: urlCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Адрес (URL)',
+                    hintText: 'https://...',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: textCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Текст ссылки (необязательно)',
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Отмена'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Вставить'),
+              ),
+            ],
+          ),
+    );
+    final u = urlCtrl.text.trim();
+    final label = textCtrl.text.trim();
+    urlCtrl.dispose();
+    textCtrl.dispose();
+    if (ok == true && u.isNotEmpty) {
+      if (label.isEmpty) {
+        _insertText('[url]$u[/url]');
+      } else {
+        _insertText('[url=$u]$label[/url]');
+      }
+    }
+  }
+
+  Future<void> _insertSpoilerDialog() async {
+    final titleCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('Вставить спойлер'),
+            content: TextField(
+              controller: titleCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Заголовок спойлера (необязательно)',
+              ),
+              onSubmitted: (_) => Navigator.of(ctx).pop(true),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Отмена'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Вставить'),
+              ),
+            ],
+          ),
+    );
+    final title = titleCtrl.text.trim();
+    titleCtrl.dispose();
+    if (ok == true) {
+      if (title.isEmpty) {
+        _wrapTag('[spoiler]', '[/spoiler]');
+      } else {
+        _wrapTag('[spoiler="$title"]', '[/spoiler]');
+      }
+    }
+  }
+
   void _mentionAuthor(WebPost post) {
     if (post.nick.isEmpty) return;
     _insertText('[b]${post.nick},[/b] ');
@@ -215,6 +357,10 @@ class _TopicPageState extends State<TopicPage> {
       if (!mounted) return;
       _replyCtrl.clear();
       _replyFocus.unfocus();
+      setState(() {
+        _showPreview = false;
+        _showSmileys = false;
+      });
       snack(context, 'Сообщение отправлено');
       _goto(p.totalPages);
     } catch (e) {
@@ -334,64 +480,264 @@ class _TopicPageState extends State<TopicPage> {
   }
 
   Widget _composer(WebTopicPage p) {
-    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    Widget bbBtn(String label, VoidCallback onTap, {String? tooltip}) =>
+        Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: ActionChip(
+            visualDensity: VisualDensity.compact,
+            tooltip: tooltip,
+            label: Text(label),
+            onPressed: onTap,
+          ),
+        );
+
     return Material(
       color: cs.surfaceContainerLow,
-      elevation: 1,
+      elevation: 2,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (_showPreview)
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _replyCtrl,
+              builder: (context, val, _) {
+                final text = val.text.trim();
+                return Container(
+                  width: double.infinity,
+                  constraints: const BoxConstraints(maxHeight: 220),
+                  margin: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: cs.surface,
+                    border: Border.all(color: cs.outlineVariant),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.visibility_outlined,
+                            size: 16,
+                            color: cs.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Предпросмотр сообщения',
+                            style: t.textTheme.labelMedium?.copyWith(
+                              color: cs.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const Spacer(),
+                          InkWell(
+                            onTap: () => setState(() => _showPreview = false),
+                            child: const Icon(Icons.close, size: 18),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 10),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          child:
+                              text.isEmpty
+                                  ? Text(
+                                    'Введите текст сообщения, чтобы увидеть, как оно будет выглядеть на форуме.',
+                                    style: t.textTheme.bodySmall?.copyWith(
+                                      color: cs.outline,
+                                    ),
+                                  )
+                                  : BbcodeView(text),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          if (_showSmileys)
+            Container(
+              height: 124,
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: cs.outlineVariant)),
+              ),
+              child: GridView.builder(
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 44,
+                  mainAxisSpacing: 4,
+                  crossAxisSpacing: 4,
+                ),
+                itemCount: _popularSmileys.length,
+                itemBuilder: (context, i) {
+                  final code = _popularSmileys[i];
+                  final url = fourpdaSmileyUrl(code) ?? '';
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => _insertText(' $code '),
+                    child: Tooltip(
+                      message: code,
+                      child: Center(
+                        child: NetImage(
+                          url,
+                          height: 26,
+                          width: 26,
+                          fit: BoxFit.contain,
+                          errorWidget: Text(
+                            code,
+                            style: t.textTheme.labelSmall,
+                            overflow: TextOverflow.clip,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
           if (_showBbBar)
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
               child: Row(
                 children: [
-                  ActionChip(
-                    label: const Text('B'),
-                    onPressed: () => _wrapTag('[b]', '[/b]'),
+                  bbBtn('B', () => _wrapTag('[b]', '[/b]'), tooltip: 'Жирный'),
+                  bbBtn('I', () => _wrapTag('[i]', '[/i]'), tooltip: 'Курсив'),
+                  bbBtn(
+                    'U',
+                    () => _wrapTag('[u]', '[/u]'),
+                    tooltip: 'Подчёркнутый',
                   ),
-                  const SizedBox(width: 6),
-                  ActionChip(
-                    label: const Text('I'),
-                    onPressed: () => _wrapTag('[i]', '[/i]'),
+                  bbBtn(
+                    'S',
+                    () => _wrapTag('[s]', '[/s]'),
+                    tooltip: 'Зачёркнутый',
                   ),
-                  const SizedBox(width: 6),
-                  ActionChip(
-                    label: const Text('Спойлер'),
-                    onPressed:
-                        () => _wrapTag('[spoiler=Заголовок]', '[/spoiler]'),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: PopupMenuButton<int>(
+                      tooltip: 'Размер шрифта',
+                      onSelected: (sz) => _wrapTag('[size=$sz]', '[/size]'),
+                      itemBuilder:
+                          (_) => [
+                            for (var sz = 1; sz <= 7; sz++)
+                              PopupMenuItem(
+                                value: sz,
+                                child: Text('Размер $sz'),
+                              ),
+                          ],
+                      child: const Chip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text('Размер ▾'),
+                      ),
+                    ),
                   ),
-                  const SizedBox(width: 6),
-                  ActionChip(
-                    label: const Text('Код'),
-                    onPressed: () => _wrapTag('[code]', '[/code]'),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: PopupMenuButton<String>(
+                      tooltip: 'Цвет текста',
+                      onSelected: (c) => _wrapTag('[color=$c]', '[/color]'),
+                      itemBuilder:
+                          (_) => [
+                            for (final (label, code, color) in _bbColorChoices)
+                              PopupMenuItem(
+                                value: code,
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 14,
+                                      height: 14,
+                                      decoration: BoxDecoration(
+                                        color: color,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(label),
+                                  ],
+                                ),
+                              ),
+                          ],
+                      child: const Chip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text('Цвет ▾'),
+                      ),
+                    ),
                   ),
-                  const SizedBox(width: 6),
-                  ActionChip(
-                    label: const Text('Цитата'),
-                    onPressed: () => _wrapTag('[quote]', '[/quote]'),
+                  bbBtn('Спойлер', _insertSpoilerDialog),
+                  bbBtn('Цитата', () => _wrapTag('[quote]', '[/quote]')),
+                  bbBtn('Код', () => _wrapTag('[code]', '[/code]')),
+                  bbBtn('Оффтоп', () => _wrapTag('[offtop]', '[/offtop]')),
+                  bbBtn('Скрытый', () => _wrapTag('[hide]', '[/hide]')),
+                  bbBtn('Ссылка', _insertUrlDialog),
+                  bbBtn('Картинка', () => _wrapTag('[img]', '[/img]')),
+                  bbBtn('YouTube', () => _wrapTag('[youtube]', '[/youtube]')),
+                  bbBtn('Список', () => _wrapTag('[list]\n[*]', '\n[/list]')),
+                  bbBtn(
+                    '1.2.3',
+                    () => _wrapTag('[list=1]\n[*]', '\n[/list]'),
+                    tooltip: 'Нумерованный список',
                   ),
-                  const SizedBox(width: 6),
-                  ActionChip(
-                    label: const Text('URL'),
-                    onPressed: () => _wrapTag('[url=]', '[/url]'),
-                  ),
+                  bbBtn('Центр', () => _wrapTag('[center]', '[/center]')),
+                  bbBtn('Справа', () => _wrapTag('[right]', '[/right]')),
+                  bbBtn('Моно', () => _wrapTag('[tt]', '[/tt]')),
+                  bbBtn('sub', () => _wrapTag('[sub]', '[/sub]')),
+                  bbBtn('sup', () => _wrapTag('[sup]', '[/sup]')),
+                  bbBtn('Линия', () => _insertText('\n[hr]\n')),
+                  bbBtn('Куратор', () => _wrapTag('[cur]', '[/cur]')),
+                  bbBtn('Важно', () => _wrapTag('[ex]', '[/ex]')),
                 ],
               ),
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
+            padding: const EdgeInsets.fromLTRB(4, 4, 6, 4),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 IconButton(
                   tooltip: 'BBCode-теги',
+                  visualDensity: VisualDensity.compact,
                   icon: Icon(
                     _showBbBar ? Icons.text_format : Icons.text_fields_outlined,
                     size: 20,
+                    color: _showBbBar ? cs.primary : null,
                   ),
-                  onPressed: () => setState(() => _showBbBar = !_showBbBar),
+                  onPressed:
+                      () => setState(() {
+                        _showBbBar = !_showBbBar;
+                        if (_showBbBar) _showSmileys = false;
+                      }),
+                ),
+                IconButton(
+                  tooltip: 'Смайлы 4PDA',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    _showSmileys
+                        ? Icons.emoji_emotions
+                        : Icons.emoji_emotions_outlined,
+                    size: 20,
+                    color: _showSmileys ? cs.primary : null,
+                  ),
+                  onPressed:
+                      () => setState(() {
+                        _showSmileys = !_showSmileys;
+                        if (_showSmileys) _showBbBar = false;
+                      }),
+                ),
+                IconButton(
+                  tooltip: 'Предпросмотр поста',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    _showPreview ? Icons.visibility : Icons.visibility_outlined,
+                    size: 20,
+                    color: _showPreview ? cs.primary : null,
+                  ),
+                  onPressed: () => setState(() => _showPreview = !_showPreview),
                 ),
                 Expanded(
                   child: TextField(
@@ -403,9 +749,7 @@ class _TopicPageState extends State<TopicPage> {
                     decoration: InputDecoration(
                       isDense: true,
                       hintText:
-                          p.canReply
-                              ? 'Написать ответ в тему…'
-                              : 'Черновик ответа (тема закрыта или нужна веб-сессия)…',
+                          p.canReply ? 'Написать ответ…' : 'Черновик ответа…',
                       border: const OutlineInputBorder(),
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -531,6 +875,7 @@ class PostCard extends StatelessWidget {
                         fallbackUrl: post.avatarUrl,
                         nick: post.nick,
                         radius: 16,
+                        fetchProfile: post.avatarUrl.isEmpty,
                       ),
                     ),
                   ),

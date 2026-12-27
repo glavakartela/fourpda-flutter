@@ -152,6 +152,8 @@ const Set<String> _styleNames = {
   'del',
   'tt',
   'mono',
+  'kbd',
+  'mark',
   'color',
   'size',
   'font',
@@ -866,9 +868,15 @@ class _Renderer {
         );
       case 'tt':
       case 'mono':
+      case 'kbd':
         return base.copyWith(
           fontFamily: 'monospace',
           backgroundColor: cs.surfaceContainerHighest,
+        );
+      case 'mark':
+        return base.copyWith(
+          backgroundColor: cs.tertiaryContainer,
+          color: cs.onTertiaryContainer,
         );
       case 'color':
         final c = _safeColor(t.arg);
@@ -986,6 +994,30 @@ class _Renderer {
               children: [
                 for (final c in t.children) _inline(c, childStyle, outer),
               ],
+            ),
+          ),
+        );
+      case 'abbr':
+      case 'acronym':
+      case 'ac':
+        final tip = (t.arg ?? '').trim();
+        final label = t.plainText;
+        if (tip.isEmpty) {
+          return TextSpan(
+            children: [for (final c in t.children) _inline(c, base, outer)],
+          );
+        }
+        return WidgetSpan(
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: Tooltip(
+            message: tip,
+            child: Text(
+              label,
+              style: base.copyWith(
+                decoration: TextDecoration.underline,
+                decorationStyle: TextDecorationStyle.dotted,
+              ),
             ),
           ),
         );

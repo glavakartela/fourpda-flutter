@@ -184,7 +184,7 @@ int _active = 0;
 final List<Completer<void>> _waiters = [];
 
 Future<T> _gated<T>(Future<T> Function() job) async {
-  while (_active >= 3) {
+  while (_active >= 2) {
     final c = Completer<void>();
     _waiters.add(c);
     await c.future;

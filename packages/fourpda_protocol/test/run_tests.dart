@@ -2335,6 +2335,29 @@ Future<void> main() async {
       ),
       'data-src картинка внутри спойлера подхвачена',
     );
+
+    // Десктопный IPB-пост: мелкая иконка статуса 16x16 и пешка-пустышка
+    // пропускаются, а настоящий аватар 100x100 из `/s/` извлекается.
+    final desktopAv =
+        WebTopicPage.parse('''
+      <title>Тест аватарок - 4PDA</title>
+      <table class="ipbtable" data-post="77711">
+        <tr>
+          <td>
+            <img src="https://4pda.to/s/status_icon.gif" width="16" height="16" alt="Online" />
+            <img src="https://4pda.to/s/as6ywWuxd4g53PyfjUtJ0Xz2nqoHQn1clLL4sIuRhaRoU6F.jpg" width="100" height="100" alt="" />
+            <span class="normalname"><a href="https://4pda.to/forum/index.php?showuser=265624">freemsk1</a></span>
+          </td>
+          <td><span class="postdetails">Сегодня, 12:00 <a href="index.php?showtopic=1&amp;view=findpost&amp;p=77711">#1</a></span></td>
+        </tr>
+        <tr><td><div class="postcolor">Привет!</div></td></tr>
+      </table>
+    ''')!;
+    expectEq(
+      desktopAv.posts.single.avatarUrl,
+      'https://4pda.to/s/as6ywWuxd4g53PyfjUtJ0Xz2nqoHQn1clLL4sIuRhaRoU6F.jpg',
+      'настоящий аватар из /s/ извлечён, мелкая иконка статуса пропущена',
+    );
   });
 
   var failed = 0;
