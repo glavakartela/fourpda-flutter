@@ -60,7 +60,7 @@ flutter run -d macos       # macOS desktop
 cd apps/fourpda_app
 flutter build apk --release        # Android universal APK
 flutter build linux --release      # Linux x64 / ARM64
-flutter build windows --release    # Windows x64 (built on Windows)
+flutter build windows --release    # Windows x64 / ARM64 (built on Windows)
 flutter build macos --release      # macOS (built on macOS)
 ```
 
