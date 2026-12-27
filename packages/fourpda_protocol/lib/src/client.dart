@@ -1,0 +1,238 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'endpoints.dart';
+import 'frames.dart';
+import 'transport.dart';
+import 'web.dart';
+import 'u_codec.dart';
+
+class RequestTimeout implements Exception {
+  RequestTimeout(this.cmd);
+  final String cmd;
+  @override
+  String toString() => 'RequestTimeout: нет ответа на $cmd';
+}
+
+class ProtocolException implements Exception {
+  ProtocolException(this.message);
+  final String message;
+  @override
+  String toString() => 'ProtocolException: $message';
+}
+
+class AuthException implements Exception {
+  AuthException(this.status);
+  final int status;
+  @override
+  String toString() => 'AuthException: вход отклонён, статус $status';
+}
+
+/// Ответ сервера: `[id, status, ...body]`; status 0 = ОК.
+class Response {
+  Response(this.id, this.status, this.body);
+  final int id;
+  final int status;
+  final List<Object> body;
+  bool get ok => status == 0;
+}
+
+/// Мультиплексор запросов поверх [Transport]: запросы идут конвейером,
+/// ответы приходят в любом порядке и сопоставляются по id.
+class FourpdaClient {
+  FourpdaClient(this._t, {this.mask = false}) {
+    _t.input.listen(
+      _onData,
+      onError: (Object e) => _fail(e),
+      onDone: () => _fail(TransportException('соединение закрыто сервером')),
+      cancelOnError: true,
+    );
+  }
+
+  final Transport _t;
+  final bool mask;
+  final InboundParser _parser = InboundParser();
+  final Map<int, Completer<Response>> _pending = {};
+  final StreamController<List<Object>> _unsolicited =
+      StreamController<List<Object>>.broadcast();
+  int _next = 1;
+  Object? _failure;
+
+  /// Пакеты, которые не являются ответом на наши запросы.
+  Stream<List<Object>> get unsolicited => _unsolicited.stream;
+  bool get isOpen => _failure == null;
+
+  Future<Response> call(
+    String cmd, [
+    List<Object> params = const [],
+    int flags = 0,
+    Duration timeout = const Duration(seconds: 20),
+  ]) {
+    final f = _failure;
+    if (f != null) return Future.error(f);
+    final id = _next;
+    _next = _next >= 0x0FFFFFFF ? 1 : _next + 1;
+    final c = Completer<Response>();
+    _pending[id] = c;
+    final pkt = <Object>[(id | (flags << 28)) & 0x7FFFFFFF, cmd, ...params];
+    _t.send(buildFrame(encodeU(pkt), mask: mask));
+    return c.future.timeout(
+      timeout,
+      onTimeout: () {
+        _pending.remove(id);
+        throw RequestTimeout(cmd);
+      },
+    );
+  }
+
+  void _onData(Uint8List data) {
+    try {
+      for (final f in _parser.feed(data)) {
+        _handle(f);
+      }
+    } on FrameException catch (e) {
+      _fail(e);
+    } on UFormatException catch (e) {
+      _fail(e);
+    }
+  }
+
+  void _handle(Frame f) {
+    switch (f.opcode) {
+      case opPing:
+        _t.send(
+          buildFrame(f.payload, opcode: opPong, compress: false, mask: mask),
+        );
+      case opClose:
+        _fail(TransportException('сервер прислал close'));
+      case opText:
+      case opBinary:
+        final m = decodeU(f.payload);
+        if (m.isNotEmpty && m[0] is int) {
+          final id = (m[0] as int) & 0x0FFFFFFF;
+          final c = _pending.remove(id);
+          if (c != null) {
+            final status = m.length > 1 && m[1] is int ? m[1] as int : -1;
+            c.complete(
+              Response(id, status, m.length > 2 ? m.sublist(2) : const []),
+            );
+            return;
+          }
+        }
+        if (!_unsolicited.isClosed) _unsolicited.add(m);
+    }
+  }
+
+  void _fail(Object e) {
+    if (_failure != null) return;
+    _failure = e;
+    final pend = _pending.values.toList();
+    _pending.clear();
+    for (final c in pend) {
+      if (!c.isCompleted) c.completeError(e);
+    }
+    if (!_unsolicited.isClosed) _unsolicited.close();
+  }
+
+  Future<void> close() async {
+    _fail(TransportException('клиент закрыт'));
+    await _t.close();
+  }
+}
+
+class Session {
+  Session(
+    this.endpoint,
+    this.client,
+    this.protocolVersion,
+    this.elapsed, {
+    this.authenticated = false,
+  });
+  final Endpoint endpoint;
+  final FourpdaClient client;
+  final String protocolVersion;
+  final Duration elapsed;
+
+  /// true после `ma` (вход по сохранённой сессии) или успешного `ml`.
+  bool authenticated;
+
+  /// Данные входа, чтобы читать сайт (см. `web.dart`). Только в памяти.
+  int? memberId;
+  String? loginKey;
+
+  WebSession? get web =>
+      (memberId != null && loginKey != null)
+          ? WebSession(memberId!, loginKey!)
+          : null;
+}
+
+class _Opened {
+  _Opened(this.client, this.version);
+  final FourpdaClient client;
+  final String version;
+}
+
+/// Подключение «как в приложении»: выбрать рабочий путь (проверка = `ah`),
+/// затем, если есть [sessionHash], войти по сохранённой сессии (`ma`).
+/// Без [sessionHash] соединение остаётся неавторизованным: на нём можно
+/// выполнить вход по паролю ([loginWithPassword]). Сохрани
+/// [Session.endpoint] и передай в [preferred] при следующем запуске.
+Future<Session> connectSession({
+  int memberId = 0,
+  String? sessionHash,
+  String appVersion = '1.9.43',
+  String installer = 'com.android.shell',
+  List<Endpoint> candidates = stockEndpoints,
+  Endpoint? preferred,
+  Duration perAttempt = const Duration(seconds: 6),
+  Duration stagger = const Duration(milliseconds: 400),
+  Future<Transport> Function(Endpoint, Duration)? opener,
+  bool mask = false,
+}) async {
+  final res = await connectBest<_Opened>(
+    candidates,
+    (e, timeout) async {
+      final t = await (opener ?? openEndpoint)(e, timeout);
+      final c = FourpdaClient(t, mask: mask);
+      try {
+        final r = await c.call(
+          'ah',
+          [appVersion, '', installer, 0, memberId],
+          0,
+          timeout,
+        );
+        if (!r.ok) throw ProtocolException('ah отклонён, статус ${r.status}');
+        final v =
+            r.body.isNotEmpty && r.body[0] is String
+                ? r.body[0] as String
+                : '?';
+        return _Opened(c, v);
+      } catch (_) {
+        await c.close();
+        rethrow;
+      }
+    },
+    preferred: preferred,
+    perAttempt: perAttempt,
+    stagger: stagger,
+    discard: (o) => o.client.close(),
+  );
+  final c = res.value.client;
+  if (sessionHash == null) {
+    return Session(res.endpoint, c, res.value.version, res.elapsed);
+  }
+  final r = await c.call('ma', [memberId, sessionHash]);
+  if (!r.ok) {
+    await c.close();
+    throw AuthException(r.status);
+  }
+  return Session(
+      res.endpoint,
+      c,
+      res.value.version,
+      res.elapsed,
+      authenticated: true,
+    )
+    ..memberId = memberId
+    ..loginKey = sessionHash;
+}
