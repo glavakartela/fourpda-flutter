@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'bbcode.dart';
 import 'topic_web.dart'
     show
+        encodeFormCp1251,
         htmlPlainText,
         htmlToBb,
         htmlUnescape,
@@ -201,8 +202,32 @@ bool _cookieWasCleared(HttpHeaders headers) {
   return false;
 }
 
-/// Скачать сырые байты со страницы 4PDA с поддержкой редиректов, куки и
-/// повторной попытки при временной сетевой ошибке.
+HttpClient? _sharedWebClient;
+
+HttpClient _getWebClient(Duration timeout) {
+  final existing = _sharedWebClient;
+  if (existing != null) return existing;
+  final c =
+      HttpClient()
+        ..connectionTimeout = timeout
+        ..idleTimeout = const Duration(seconds: 15)
+        ..maxConnectionsPerHost = 6
+        ..autoUncompress = true;
+  _sharedWebClient = c;
+  return c;
+}
+
+void _resetWebClient() {
+  final c = _sharedWebClient;
+  _sharedWebClient = null;
+  c?.close(force: true);
+}
+
+/// Закрывает общий HTTP-пул (для завершения тестов или очистки ресурсов).
+void closeWebHttpPool() => _resetWebClient();
+
+/// Скачать сырые байты со страницы 4PDA с поддержкой редиректов, куки,
+/// переиспользования соединений и повторных попыток при сетевых обрывах.
 ///
 /// Если сайт отклонил куки (`Set-Cookie: pass_hash=deleted` + `302` на тот же
 /// адрес, или `400`/`403` с куками), куки сбрасываются, чтобы публичные
@@ -219,16 +244,16 @@ Future<
 _fetchRaw(
   WebSession? s,
   String url, {
-  Duration timeout = const Duration(seconds: 20),
+  Duration timeout = const Duration(seconds: 22),
   String? referer,
   void Function(int received, int total)? onProgress,
 }) async {
   Object? lastError;
-  for (var attempt = 0; attempt < 2; attempt++) {
+  for (var attempt = 0; attempt < 3; attempt++) {
     var uri = _normalizeUri(url);
     var useCookies = s != null && !_isCdnPath(uri.path);
     final visited = <String>{};
-    final client = HttpClient()..connectionTimeout = timeout;
+    final client = _getWebClient(timeout);
     try {
       for (var hop = 0; hop < 8; hop++) {
         visited.add(uri.toString());
@@ -298,13 +323,16 @@ _fetchRaw(
       rethrow;
     } on Object catch (e) {
       lastError = e;
-      if (attempt == 0) {
-        await Future<void>.delayed(const Duration(milliseconds: 350));
+      // Сбрасываем общий HTTP-пул при сетевых/TLS-ошибках (часто залипает
+      // keep-alive сокет после сна телефона или переключения Wi-Fi/LTE).
+      _resetWebClient();
+      if (attempt < 2) {
+        await Future<void>.delayed(
+          Duration(milliseconds: attempt == 0 ? 300 : 900),
+        );
         continue;
       }
       rethrow;
-    } finally {
-      client.close(force: true);
     }
   }
   throw lastError ?? const HttpException('ошибка загрузки');
@@ -508,6 +536,7 @@ class WebProfile {
     required this.devices,
     required this.contacts,
     required this.about,
+    this.aboutNodes = const [],
     required this.awards,
   });
 
@@ -517,6 +546,9 @@ class WebProfile {
   final List<WebDevice> devices;
   final List<WebContact> contacts;
   final String about;
+
+  /// Блок «О себе» в виде дерева [BbNode] с кликабельными ссылками, спойлерами и BBCode.
+  final List<BbNode> aboutNodes;
   final List<WebAward> awards;
 
   /// Разбор HTML страницы профиля. Возвращает null, если это не профиль.
@@ -622,6 +654,28 @@ class WebProfile {
       );
     }
 
+    String aboutRaw = '';
+    final aboutOpen = RegExp(
+      r'<div\b[^>]*class="[^"]*div-custom-about[^"]*"[^>]*>',
+      caseSensitive: false,
+    ).firstMatch(html);
+    if (aboutOpen != null) {
+      final aboutEnd = _findBalancedDivEnd(html, aboutOpen.end);
+      aboutRaw = html.substring(
+        aboutOpen.end,
+        aboutEnd >= 6 ? aboutEnd - 6 : aboutEnd,
+      );
+    }
+    final aboutPlain = t(aboutRaw);
+    final List<BbNode> aboutNodes;
+    if (aboutRaw.trim().isEmpty) {
+      aboutNodes = const [];
+    } else if (aboutRaw.contains('<')) {
+      aboutNodes = htmlToBb(parseHtmlFragment(aboutRaw));
+    } else {
+      aboutNodes = parseBbcode(aboutPlain);
+    }
+
     return WebProfile(
       nick: t(nickM.group(1)),
       title: t(title),
@@ -644,14 +698,377 @@ class WebProfile {
       forumPosts: n(forum['Постов:']),
       devices: devices,
       contacts: contacts,
-      about: t(
-        RegExp(
-          r'<div class="div-custom-about">(.*?)</div>',
-          dotAll: true,
-        ).firstMatch(html)?.group(1),
-      ),
+      about: aboutPlain,
+      aboutNodes: aboutNodes,
       awards: awards,
     );
+  }
+}
+
+// --------------------------------------------------- редактирование профиля
+
+enum ProfileFieldKind { text, multiline, select }
+
+class ProfileSelectOption {
+  const ProfileSelectOption(this.value, this.label);
+  final String value, label;
+}
+
+class ProfileFormField {
+  const ProfileFormField({
+    required this.name,
+    required this.label,
+    required this.value,
+    required this.kind,
+    this.options = const [],
+  });
+
+  final String name, label, value;
+  final ProfileFieldKind kind;
+  final List<ProfileSelectOption> options;
+}
+
+/// Форма редактирования профиля или подписи из `act=UserCP`.
+class ProfileEditForm {
+  const ProfileEditForm({
+    required this.code,
+    required this.actionUrl,
+    required this.hiddenFields,
+    required this.fields,
+  });
+
+  final String code, actionUrl;
+  final Map<String, String> hiddenFields;
+  final List<ProfileFormField> fields;
+
+  static ProfileEditForm? parse(String html, {required String code}) {
+    final formM =
+        RegExp(
+          r'<form\b[^>]*method=["\x27]post["\x27][^>]*>(.*?)</form>',
+          dotAll: true,
+          caseSensitive: false,
+        ).allMatches(html).where((m) {
+          final body = m.group(0)!;
+          return body.contains('UserCP') ||
+              body.contains('auth_key') ||
+              body.contains('Post') ||
+              body.contains('signature') ||
+              body.contains('Location');
+        }).firstOrNull;
+    if (formM == null) return null;
+    final formHtml = formM.group(0)!;
+    final actionRaw =
+        RegExp(
+          r'action=["\x27]([^"\x27]+)["\x27]',
+          caseSensitive: false,
+        ).firstMatch(formHtml)?.group(1) ??
+        'https://4pda.to/forum/index.php';
+    final actionUrl = _abs4pdaUrl(_unescape(actionRaw));
+
+    final hidden = <String, String>{};
+    for (final m in RegExp(
+      r'<input\b[^>]*type=["\x27]hidden["\x27][^>]*>',
+      caseSensitive: false,
+    ).allMatches(formHtml)) {
+      final tag = m.group(0)!;
+      final name = RegExp(
+        r'name=["\x27]([^"\x27]+)["\x27]',
+        caseSensitive: false,
+      ).firstMatch(tag)?.group(1);
+      final val =
+          RegExp(
+            r'value=["\x27]([^"\x27]*)["\x27]',
+            caseSensitive: false,
+          ).firstMatch(tag)?.group(1) ??
+          '';
+      if (name != null && name.isNotEmpty) {
+        hidden[name] = _unescape(val);
+      }
+    }
+
+    final fields = <ProfileFormField>[];
+    final seenNames = <String>{};
+
+    // Разбираем строки таблицы формы `<tr><td>Подпись</td><td>поле</td></tr>`.
+    for (final tr in RegExp(
+      r'<tr\b[^>]*>(.*?)</tr>',
+      dotAll: true,
+      caseSensitive: false,
+    ).allMatches(formHtml)) {
+      final row = tr.group(1)!;
+      final tds = [
+        for (final td in RegExp(
+          r'<td\b[^>]*>(.*?)</td>',
+          dotAll: true,
+          caseSensitive: false,
+        ).allMatches(row))
+          td.group(1)!,
+      ];
+      final rowLabel =
+          tds.length >= 2
+              ? _text(tds.first).replaceAll(RegExp(r'\s+'), ' ').trim()
+              : '';
+      final fieldCell = tds.length >= 2 ? tds[1] : row;
+
+      // Textareas (например, «О себе», «Подпись», «Интересы»)
+      for (final ta in RegExp(
+        r'<textarea\b([^>]*)>(.*?)</textarea>',
+        dotAll: true,
+        caseSensitive: false,
+      ).allMatches(fieldCell)) {
+        final attrs = ta.group(1)!;
+        final name = RegExp(
+          r'name=["\x27]([^"\x27]+)["\x27]',
+          caseSensitive: false,
+        ).firstMatch(attrs)?.group(1);
+        if (name == null || name.isEmpty || !seenNames.add(name)) continue;
+        fields.add(
+          ProfileFormField(
+            name: name,
+            label: _friendlyProfileLabel(name, rowLabel),
+            value: _unescape(ta.group(2)!),
+            kind: ProfileFieldKind.multiline,
+          ),
+        );
+      }
+
+      // Text inputs
+      for (final inp in RegExp(
+        r'<input\b[^>]*>',
+        caseSensitive: false,
+      ).allMatches(fieldCell)) {
+        final tag = inp.group(0)!;
+        final type =
+            (RegExp(
+                      r'type=["\x27]([^"\x27]+)["\x27]',
+                      caseSensitive: false,
+                    ).firstMatch(tag)?.group(1) ??
+                    'text')
+                .toLowerCase();
+        if (type != 'text' && type != 'url' && type != 'email') continue;
+        final name = RegExp(
+          r'name=["\x27]([^"\x27]+)["\x27]',
+          caseSensitive: false,
+        ).firstMatch(tag)?.group(1);
+        if (name == null || name.isEmpty || !seenNames.add(name)) continue;
+        final val =
+            RegExp(
+              r'value=["\x27]([^"\x27]*)["\x27]',
+              caseSensitive: false,
+            ).firstMatch(tag)?.group(1) ??
+            '';
+        fields.add(
+          ProfileFormField(
+            name: name,
+            label: _friendlyProfileLabel(name, rowLabel),
+            value: _unescape(val),
+            kind: ProfileFieldKind.text,
+          ),
+        );
+      }
+
+      // Selects (например, пол, день/месяц/год рождения, часовой пояс)
+      for (final sel in RegExp(
+        r'<select\b([^>]*)>(.*?)</select>',
+        dotAll: true,
+        caseSensitive: false,
+      ).allMatches(fieldCell)) {
+        final attrs = sel.group(1)!;
+        final name = RegExp(
+          r'name=["\x27]([^"\x27]+)["\x27]',
+          caseSensitive: false,
+        ).firstMatch(attrs)?.group(1);
+        if (name == null || name.isEmpty || !seenNames.add(name)) continue;
+        final options = <ProfileSelectOption>[];
+        var selected = '';
+        for (final opt in RegExp(
+          r'<option\b([^>]*)>(.*?)</option>',
+          dotAll: true,
+          caseSensitive: false,
+        ).allMatches(sel.group(2)!)) {
+          final oa = opt.group(1)!;
+          final v =
+              RegExp(
+                r'value=["\x27]([^"\x27]*)["\x27]',
+                caseSensitive: false,
+              ).firstMatch(oa)?.group(1) ??
+              '';
+          final lbl = _text(opt.group(2)!);
+          options.add(ProfileSelectOption(_unescape(v), lbl));
+          if (oa.toLowerCase().contains('selected')) {
+            selected = _unescape(v);
+          }
+        }
+        if (selected.isEmpty && options.isNotEmpty) {
+          selected = options.first.value;
+        }
+        if (options.isNotEmpty) {
+          fields.add(
+            ProfileFormField(
+              name: name,
+              label: _friendlyProfileLabel(name, rowLabel),
+              value: selected,
+              kind: ProfileFieldKind.select,
+              options: options,
+            ),
+          );
+        }
+      }
+    }
+
+    // Если в форме подписи textarea была вне <tr>, подхватываем её напрямую.
+    if (fields.isEmpty) {
+      for (final ta in RegExp(
+        r'<textarea\b([^>]*)>(.*?)</textarea>',
+        dotAll: true,
+        caseSensitive: false,
+      ).allMatches(formHtml)) {
+        final attrs = ta.group(1)!;
+        final name = RegExp(
+          r'name=["\x27]([^"\x27]+)["\x27]',
+          caseSensitive: false,
+        ).firstMatch(attrs)?.group(1);
+        if (name == null || name.isEmpty || !seenNames.add(name)) continue;
+        fields.add(
+          ProfileFormField(
+            name: name,
+            label: _friendlyProfileLabel(name, ''),
+            value: _unescape(ta.group(2)!),
+            kind: ProfileFieldKind.multiline,
+          ),
+        );
+      }
+    }
+
+    if (fields.isEmpty) return null;
+    return ProfileEditForm(
+      code: code,
+      actionUrl: actionUrl,
+      hiddenFields: hidden,
+      fields: fields,
+    );
+  }
+}
+
+String _friendlyProfileLabel(String name, String rowLabel) {
+  final known = switch (name.toLowerCase()) {
+    'post' => 'Подпись',
+    'member_title' => 'Звание / статус',
+    'location' => 'Город / местоположение',
+    'website' => 'Веб-сайт',
+    'interests' => 'О себе / интересы',
+    'day' => 'День рождения',
+    'month' => 'Месяц рождения',
+    'year' => 'Год рождения',
+    'gender' => 'Пол',
+    'icq_number' => 'ICQ',
+    'aim_name' => 'Telegram / AIM',
+    'yahoo' => 'Yahoo',
+    'msnname' => 'Jabber / MSN',
+    _ => null,
+  };
+  if (known != null) return known;
+  if (rowLabel.isNotEmpty) {
+    final firstLine = rowLabel.split('\n').first.trim();
+    if (firstLine.length <= 64) return firstLine;
+    return '${firstLine.substring(0, 64)}…';
+  }
+  return name;
+}
+
+/// Загрузить форму редактирования профиля (`code: '01'` — личные данные,
+/// `code: '22'` — подпись).
+Future<ProfileEditForm> fetchUserCpForm(
+  WebSession s, {
+  String code = '01',
+}) async {
+  final url = 'https://4pda.to/forum/index.php?act=UserCP&CODE=$code';
+  final page = await fetchWebPage(s, url);
+  if (page.status != 200) {
+    throw WebSiteException(
+      extractSiteErrorMessage(page.html) ?? 'Сайт ответил HTTP ${page.status}',
+      statusCode: page.status,
+      isCloudflare: isCloudflareChallenge(page.html),
+    );
+  }
+  if (!page.loggedIn) {
+    throw const WebSiteException(
+      'Веб-сессия не авторизована на сайте. Перезайдите в аккаунт.',
+    );
+  }
+  final form = ProfileEditForm.parse(page.html, code: code);
+  if (form == null) {
+    final err = extractSiteErrorMessage(page.html);
+    throw WebSiteException(
+      err ?? 'Не удалось загрузить форму редактирования профиля',
+    );
+  }
+  return form;
+}
+
+/// Сохранить изменения профиля (`act=UserCP`) на сервере 4PDA в Windows-1251.
+Future<void> submitUserCpForm(
+  WebSession s,
+  ProfileEditForm form,
+  Map<String, String> values, {
+  Duration timeout = const Duration(seconds: 22),
+}) async {
+  final merged = <String, String>{...form.hiddenFields, ...values};
+  final parts = <String>[];
+  for (final e in merged.entries) {
+    parts.add(
+      '${Uri.encodeQueryComponent(e.key)}=${encodeFormCp1251(e.value)}',
+    );
+  }
+  final payload = parts.join('&');
+  final uri = _normalizeUri(form.actionUrl);
+  if (!isFourpdaHost(uri.host)) {
+    throw ArgumentError('запрещённый адрес: $uri');
+  }
+  final client = HttpClient()..connectionTimeout = timeout;
+  try {
+    final req = await client.postUrl(uri).timeout(timeout);
+    req.followRedirects = false;
+    req.headers.set(
+      HttpHeaders.contentTypeHeader,
+      'application/x-www-form-urlencoded',
+    );
+    req.headers.set(HttpHeaders.acceptLanguageHeader, 'ru,en;q=0.5');
+    req.headers.set(
+      HttpHeaders.refererHeader,
+      'https://4pda.to/forum/index.php?act=UserCP&CODE=${form.code}',
+    );
+    req.headers.set(
+      HttpHeaders.cookieHeader,
+      'member_id=${s.memberId}; pass_hash=${s.passHash.trim()}',
+    );
+    req.write(payload);
+    final res = await req.close().timeout(timeout);
+    final raw = <int>[];
+    await for (final chunk in res.timeout(timeout)) {
+      raw.addAll(chunk);
+    }
+    if (res.statusCode >= 300 && res.statusCode < 400) return;
+    final html = decodeWebBody(
+      raw,
+      res.headers.value(HttpHeaders.contentTypeHeader),
+    );
+    final err = extractSiteErrorMessage(html);
+    if (err != null) {
+      throw WebSiteException(
+        err,
+        statusCode: res.statusCode,
+        isCloudflare: isCloudflareChallenge(html),
+      );
+    }
+    if (res.statusCode != 200) {
+      throw WebSiteException(
+        'Не удалось сохранить профиль (HTTP ${res.statusCode})',
+        statusCode: res.statusCode,
+      );
+    }
+  } finally {
+    client.close(force: true);
   }
 }
 
@@ -835,7 +1252,50 @@ class DevDbLink {
   final String title, url;
 }
 
-/// Карточка устройства со страницы `https://4pda.to/devdb/<slug>`.
+class DevDbPhoto {
+  const DevDbPhoto({required this.thumbUrl, required this.fullUrl});
+  final String thumbUrl, fullUrl;
+}
+
+class DevDbRatingCriterion {
+  const DevDbRatingCriterion({
+    required this.name,
+    required this.score,
+    required this.label,
+    this.votes = 0,
+  });
+  final String name, label;
+  final int score, votes;
+}
+
+class DevDbReview {
+  const DevDbReview({
+    required this.author,
+    required this.authorId,
+    required this.date,
+    required this.score,
+    required this.text,
+    this.likes = 0,
+    this.dislikes = 0,
+    this.criteria = const [],
+  });
+  final String author, date, score, text;
+  final int authorId, likes, dislikes;
+  final List<DevDbRatingCriterion> criteria;
+}
+
+class DevDbArticleItem {
+  const DevDbArticleItem({
+    required this.title,
+    required this.url,
+    this.updated = '',
+    this.description = '',
+  });
+  final String title, url, updated, description;
+}
+
+/// Карточка устройства со страницы `https://4pda.to/devdb/<slug>`, включая
+/// вкладки: характеристики, фотогалерея, отзывы, обсуждения, прошивки и публикации.
 class WebDevDbDevice {
   const WebDevDbDevice({
     required this.name,
@@ -844,11 +1304,130 @@ class WebDevDbDevice {
     required this.imageUrl,
     required this.sections,
     required this.topics,
+    this.gallery = const [],
+    this.ratingCriteria = const [],
+    this.reviews = const [],
+    this.discussions = const [],
+    this.firmware = const [],
+    this.publications = const [],
+    this.wantCount,
+    this.reviewsTotal = 0,
+    this.addCommentUrl = '',
   });
 
-  final String name, rating, ratingText, imageUrl;
+  final String name, rating, ratingText, imageUrl, addCommentUrl;
   final List<DevDbSection> sections;
   final List<DevDbLink> topics;
+  final List<DevDbPhoto> gallery;
+  final List<DevDbRatingCriterion> ratingCriteria;
+  final List<DevDbReview> reviews;
+  final List<DevDbArticleItem> discussions;
+  final List<DevDbArticleItem> firmware;
+  final List<DevDbArticleItem> publications;
+  final int? wantCount;
+  final int reviewsTotal;
+
+  static String _tabSlice(String html, String id) {
+    final open = RegExp(
+      '<div\\b[^>]*\\bid="$id"[^>]*>',
+      caseSensitive: false,
+    ).firstMatch(html);
+    if (open == null) return '';
+    final end = _findBalancedDivEnd(html, open.end);
+    return html.substring(open.end, end);
+  }
+
+  static List<DevDbArticleItem> _parseArticleList(String slice) {
+    if (slice.isEmpty) return const [];
+    final out = <DevDbArticleItem>[];
+    final seen = <String>{};
+    final ul = RegExp(
+      r'<ul\b[^>]*class="[^"]*article-list[^"]*"[^>]*>(.*?)</ul>',
+      dotAll: true,
+      caseSensitive: false,
+    ).firstMatch(slice)?.group(1);
+    if (ul == null) return const [];
+    for (final li in RegExp(
+      r'<li\b[^>]*>(.*?)</li>',
+      dotAll: true,
+      caseSensitive: false,
+    ).allMatches(ul)) {
+      final chunk = li.group(1)!;
+      final a = RegExp(
+        r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
+        dotAll: true,
+      ).firstMatch(chunk);
+      if (a == null) continue;
+      final url = _abs4pdaUrl(_unescape(a.group(1)!));
+      final title = _text(a.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (title.isEmpty || !seen.add(url)) continue;
+      final upd = _text(
+        RegExp(
+              r'<div class="upd"[^>]*>(.*?)</div>',
+              dotAll: true,
+            ).firstMatch(chunk)?.group(1) ??
+            '',
+      );
+      final desc = _text(
+        RegExp(
+              r'<div class="description"[^>]*>(.*?)</div>',
+              dotAll: true,
+            ).firstMatch(chunk)?.group(1) ??
+            '',
+      );
+      out.add(
+        DevDbArticleItem(
+          title: title,
+          url: url,
+          updated: upd,
+          description: desc,
+        ),
+      );
+    }
+    return out;
+  }
+
+  static List<DevDbRatingCriterion> _parseCriteria(String ulHtml) {
+    final out = <DevDbRatingCriterion>[];
+    for (final li in RegExp(
+      r'<li\b[^>]*>(.*?)</li>',
+      dotAll: true,
+      caseSensitive: false,
+    ).allMatches(ulHtml)) {
+      final c = li.group(1)!;
+      final name = _text(
+        RegExp(
+              r'<div class="name"[^>]*>(.*?)</div>',
+              dotAll: true,
+            ).firstMatch(c)?.group(1) ??
+            '',
+      );
+      if (name.isEmpty) continue;
+      final votes =
+          int.tryParse(
+            RegExp(
+                  r'<div class="num"[^>]*>\s*\[?(\d+)\]?\s*</div>',
+                ).firstMatch(c)?.group(1) ??
+                '',
+          ) ??
+          0;
+      final lineM = RegExp(
+        r'<div class="line r(\d)"[^>]*>(.*?)</div>',
+        dotAll: true,
+      ).firstMatch(c);
+      final score = int.tryParse(lineM?.group(1) ?? '') ?? 0;
+      final label = _text(lineM?.group(2) ?? '');
+      out.add(
+        DevDbRatingCriterion(
+          name: name,
+          score: score,
+          label: label,
+          votes: votes,
+        ),
+      );
+    }
+    return out;
+  }
 
   static WebDevDbDevice? parse(String html) {
     if (extractSiteErrorMessage(html) != null) return null;
@@ -882,6 +1461,25 @@ class WebDevDbDevice {
         ).firstMatch(html)?.group(1) ??
         '';
 
+    // Фотогалерея устройства
+    final gallery = <DevDbPhoto>[];
+    final seenPhotos = <String>{};
+    for (final gm in RegExp(
+      r'<div[^>]*class="[^"]*item-gallery[^"]*"[^>]*>(.*?)</div>',
+      dotAll: true,
+    ).allMatches(html)) {
+      for (final a in RegExp(
+        r'<a[^>]+href="(https?://[^"]+)"[^>]*>.*?<img[^>]+src="(https?://[^"]+)"',
+        dotAll: true,
+      ).allMatches(gm.group(1)!)) {
+        final full = _unescape(a.group(1)!);
+        final thumb = _unescape(a.group(2)!);
+        if (seenPhotos.add(full)) {
+          gallery.add(DevDbPhoto(thumbUrl: thumb, fullUrl: full));
+        }
+      }
+    }
+
     final sections = <DevDbSection>[];
     for (final sec in RegExp(
       r'<div class="specifications-list">\s*<h3 class="specifications-title">(.*?)</h3>(.*?)</div>',
@@ -914,6 +1512,126 @@ class WebDevDbDevice {
       if (rows.isNotEmpty) sections.add(DevDbSection('Характеристики', rows));
     }
 
+    // Вкладка «Отзывы» (`#comments`): сводка оценок + сами отзывы
+    final commentsSlice = _tabSlice(html, 'comments');
+    final summaryUl = RegExp(
+      r'<ul class="reviews-list">(.*?)</ul>',
+      dotAll: true,
+    ).firstMatch(commentsSlice)?.group(1);
+    final ratingCriteria =
+        summaryUl == null
+            ? const <DevDbRatingCriterion>[]
+            : _parseCriteria(summaryUl);
+
+    final reviews = <DevDbReview>[];
+    final revListM = RegExp(
+      r'<ul class="reviews">(.*?)</ul>\s*</div>',
+      dotAll: true,
+    ).firstMatch(commentsSlice);
+    final revSource = revListM?.group(1) ?? commentsSlice;
+    final revStarts =
+        RegExp(
+          r'<div class="frame toggle-box"[^>]*id="comment-(\d+)"[^>]*>',
+          caseSensitive: false,
+        ).allMatches(revSource).toList();
+    for (var i = 0; i < revStarts.length; i++) {
+      final beforeStart = i == 0 ? 0 : revStarts[i - 1].end;
+      final prefix = revSource.substring(beforeStart, revStarts[i].start);
+      final score = _text(
+        RegExp(
+              r'<div class="rating[^"]*">\s*<span class="num">(.*?)</span>',
+              dotAll: true,
+            ).allMatches(prefix).lastOrNull?.group(1) ??
+            '',
+      );
+      final end =
+          i + 1 < revStarts.length ? revStarts[i + 1].start : revSource.length;
+      final block = revSource.substring(revStarts[i].end, end);
+      final authorM = RegExp(
+        r'<div class="name"[^>]*>\s*<a[^>]+showuser=(\d+)[^>]*>(.*?)</a>',
+        dotAll: true,
+      ).firstMatch(block);
+      final authorId = int.tryParse(authorM?.group(1) ?? '') ?? 0;
+      final author =
+          authorM != null
+              ? _text(authorM.group(2)!)
+              : _text(
+                RegExp(
+                      r'<div class="name"[^>]*>(.*?)</div>',
+                      dotAll: true,
+                    ).firstMatch(block)?.group(1) ??
+                    '',
+              );
+      final date = _text(
+        RegExp(
+              r'<div class="date"[^>]*>(.*?)</div>',
+              dotAll: true,
+            ).firstMatch(block)?.group(1) ??
+            '',
+      );
+      final textBox = RegExp(
+        r'<div class="text-box"[^>]*>(.*?)</div>',
+        dotAll: true,
+      ).firstMatch(block)?.group(1);
+      final bodyText = _text(textBox ?? '');
+      final likes =
+          int.tryParse(
+            RegExp(
+                  r'class="text-green"[^>]*>\s*да\s+(\d+)',
+                ).firstMatch(block)?.group(1) ??
+                '',
+          ) ??
+          0;
+      final dislikes =
+          int.tryParse(
+            RegExp(
+                  r'dislike/\d+[^>]*>\s*(\d+)\s+нет',
+                ).firstMatch(block)?.group(1) ??
+                '',
+          ) ??
+          0;
+      final critUl = RegExp(
+        r'<ul class="reviews-list w-toggle"[^>]*>(.*?)</ul>',
+        dotAll: true,
+      ).firstMatch(block)?.group(1);
+      if (bodyText.isNotEmpty || author.isNotEmpty) {
+        reviews.add(
+          DevDbReview(
+            author: author,
+            authorId: authorId,
+            date: date,
+            score: score,
+            text: bodyText,
+            likes: likes,
+            dislikes: dislikes,
+            criteria: critUl == null ? const [] : _parseCriteria(critUl),
+          ),
+        );
+      }
+    }
+
+    // Вкладки «Обсуждения», «Прошивки», «Публикации»
+    final discussions = _parseArticleList(_tabSlice(html, 'discussions'));
+    final firmware = _parseArticleList(_tabSlice(html, 'firmware'));
+    final publications = _parseArticleList(_tabSlice(html, 'reviews'));
+
+    final wantCount = int.tryParse(
+      RegExp(r'Я его хочу\s*\((\d+)\)').firstMatch(html)?.group(1) ?? '',
+    );
+    final reviewsTotal =
+        int.tryParse(
+          RegExp(
+                r'href="#comments"[^>]*>Отзывы\s*<span>(\d+)</span>',
+              ).firstMatch(html)?.group(1) ??
+              '',
+        ) ??
+        reviews.length;
+    final addCommentUrl = _abs4pdaUrl(
+      _unescape(
+        RegExp(r'href="([^"]*/addcomment)"').firstMatch(html)?.group(1) ?? '',
+      ),
+    );
+
     final topics = <DevDbLink>[];
     final seenUrls = <String>{};
     for (final m in RegExp(
@@ -934,6 +1652,15 @@ class WebDevDbDevice {
       imageUrl: _unescape(img),
       sections: sections,
       topics: topics,
+      gallery: gallery,
+      ratingCriteria: ratingCriteria,
+      reviews: reviews,
+      discussions: discussions,
+      firmware: firmware,
+      publications: publications,
+      wantCount: wantCount,
+      reviewsTotal: reviewsTotal,
+      addCommentUrl: addCommentUrl,
     );
   }
 }

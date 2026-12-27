@@ -3,6 +3,8 @@ import 'package:fourpda_protocol/fourpda_protocol.dart';
 
 import '../bbcode_view.dart';
 import '../common.dart';
+import '../l10n.dart';
+import '../translator.dart';
 import 'profile.dart';
 import 'search.dart';
 
@@ -257,7 +259,8 @@ class _ReputationCard extends StatelessWidget {
   }
 }
 
-/// Карточка устройства DevDB внутри приложения.
+/// Карточка устройства DevDB внутри приложения с вкладками:
+/// Характеристики, Отзывы, Обсуждения, Прошивки и Публикации.
 class DevDbPage extends StatefulWidget {
   const DevDbPage({super.key, required this.url, this.title});
   final String url;
@@ -268,6 +271,7 @@ class DevDbPage extends StatefulWidget {
 }
 
 class _DevDbPageState extends State<DevDbPage> {
+  String _reviewSort = 'date';
   late Future<({WebDevDbDevice? device, WebGenericPage? fallback})> _future;
   bool _started = false;
 
@@ -280,9 +284,16 @@ class _DevDbPageState extends State<DevDbPage> {
     }
   }
 
+  String _sortedUrl() {
+    final base = widget.url.split('#').first.split('?').first;
+    if (_reviewSort == 'rate') return '$base?ecsort=rate&ecsortrev=0';
+    if (_reviewSort == 'profit') return '$base?ecsort=profit&ecsortrev=0';
+    return widget.url;
+  }
+
   Future<({WebDevDbDevice? device, WebGenericPage? fallback})> _load() async {
     final web = ClientScope.webOf(context);
-    final page = await fetchWebPage(web, widget.url);
+    final page = await fetchWebPage(web, _sortedUrl());
     if (page.status != 200) {
       final err = extractSiteErrorMessage(page.html);
       throw WebSiteException(
@@ -309,165 +320,495 @@ class _DevDbPageState extends State<DevDbPage> {
     } catch (_) {}
   }
 
+  void _setSort(String sort) {
+    if (_reviewSort == sort) return;
+    setState(() {
+      _reviewSort = sort;
+      _future = _load();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.title ?? 'Устройство',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Обновить',
-            icon: const Icon(Icons.refresh),
-            onPressed: _reload,
-          ),
-          PopupMenuButton<String>(
-            onSelected: (v) {
-              if (v == 'web') openExternal(context, widget.url);
-              if (v == 'link') {
-                copyText(context, widget.url, 'Ссылка скопирована');
-              }
-            },
-            itemBuilder:
-                (_) => const [
-                  PopupMenuItem(
-                    value: 'link',
-                    child: Text('Копировать ссылку'),
+    return FutureBuilder<({WebDevDbDevice? device, WebGenericPage? fallback})>(
+      future: _future,
+      builder: (context, snap) {
+        final dev = snap.data?.device;
+        if (snap.connectionState != ConnectionState.done || dev == null) {
+          return Scaffold(
+            appBar: AppBar(
+              title: Text(
+                widget.title ?? 'DevDB',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              actions: _actions(context),
+            ),
+            body:
+                snap.connectionState != ConnectionState.done
+                    ? const Center(child: CircularProgressIndicator())
+                    : snap.hasError
+                    ? ErrorView(error: snap.error!, onRetry: _reload)
+                    : _fallbackBody(context, snap.data!.fallback!),
+          );
+        }
+
+        final discussions =
+            dev.discussions.isNotEmpty
+                ? dev.discussions
+                : [
+                  for (final t in dev.topics)
+                    DevDbArticleItem(title: t.title, url: t.url),
+                ];
+
+        return DefaultTabController(
+          length: 5,
+          child: Scaffold(
+            appBar: AppBar(
+              title: Text(
+                dev.name.isNotEmpty ? dev.name : (widget.title ?? 'DevDB'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              actions: _actions(context),
+              bottom: TabBar(
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                tabs: [
+                  Tab(text: tr('devdb_specs')),
+                  Tab(
+                    text:
+                        dev.reviewsTotal > 0
+                            ? '${tr('devdb_reviews')} (${dev.reviewsTotal})'
+                            : tr('devdb_reviews'),
                   ),
-                  PopupMenuItem(
-                    value: 'web',
-                    child: Text('Открыть в браузере'),
+                  Tab(
+                    text:
+                        discussions.isNotEmpty
+                            ? '${tr('devdb_discussions')} (${discussions.length})'
+                            : tr('devdb_discussions'),
                   ),
-                ],
-          ),
-        ],
-      ),
-      body: FutureBuilder<({WebDevDbDevice? device, WebGenericPage? fallback})>(
-        future: _future,
-        builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snap.hasError) {
-            return ErrorView(error: snap.error!, onRetry: _reload);
-          }
-          final res = snap.data!;
-          if (res.device == null && res.fallback != null) {
-            final p = res.fallback!;
-            return SelectionArea(
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  Text(p.title, style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: 12),
-                  BbcodeView.nodes(p.body),
+                  Tab(
+                    text:
+                        dev.firmware.isNotEmpty
+                            ? '${tr('devdb_firmware')} (${dev.firmware.length})'
+                            : tr('devdb_firmware'),
+                  ),
+                  Tab(
+                    text:
+                        dev.publications.isNotEmpty
+                            ? '${tr('devdb_publications')} (${dev.publications.length})'
+                            : tr('devdb_publications'),
+                  ),
                 ],
               ),
-            );
-          }
-          final d = res.device!;
-          final t = Theme.of(context);
-          final cs = t.colorScheme;
-          return SelectionArea(
-            child: ListView(
-              padding: const EdgeInsets.all(16),
+            ),
+            body: TabBarView(
               children: [
-                if (d.imageUrl.isNotEmpty)
-                  Center(
-                    child: GestureDetector(
-                      onTap: () => showImageViewer(context, d.imageUrl),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 240),
-                        child: NetImage(d.imageUrl, fit: BoxFit.contain),
-                      ),
-                    ),
+                _specsTab(context, dev),
+                _reviewsTab(context, dev),
+                _articlesTab(context, discussions, Icons.forum_outlined),
+                _articlesTab(context, dev.firmware, Icons.system_update_alt),
+                _articlesTab(context, dev.publications, Icons.article_outlined),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  List<Widget> _actions(BuildContext context) => [
+    IconButton(
+      tooltip: tr('refresh'),
+      icon: const Icon(Icons.refresh),
+      onPressed: _reload,
+    ),
+    PopupMenuButton<String>(
+      onSelected: (v) {
+        if (v == 'web') openExternal(context, widget.url);
+        if (v == 'link') copyText(context, widget.url, tr('link_copied'));
+      },
+      itemBuilder:
+          (_) => [
+            PopupMenuItem(value: 'link', child: Text(tr('copy_link'))),
+            PopupMenuItem(value: 'web', child: Text(tr('open_browser'))),
+          ],
+    ),
+  ];
+
+  Widget _fallbackBody(BuildContext context, WebGenericPage p) {
+    return SelectionArea(
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(p.title, style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          BbcodeView.nodes(p.body),
+        ],
+      ),
+    );
+  }
+
+  Widget _specsTab(BuildContext context, WebDevDbDevice d) {
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    final photos =
+        d.gallery.isNotEmpty
+            ? d.gallery
+            : d.imageUrl.isNotEmpty
+            ? [DevDbPhoto(thumbUrl: d.imageUrl, fullUrl: d.imageUrl)]
+            : const <DevDbPhoto>[];
+
+    return SelectionArea(
+      child: RefreshIndicator(
+        onRefresh: _reload,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (photos.length == 1)
+              Center(
+                child: GestureDetector(
+                  onTap: () => showImageViewer(context, photos.first.fullUrl),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 240),
+                    child: NetImage(photos.first.thumbUrl, fit: BoxFit.contain),
                   ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(d.name, style: t.textTheme.headlineSmall),
-                    ),
-                    if (d.rating.isNotEmpty)
-                      Chip(
-                        avatar: const Icon(Icons.star, size: 16),
-                        label: Text(
-                          d.ratingText.isEmpty
-                              ? d.rating
-                              : '${d.rating} · ${d.ratingText}',
+                ),
+              )
+            else if (photos.length > 1)
+              SizedBox(
+                height: 220,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: photos.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 10),
+                  itemBuilder: (context, i) {
+                    final ph = photos[i];
+                    return GestureDetector(
+                      onTap: () => showImageViewer(context, ph.fullUrl),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: NetImage(
+                          ph.thumbUrl,
+                          height: 220,
+                          fit: BoxFit.contain,
                         ),
                       ),
-                  ],
+                    );
+                  },
                 ),
-                const SizedBox(height: 12),
-                for (final sec in d.sections)
-                  Card(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            sec.title,
-                            style: t.textTheme.titleSmall?.copyWith(
-                              color: cs.primary,
-                            ),
+              ),
+            const SizedBox(height: 12),
+            Text(d.name, style: t.textTheme.headlineSmall),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (d.rating.isNotEmpty)
+                  Chip(
+                    avatar: const Icon(Icons.star, size: 16),
+                    label: Text(
+                      d.ratingText.isEmpty
+                          ? d.rating
+                          : '${d.rating} · ${d.ratingText}',
+                    ),
+                  ),
+                if (d.wantCount != null)
+                  Chip(
+                    avatar: const Icon(Icons.favorite_outline, size: 16),
+                    label: Text('${tr('devdb_want')}: ${d.wantCount}'),
+                  ),
+              ],
+            ),
+            if (d.ratingCriteria.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final c in d.ratingCriteria)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      c.votes > 0
+                                          ? '${c.name} (${c.votes})'
+                                          : c.name,
+                                      style: t.textTheme.bodySmall,
+                                    ),
+                                  ),
+                                  Text(
+                                    c.label,
+                                    style: t.textTheme.labelSmall?.copyWith(
+                                      color: cs.primary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              LinearProgressIndicator(
+                                value: (c.score / 5.0).clamp(0.0, 1.0),
+                                minHeight: 5,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 6),
-                          for (final row in sec.rows)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 3),
-                              child: Row(
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            for (final sec in d.sections)
+              Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        sec.title,
+                        style: t.textTheme.titleSmall?.copyWith(
+                          color: cs.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      for (final row in sec.rows)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(
+                                width: 150,
+                                child: Text(
+                                  row.label,
+                                  style: t.textTheme.bodySmall?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              Expanded(child: Text(row.value)),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _reviewsTab(BuildContext context, WebDevDbDevice d) {
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    return RefreshIndicator(
+      onRefresh: _reload,
+      child: ListView(
+        padding: const EdgeInsets.all(12),
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SegmentedButton<String>(
+                segments: [
+                  ButtonSegment(
+                    value: 'date',
+                    label: Text(tr('devdb_sort_date')),
+                  ),
+                  ButtonSegment(
+                    value: 'rate',
+                    label: Text(tr('devdb_sort_rate')),
+                  ),
+                  ButtonSegment(
+                    value: 'profit',
+                    label: Text(tr('devdb_sort_profit')),
+                  ),
+                ],
+                selected: {_reviewSort},
+                onSelectionChanged: (s) => _setSort(s.first),
+              ),
+              if (d.addCommentUrl.isNotEmpty)
+                FilledButton.tonalIcon(
+                  icon: const Icon(Icons.rate_review_outlined, size: 18),
+                  label: Text(tr('devdb_write_review')),
+                  onPressed: () => openExternal(context, d.addCommentUrl),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (d.reviews.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(32),
+              child: Center(
+                child: Text(
+                  tr('devdb_no_reviews'),
+                  style: t.textTheme.bodyMedium?.copyWith(color: cs.outline),
+                ),
+              ),
+            )
+          else
+            for (final r in d.reviews)
+              Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (r.score.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: cs.primaryContainer,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                '${r.score}/10',
+                                style: t.textTheme.labelMedium?.copyWith(
+                                  color: cs.onPrimaryContainer,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: InkWell(
+                              onTap:
+                                  r.authorId > 0
+                                      ? () => Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder:
+                                              (_) => ProfileViewPage(
+                                                memberId: r.authorId,
+                                              ),
+                                        ),
+                                      )
+                                      : null,
+                              child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  SizedBox(
-                                    width: 150,
-                                    child: Text(
-                                      row.label,
-                                      style: t.textTheme.bodySmall?.copyWith(
+                                  Text(
+                                    r.author.isEmpty ? '4PDA' : r.author,
+                                    style: t.textTheme.titleSmall?.copyWith(
+                                      color: r.authorId > 0 ? cs.primary : null,
+                                    ),
+                                  ),
+                                  if (r.date.isNotEmpty)
+                                    Text(
+                                      r.date,
+                                      style: t.textTheme.labelSmall?.copyWith(
                                         color: cs.onSurfaceVariant,
                                       ),
                                     ),
-                                  ),
-                                  Expanded(child: Text(row.value)),
                                 ],
+                              ),
+                            ),
+                          ),
+                          if (r.likes > 0 || r.dislikes > 0)
+                            Text(
+                              '+${r.likes} / -${r.dislikes}',
+                              style: t.textTheme.labelSmall?.copyWith(
+                                color: cs.onSurfaceVariant,
                               ),
                             ),
                         ],
                       ),
-                    ),
+                      if (r.text.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        SelectableText(r.text),
+                        AutoTranslateBlock(sourceText: r.text, compact: true),
+                      ],
+                      if (r.criteria.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            for (final c in r.criteria)
+                              Chip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  '${c.name}: ${c.label.isNotEmpty ? c.label : '${c.score}/5'}',
+                                  style: t.textTheme.labelSmall,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
                   ),
-                if (d.topics.isNotEmpty)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Темы на форуме',
-                            style: t.textTheme.titleSmall?.copyWith(
-                              color: cs.primary,
-                            ),
-                          ),
-                          for (final topic in d.topics)
-                            ListTile(
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                              leading: const Icon(Icons.forum_outlined),
-                              title: Text(topic.title),
-                              onTap: () => openLink(context, topic.url),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
+  Widget _articlesTab(
+    BuildContext context,
+    List<DevDbArticleItem> items,
+    IconData icon,
+  ) {
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    if (items.isEmpty) {
+      return RefreshIndicator(
+        onRefresh: _reload,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            const SizedBox(height: 120),
+            Center(
+              child: Text(
+                tr('devdb_no_items'),
+                style: t.textTheme.bodyMedium?.copyWith(color: cs.outline),
+              ),
             ),
+          ],
+        ),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: _reload,
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        itemCount: items.length,
+        separatorBuilder: (_, _) => const Divider(height: 1),
+        itemBuilder: (context, i) {
+          final item = items[i];
+          final sub = [
+            if (item.description.isNotEmpty) item.description,
+            if (item.updated.isNotEmpty) item.updated,
+          ].join(' · ');
+          return ListTile(
+            leading: Icon(icon),
+            title: Text(item.title),
+            subtitle: sub.isEmpty ? null : Text(sub),
+            onTap: () => openLink(context, item.url),
           );
         },
       ),

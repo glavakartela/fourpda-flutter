@@ -74,6 +74,9 @@ class AppLayout {
     this.labelsAlwaysVisible = false,
     this.scale = 1.0,
     this.items = defaultItems,
+    this.localeCode = 'system',
+    this.autoTranslate = false,
+    this.translateTarget = 'auto',
   });
 
   static const int currentVersion = 1;
@@ -95,6 +98,15 @@ class AppLayout {
   final double scale;
   final List<DockItem> items;
 
+  /// Язык интерфейса: `'system'` или ISO-код (`'ru'`, `'uk'`, `'en'`, `'de'`, ...).
+  final String localeCode;
+
+  /// Автоматически переводить посты, статьи и отзывы.
+  final bool autoTranslate;
+
+  /// Целевой язык автоперевода: `'auto'` (как язык интерфейса) или ISO-код.
+  final String translateTarget;
+
   List<DockItem> get visibleItems => items.where((i) => i.visible).toList();
 
   AppLayout copyWith({
@@ -105,6 +117,9 @@ class AppLayout {
     bool? labelsAlwaysVisible,
     double? scale,
     List<DockItem>? items,
+    String? localeCode,
+    bool? autoTranslate,
+    String? translateTarget,
   }) => AppLayout(
     dock: dock ?? this.dock,
     dynamicColor: dynamicColor ?? this.dynamicColor,
@@ -113,6 +128,9 @@ class AppLayout {
     labelsAlwaysVisible: labelsAlwaysVisible ?? this.labelsAlwaysVisible,
     scale: scale ?? this.scale,
     items: items ?? this.items,
+    localeCode: localeCode ?? this.localeCode,
+    autoTranslate: autoTranslate ?? this.autoTranslate,
+    translateTarget: translateTarget ?? this.translateTarget,
   );
 
   /// Переставить кнопку (перетаскивание в редакторе).
@@ -137,6 +155,9 @@ class AppLayout {
     'labelsAlwaysVisible': labelsAlwaysVisible,
     'scale': scale,
     'items': [for (final i in items) i.toJson()],
+    'locale': localeCode,
+    'autoTranslate': autoTranslate,
+    'translateTarget': translateTarget,
   };
 
   /// Мягкий разбор: мусор и неизвестные поля заменяются значениями по
@@ -179,6 +200,8 @@ class AppLayout {
     for (final id in knownDockItems) {
       if (seen.add(id)) items.add(DockItem(id));
     }
+    final localeRaw = j['locale'];
+    final targetRaw = j['translateTarget'];
     return AppLayout(
       dock: enumByName(DockPosition.values, j['dock'], DockPosition.bottom),
       dynamicColor:
@@ -191,6 +214,12 @@ class AppLayout {
               : false,
       scale: scale,
       items: items,
+      localeCode:
+          localeRaw is String && localeRaw.isNotEmpty ? localeRaw : 'system',
+      autoTranslate:
+          j['autoTranslate'] is bool ? j['autoTranslate'] as bool : false,
+      translateTarget:
+          targetRaw is String && targetRaw.isNotEmpty ? targetRaw : 'auto',
     );
   }
 

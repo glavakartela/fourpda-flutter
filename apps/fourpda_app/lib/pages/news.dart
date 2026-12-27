@@ -3,6 +3,7 @@ import 'package:fourpda_protocol/fourpda_protocol.dart';
 
 import '../bbcode_view.dart';
 import '../common.dart';
+import '../translator.dart';
 import 'profile.dart';
 import 'search.dart';
 
@@ -386,6 +387,10 @@ class _NewsArticlePageState extends State<NewsArticlePage> {
             ),
             const SizedBox(height: 12),
             BbcodeView(a.text, attachmentUrls: urls),
+            AutoTranslateBlock(
+              sourceText:
+                  '${a.title}\n\n${bbNodesToPlainText(parseBbcode(a.text))}',
+            ),
             if (tags.isNotEmpty) ...[
               const SizedBox(height: 16),
               Wrap(
@@ -598,6 +603,10 @@ class _CommentBranchState extends State<_CommentBranch> {
             ),
             const SizedBox(height: 6),
             BbcodeView(_linkifyComment(c.decodedText)),
+            AutoTranslateBlock(
+              sourceText: bbNodesToPlainText(parseBbcode(c.decodedText)),
+              compact: true,
+            ),
           ],
           if (replies.isNotEmpty)
             Padding(

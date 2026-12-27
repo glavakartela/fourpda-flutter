@@ -956,9 +956,11 @@ WebPost? _parsePost(String block, int id) {
     final resolved = siteImageUrl(htmlUnescape(avM.group(1)!)) ?? '';
     if (!isBlankAvatarUrl(resolved)) avatarUrl = resolved;
   }
-  // В классическом десктопном скине IPB аватарки часто лежат в `/s/as6y...`
-  // или `uploads/` без `data-av` и без `<div class="avatar">`: перебираем
-  // `<img>` в шапке поста, отбрасывая пустую пешку и мелкие служебные иконки.
+  // В классическом десктопном скине IPB аватарки могут лежать в `uploads/`
+  // или `/s/as6y...` без `data-av` и без `<div class="avatar">`.
+  // ВАЖНО: в шапке поста рядом с ником стоит служебная иконка статуса
+  // (маленькая пешка `/s/as6y...gif` без width/height), поэтому берём <img>
+  // только если это явно аватар (`uploads/`, `alt="Аватар"` или размер >= 40x40).
   if (avatarUrl.isEmpty) {
     for (final im in RegExp(
       r'<img\b[^>]*>',
@@ -977,25 +979,43 @@ WebPost? _parsePost(String block, int id) {
       if (srcM == null) continue;
       final resolved = siteImageUrl(htmlUnescape(srcM.group(1)!)) ?? '';
       if (resolved.isEmpty || isBlankAvatarUrl(resolved)) continue;
-      final is4pdaAvPath =
-          resolved.contains('/uploads/') ||
-          (resolved.contains('/s/') &&
-              RegExp(
-                r'\.(?:jpe?g|png|gif|webp)$',
-                caseSensitive: false,
-              ).hasMatch(resolved));
-      if (!is4pdaAvPath) continue;
+      if (resolved.toLowerCase().endsWith('.svg')) continue;
+      final alt =
+          RegExp(
+            r'alt=["\x27]([^"\x27]*)["\x27]',
+            caseSensitive: false,
+          ).firstMatch(tag)?.group(1) ??
+          '';
+      final titleAttr =
+          RegExp(
+            r'title=["\x27]([^"\x27]*)["\x27]',
+            caseSensitive: false,
+          ).firstMatch(tag)?.group(1) ??
+          '';
+      if (alt == '*' || alt == 'Online' || alt == 'Offline') continue;
       final w = int.tryParse(
         RegExp(r'width=["\x27]?(\d+)').firstMatch(tag)?.group(1) ?? '',
       );
       final h = int.tryParse(
         RegExp(r'height=["\x27]?(\d+)').firstMatch(tag)?.group(1) ?? '',
       );
-      if ((w != null && w <= 24) || (h != null && h <= 24)) continue;
-      final alt =
-          RegExp(r'alt=["\x27]([^"\x27]*)["\x27]').firstMatch(tag)?.group(1) ??
-          '';
-      if (alt == '*' || alt == 'Online' || alt == 'Offline') continue;
+      if ((w != null && w < 40) || (h != null && h < 40)) continue;
+      final isUploads = resolved.contains('/uploads/');
+      final isAvatarAlt =
+          alt.toLowerCase().contains('аватар') ||
+          alt.toLowerCase().contains('avatar') ||
+          titleAttr.toLowerCase().contains('аватар') ||
+          titleAttr.toLowerCase().contains('avatar');
+      final hasLargeDims = (w != null && w >= 40) && (h != null && h >= 40);
+      final is4pdaImage =
+          isUploads ||
+          (resolved.contains('/s/') &&
+              RegExp(
+                r'\.(?:jpe?g|png|gif|webp)$',
+                caseSensitive: false,
+              ).hasMatch(resolved));
+      if (!is4pdaImage) continue;
+      if (!isUploads && !isAvatarAlt && !hasLargeDims) continue;
       avatarUrl = resolved;
       break;
     }

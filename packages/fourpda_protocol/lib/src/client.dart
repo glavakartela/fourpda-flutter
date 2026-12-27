@@ -62,6 +62,19 @@ class FourpdaClient {
   Stream<List<Object>> get unsolicited => _unsolicited.stream;
   bool get isOpen => _failure == null;
 
+  /// Отправляет лёгкий WebSocket-ping, чтобы NAT/мобильный оператор не
+  /// обрывали простаивающее TCP-соединение.
+  void ping() {
+    if (_failure != null) return;
+    try {
+      _t.send(
+        buildFrame(const [], opcode: opPing, compress: false, mask: mask),
+      );
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
   Future<Response> call(
     String cmd, [
     List<Object> params = const [],

@@ -6,6 +6,7 @@ import 'package:fourpda_protocol/fourpda_protocol.dart';
 import 'bbcode_view.dart';
 import 'common.dart';
 import 'downloads.dart';
+import 'l10n.dart';
 import 'local_store.dart';
 import 'notifications.dart';
 import 'pages/favorites.dart';
@@ -14,6 +15,7 @@ import 'pages/news.dart';
 import 'pages/profile.dart';
 import 'pages/search.dart';
 import 'pages/topic.dart';
+import 'translator.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,7 +32,7 @@ class FourpdaApp extends StatefulWidget {
   State<FourpdaApp> createState() => _FourpdaAppState();
 }
 
-class _FourpdaAppState extends State<FourpdaApp> {
+class _FourpdaAppState extends State<FourpdaApp> with WidgetsBindingObserver {
   final ValueNotifier<AppLayout> layout = ValueNotifier(const AppLayout());
   Session? session;
   Endpoint? _preferredEndpoint;
@@ -39,16 +41,20 @@ class _FourpdaAppState extends State<FourpdaApp> {
   bool _reconnecting = false;
   String? _restoreError;
   Timer? _healthTimer;
+  int _healthTicks = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     layout.addListener(_persistLayout);
+    AppL10n.instance.applyFromLayout(layout.value);
     _restore();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _healthTimer?.cancel();
     NotificationCenter.instance.detach();
     layout.removeListener(_persistLayout);
@@ -56,16 +62,30 @@ class _FourpdaAppState extends State<FourpdaApp> {
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _ensureConnected();
+    }
+  }
+
   void _persistLayout() {
+    AppL10n.instance.applyFromLayout(layout.value);
     if (_layoutLoaded) LayoutStore.save(layout.value);
   }
 
   void _startHealthMonitor() {
     _healthTimer?.cancel();
-    _healthTimer = Timer.periodic(
-      const Duration(seconds: 15),
-      (_) => _ensureConnected(),
-    );
+    _healthTicks = 0;
+    _healthTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      _healthTicks++;
+      final cur = session;
+      if (cur != null && cur.client.isOpen) {
+        if (_healthTicks % 3 == 0) cur.client.ping();
+      } else {
+        _ensureConnected();
+      }
+    });
   }
 
   /// Прозрачное переподключение при обрыве TCP/TLS-сокета (например, после
@@ -168,52 +188,57 @@ class _FourpdaAppState extends State<FourpdaApp> {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<AppLayout>(
-      valueListenable: layout,
-      builder: (context, l, _) {
-        final seed = Color(l.seedColorArgb);
-        return MaterialApp(
-          title: '4PDA',
-          debugShowCheckedModeBanner: false,
-          themeMode: _mode(l.theme),
-          theme: ThemeData(
-            useMaterial3: true,
-            colorScheme: ColorScheme.fromSeed(seedColor: seed),
-          ),
-          darkTheme: ThemeData(
-            useMaterial3: true,
-            colorScheme: ColorScheme.fromSeed(
-              seedColor: seed,
-              brightness: Brightness.dark,
-            ),
-          ),
-          builder:
-              (context, child) => ClientScope(
-                client: session?.client,
-                web: session?.web,
-                child: MediaQuery(
-                  data: MediaQuery.of(
-                    context,
-                  ).copyWith(textScaler: TextScaler.linear(l.scale)),
-                  child: child!,
+    return ListenableBuilder(
+      listenable: AppL10n.instance,
+      builder: (context, _) {
+        return ValueListenableBuilder<AppLayout>(
+          valueListenable: layout,
+          builder: (context, l, _) {
+            final seed = Color(l.seedColorArgb);
+            return MaterialApp(
+              title: '4PDA',
+              debugShowCheckedModeBanner: false,
+              themeMode: _mode(l.theme),
+              theme: ThemeData(
+                useMaterial3: true,
+                colorScheme: ColorScheme.fromSeed(seedColor: seed),
+              ),
+              darkTheme: ThemeData(
+                useMaterial3: true,
+                colorScheme: ColorScheme.fromSeed(
+                  seedColor: seed,
+                  brightness: Brightness.dark,
                 ),
               ),
-          home:
-              _restoring
-                  ? const Scaffold(
-                    body: Center(child: CircularProgressIndicator()),
-                  )
-                  : session == null
-                  ? ConnectScreen(
-                    onConnected: _onConnected,
-                    notice: _restoreError,
-                    preferredEndpoint: _preferredEndpoint,
-                  )
-                  : HomeShell(
-                    session: session!,
-                    layout: layout,
-                    onLogout: _logout,
+              builder:
+                  (context, child) => ClientScope(
+                    client: session?.client,
+                    web: session?.web,
+                    child: MediaQuery(
+                      data: MediaQuery.of(
+                        context,
+                      ).copyWith(textScaler: TextScaler.linear(l.scale)),
+                      child: child!,
+                    ),
                   ),
+              home:
+                  _restoring
+                      ? const Scaffold(
+                        body: Center(child: CircularProgressIndicator()),
+                      )
+                      : session == null
+                      ? ConnectScreen(
+                        onConnected: _onConnected,
+                        notice: _restoreError,
+                        preferredEndpoint: _preferredEndpoint,
+                      )
+                      : HomeShell(
+                        session: session!,
+                        layout: layout,
+                        onLogout: _logout,
+                      ),
+            );
+          },
         );
       },
     );
@@ -382,7 +407,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('4PDA: вход')),
+      appBar: AppBar(title: Text(tr('login_title'))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
@@ -393,7 +418,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
               TextField(
                 controller: _login,
                 textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(labelText: 'Логин'),
+                decoration: InputDecoration(labelText: tr('login_label')),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -402,9 +427,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 textInputAction: TextInputAction.done,
                 onSubmitted: _busy ? null : (_) => _connect(),
                 decoration: InputDecoration(
-                  labelText: 'Пароль',
+                  labelText: tr('password_label'),
                   suffixIcon: IconButton(
-                    tooltip: _obscurePass ? 'Показать' : 'Скрыть',
+                    tooltip: _obscurePass ? 'Show' : 'Hide',
                     icon: Icon(
                       _obscurePass
                           ? Icons.visibility_outlined
@@ -418,7 +443,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
               SwitchListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Скрытый вход'),
+                title: Text(tr('hidden_login')),
                 value: _hidden,
                 onChanged: (v) => setState(() => _hidden = v),
               ),
@@ -431,10 +456,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     _busy
                         ? null
                         : (v) => setState(() => _remember = v ?? false),
-                title: const Text('Запомнить вход на этом устройстве'),
-                subtitle: const Text(
-                  'Сохраняется ключ входа, не пароль; «Выйти» его удаляет',
-                ),
+                title: Text(tr('remember_login')),
+                subtitle: Text(tr('remember_login_sub')),
               ),
               if (widget.notice != null)
                 Padding(
@@ -448,13 +471,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 ),
               FilledButton(
                 onPressed: _busy ? null : _connect,
-                child: Text(_busy ? 'Подключаюсь…' : 'Войти'),
+                child: Text(_busy ? tr('connecting') : tr('login')),
               ),
               const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: _busy ? null : _connectGuest,
                 icon: const Icon(Icons.explore_outlined),
-                label: const Text('Продолжить без входа (гость)'),
+                label: Text(tr('continue_guest')),
               ),
               const SizedBox(height: 8),
               TextButton(
@@ -463,7 +486,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       context,
                       'https://4pda.to/forum/index.php?act=auth',
                     ),
-                child: const Text('Регистрация на сайте (в браузере)'),
+                child: Text(tr('register_web')),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 16),
@@ -480,28 +503,35 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 }
 
-({IconData icon, IconData selected, String label}) _meta(
-  String id,
-) => switch (id) {
-  'home' => (icon: Icons.home_outlined, selected: Icons.home, label: 'Новости'),
-  'forum' => (
-    icon: Icons.forum_outlined,
-    selected: Icons.forum,
-    label: 'Форум',
-  ),
-  'favorites' => (
-    icon: Icons.star_outline,
-    selected: Icons.star,
-    label: 'Избранное',
-  ),
-  'qms' => (icon: Icons.mail_outline, selected: Icons.mail, label: 'QMS'),
-  'profile' => (
-    icon: Icons.person_outline,
-    selected: Icons.person,
-    label: 'Профиль',
-  ),
-  _ => (icon: Icons.help_outline, selected: Icons.help, label: id),
-};
+({IconData icon, IconData selected, String label}) _meta(String id) =>
+    switch (id) {
+      'home' => (
+        icon: Icons.home_outlined,
+        selected: Icons.home,
+        label: tr('tab_home'),
+      ),
+      'forum' => (
+        icon: Icons.forum_outlined,
+        selected: Icons.forum,
+        label: tr('tab_forum'),
+      ),
+      'favorites' => (
+        icon: Icons.star_outline,
+        selected: Icons.star,
+        label: tr('tab_favorites'),
+      ),
+      'qms' => (
+        icon: Icons.mail_outline,
+        selected: Icons.mail,
+        label: tr('tab_qms'),
+      ),
+      'profile' => (
+        icon: Icons.person_outline,
+        selected: Icons.person,
+        label: tr('tab_profile'),
+      ),
+      _ => (icon: Icons.help_outline, selected: Icons.help, label: id),
+    };
 
 /// Каркас с доком: позиция, порядок и цвета кнопок берутся из [AppLayout],
 /// а счётчики непрочитанного и всплывающие уведомления — из [NotificationCenter].
@@ -662,7 +692,7 @@ class _HomeShellState extends State<HomeShell> {
                   const DownloadsActionButton(),
                   if (widget.session.authenticated)
                     IconButton(
-                      tooltip: 'Уведомления',
+                      tooltip: tr('notifications'),
                       icon: Badge(
                         isLabelVisible: bellCount > 0,
                         label: Text(bellCount > 99 ? '99+' : '$bellCount'),
@@ -679,7 +709,7 @@ class _HomeShellState extends State<HomeShell> {
                           ),
                     ),
                   IconButton(
-                    tooltip: 'Поиск',
+                    tooltip: tr('search'),
                     icon: const Icon(Icons.search),
                     onPressed:
                         () => Navigator.of(context).push(
@@ -691,7 +721,7 @@ class _HomeShellState extends State<HomeShell> {
                         ),
                   ),
                   IconButton(
-                    tooltip: 'Настройки',
+                    tooltip: tr('settings'),
                     icon: const Icon(Icons.tune),
                     onPressed:
                         () => Navigator.of(context).push(
@@ -701,7 +731,10 @@ class _HomeShellState extends State<HomeShell> {
                         ),
                   ),
                   IconButton(
-                    tooltip: widget.session.authenticated ? 'Выйти' : 'Войти',
+                    tooltip:
+                        widget.session.authenticated
+                            ? tr('logout')
+                            : tr('login'),
                     icon: Icon(
                       widget.session.authenticated ? Icons.logout : Icons.login,
                     ),
@@ -904,6 +937,15 @@ class _QmsPageState extends State<QmsPage> {
             itemCount: contacts.length,
             itemBuilder: (context, i) {
               final c = contacts[i];
+              void openContactProfile() {
+                if (c.isSystem || c.memberId <= 0) return;
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ProfileViewPage(memberId: c.memberId),
+                  ),
+                );
+              }
+
               return ListTile(
                 leading: Badge(
                   isLabelVisible: c.unread > 0,
@@ -913,15 +955,27 @@ class _QmsPageState extends State<QmsPage> {
                           ? const CircleAvatar(
                             child: Icon(Icons.notifications_outlined),
                           )
-                          : ProfileAvatar(
-                            memberId: c.memberId,
-                            fallbackUrl: c.avatarUrl,
-                            nick: c.nick,
-                            radius: 20,
+                          : InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: openContactProfile,
+                            child: ProfileAvatar(
+                              memberId: c.memberId,
+                              fallbackUrl: c.avatarUrl,
+                              nick: c.nick,
+                              radius: 20,
+                            ),
                           ),
                 ),
                 title: Text(c.nick),
                 subtitle: Text(fmtTime(c.lastMessageTime)),
+                trailing:
+                    !c.isSystem && c.memberId > 0
+                        ? IconButton(
+                          tooltip: tr('open_profile'),
+                          icon: const Icon(Icons.person_outline, size: 20),
+                          onPressed: openContactProfile,
+                        )
+                        : null,
                 onTap: () {
                   final Widget page =
                       c.isSystem && c.dialogs.isNotEmpty
@@ -972,12 +1026,50 @@ class _QmsDialogsPageState extends State<QmsDialogsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final canProfile = !widget.contact.isSystem && widget.contact.memberId > 0;
+    void openProfile() {
+      if (!canProfile) return;
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ProfileViewPage(memberId: widget.contact.memberId),
+        ),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.contact.nick),
+        title: InkWell(
+          onTap: canProfile ? openProfile : null,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (canProfile) ...[
+                ProfileAvatar(
+                  memberId: widget.contact.memberId,
+                  fallbackUrl: widget.contact.avatarUrl,
+                  nick: widget.contact.nick,
+                  radius: 14,
+                ),
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: Text(
+                  widget.contact.nick,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
         actions: [
+          if (canProfile)
+            IconButton(
+              tooltip: tr('open_profile'),
+              icon: const Icon(Icons.person_outline),
+              onPressed: openProfile,
+            ),
           IconButton(
-            tooltip: 'Обновить',
+            tooltip: tr('refresh'),
             icon: const Icon(Icons.refresh),
             onPressed: _reload,
           ),
@@ -1014,6 +1106,10 @@ class _QmsDialogsPageState extends State<QmsDialogsPage> {
                                   client: widget.client,
                                   dialogId: d.id,
                                   title: d.title,
+                                  contactId:
+                                      canProfile
+                                          ? widget.contact.memberId
+                                          : null,
                                 ),
                           ),
                         ),
@@ -1033,24 +1129,50 @@ class QmsThreadPage extends StatefulWidget {
     required this.client,
     required this.dialogId,
     required this.title,
+    this.contactId,
   });
   final FourpdaClient client;
   final int dialogId;
   final String title;
+  final int? contactId;
 
   @override
   State<QmsThreadPage> createState() => _QmsThreadPageState();
 }
 
 class _QmsThreadPageState extends State<QmsThreadPage> {
-  late Future<QmsThread> _future = widget.client.qmsThread(widget.dialogId);
+  late Future<QmsThread> _future = _load();
+  int _contactId = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _contactId = widget.contactId ?? 0;
+  }
+
+  Future<QmsThread> _load() async {
+    final t = await widget.client.qmsThread(widget.dialogId);
+    if (mounted && t.contactId > 0 && _contactId != t.contactId) {
+      setState(() => _contactId = t.contactId);
+    }
+    return t;
+  }
 
   Future<void> _reload() async {
-    final next = widget.client.qmsThread(widget.dialogId);
+    final next = _load();
     setState(() => _future = next);
     try {
       await next;
     } catch (_) {}
+  }
+
+  void _openContactProfile() {
+    if (_contactId <= 0) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ProfileViewPage(memberId: _contactId),
+      ),
+    );
   }
 
   @override
@@ -1059,8 +1181,14 @@ class _QmsThreadPageState extends State<QmsThreadPage> {
       appBar: AppBar(
         title: Text(widget.title),
         actions: [
+          if (_contactId > 0)
+            IconButton(
+              tooltip: tr('open_profile'),
+              icon: const Icon(Icons.person_outline),
+              onPressed: _openContactProfile,
+            ),
           IconButton(
-            tooltip: 'Обновить',
+            tooltip: tr('refresh'),
             icon: const Icon(Icons.refresh),
             onPressed: _reload,
           ),
@@ -1089,6 +1217,7 @@ class _QmsThreadPageState extends State<QmsThreadPage> {
                   for (final a in m.attachments)
                     if (a.imageUrl != null) a.imageUrl!,
                 ];
+                final plain = bbNodesToPlainText(parseBbcode(m.text));
                 return Align(
                   alignment:
                       mine ? Alignment.centerRight : Alignment.centerLeft,
@@ -1110,10 +1239,37 @@ class _QmsThreadPageState extends State<QmsThreadPage> {
                               m.text,
                               attachmentUrls: inlineAttachUrls,
                             ),
+                            if (plain.isNotEmpty)
+                              AutoTranslateBlock(
+                                sourceText: plain,
+                                compact: true,
+                              ),
                             const SizedBox(height: 4),
-                            Text(
-                              '${mine ? 'вы' : t.contactNick} · ${fmtTime(m.time)}',
-                              style: Theme.of(context).textTheme.labelSmall,
+                            InkWell(
+                              onTap:
+                                  !mine && t.contactId > 0
+                                      ? () => Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder:
+                                              (_) => ProfileViewPage(
+                                                memberId: t.contactId,
+                                              ),
+                                        ),
+                                      )
+                                      : null,
+                              child: Text(
+                                '${mine ? 'вы' : t.contactNick} · ${fmtTime(m.time)}',
+                                style: Theme.of(
+                                  context,
+                                ).textTheme.labelSmall?.copyWith(
+                                  color:
+                                      !mine && t.contactId > 0
+                                          ? Theme.of(
+                                            context,
+                                          ).colorScheme.primary
+                                          : null,
+                                ),
+                              ),
                             ),
                             for (final a in m.attachments)
                               if (a.isImage && a.imageUrl != null)
@@ -1238,14 +1394,14 @@ class SettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Настройки'),
+        title: Text(tr('settings')),
         actions: [
           IconButton(
-            tooltip: 'Сбросить настройки',
+            tooltip: tr('reset_settings'),
             icon: const Icon(Icons.restore),
             onPressed: () {
               layout.value = const AppLayout();
-              snack(context, 'Настройки сброшены');
+              snack(context, tr('settings_reset'));
             },
           ),
         ],
@@ -1257,22 +1413,108 @@ class SettingsPage extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             children: [
               Text(
-                'Положение панели',
+                tr('lang_section'),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                key: ValueKey('loc_${l.localeCode}'),
+                initialValue:
+                    l.localeCode == 'system' ||
+                            supportedAppLanguages.any(
+                              (lang) => lang.code == l.localeCode,
+                            )
+                        ? l.localeCode
+                        : 'system',
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: tr('app_language'),
+                  prefixIcon: const Icon(Icons.language),
+                  border: const OutlineInputBorder(),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 'system',
+                    child: Text(tr('system_lang')),
+                  ),
+                  for (final lang in supportedAppLanguages)
+                    DropdownMenuItem(
+                      value: lang.code,
+                      child: Text('${lang.nativeName} (${lang.englishName})'),
+                    ),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    layout.value = l.copyWith(localeCode: v);
+                  }
+                },
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: const Icon(Icons.translate),
+                title: Text(tr('auto_translate')),
+                subtitle: Text(tr('auto_translate_sub')),
+                value: l.autoTranslate,
+                onChanged: (v) => layout.value = l.copyWith(autoTranslate: v),
+              ),
+              const SizedBox(height: 4),
+              DropdownButtonFormField<String>(
+                key: ValueKey('tgt_${l.translateTarget}'),
+                initialValue:
+                    l.translateTarget == 'auto' ||
+                            supportedAppLanguages.any(
+                              (lang) => lang.code == l.translateTarget,
+                            )
+                        ? l.translateTarget
+                        : 'auto',
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: tr('translate_target'),
+                  prefixIcon: const Icon(Icons.g_translate),
+                  border: const OutlineInputBorder(),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 'auto',
+                    child: Text(tr('same_as_ui')),
+                  ),
+                  for (final lang in supportedAppLanguages)
+                    DropdownMenuItem(
+                      value: lang.code,
+                      child: Text('${lang.nativeName} (${lang.englishName})'),
+                    ),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    layout.value = l.copyWith(translateTarget: v);
+                  }
+                },
+              ),
+              const Divider(height: 28),
+              Text(
+                tr('dock_position'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
               SegmentedButton<DockPosition>(
-                segments: const [
+                segments: [
                   ButtonSegment(
                     value: DockPosition.bottom,
-                    label: Text('Снизу'),
+                    label: Text(tr('dock_bottom')),
                   ),
-                  ButtonSegment(value: DockPosition.top, label: Text('Сверху')),
+                  ButtonSegment(
+                    value: DockPosition.top,
+                    label: Text(tr('dock_top')),
+                  ),
                   ButtonSegment(
                     value: DockPosition.start,
-                    label: Text('Слева'),
+                    label: Text(tr('dock_start')),
                   ),
-                  ButtonSegment(value: DockPosition.end, label: Text('Справа')),
+                  ButtonSegment(
+                    value: DockPosition.end,
+                    label: Text(tr('dock_end')),
+                  ),
                 ],
                 selected: {l.dock},
                 onSelectionChanged:
@@ -1280,25 +1522,28 @@ class SettingsPage extends StatelessWidget {
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Подписи кнопок всегда'),
+                title: Text(tr('labels_always')),
                 value: l.labelsAlwaysVisible,
                 onChanged:
                     (v) => layout.value = l.copyWith(labelsAlwaysVisible: v),
               ),
               const SizedBox(height: 8),
-              Text('Тема', style: Theme.of(context).textTheme.titleMedium),
+              Text(tr('theme'), style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 8),
               SegmentedButton<ThemeChoice>(
-                segments: const [
+                segments: [
                   ButtonSegment(
                     value: ThemeChoice.system,
-                    label: Text('Система'),
+                    label: Text(tr('theme_system')),
                   ),
                   ButtonSegment(
                     value: ThemeChoice.light,
-                    label: Text('Светлая'),
+                    label: Text(tr('theme_light')),
                   ),
-                  ButtonSegment(value: ThemeChoice.dark, label: Text('Тёмная')),
+                  ButtonSegment(
+                    value: ThemeChoice.dark,
+                    label: Text(tr('theme_dark')),
+                  ),
                 ],
                 selected: {l.theme},
                 onSelectionChanged:
@@ -1306,7 +1551,7 @@ class SettingsPage extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                'Основной цвет',
+                tr('accent_color'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
@@ -1328,7 +1573,7 @@ class SettingsPage extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                'Масштаб интерфейса',
+                tr('ui_scale'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               Slider(
@@ -1341,7 +1586,7 @@ class SettingsPage extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                'Кнопки: перетаскивайте для порядка',
+                tr('dock_buttons'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               ReorderableListView.builder(

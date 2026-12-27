@@ -3,12 +3,16 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
 
+import '../bbcode_view.dart';
 import '../common.dart';
+import '../l10n.dart';
+import '../translator.dart';
 import 'web_views.dart';
 
-/// Свой профиль: данные аккаунта (`ms`) и подробная информация с сайта.
+/// Свой профиль: данные аккаунта (`ms`), подробная информация с сайта и
+/// редактирование профиля (`act=UserCP`).
 /// Все вкладки (репутация, темы, посты, устройства) открываются внутри приложения.
-class ProfilePage extends StatelessWidget {
+class ProfilePage extends StatefulWidget {
   const ProfilePage({
     super.key,
     required this.client,
@@ -19,13 +23,20 @@ class ProfilePage extends StatelessWidget {
   final FourpdaClient client;
   final bool authenticated;
 
-  /// Данные для чтения профиля с сайта (member_id и login_key как pass_hash).
+  /// Данные для чтения и редактирования профиля на сайте.
   final WebSession? web;
   final VoidCallback? onLogout;
 
   @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  int _reloadTick = 0;
+
+  @override
   Widget build(BuildContext context) {
-    if (!authenticated) {
+    if (!widget.authenticated) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -39,24 +50,24 @@ class ProfilePage extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                'Вы просматриваете 4PDA как гость',
+                tr('guest_profile_title'),
                 style: Theme.of(context).textTheme.titleMedium,
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
               Text(
-                'Войдите в аккаунт, чтобы открыть свой профиль, избранное, уведомления и сообщения QMS.',
+                tr('guest_profile_sub'),
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
                 textAlign: TextAlign.center,
               ),
-              if (onLogout != null) ...[
+              if (widget.onLogout != null) ...[
                 const SizedBox(height: 16),
                 FilledButton.icon(
-                  onPressed: onLogout,
+                  onPressed: widget.onLogout,
                   icon: const Icon(Icons.login),
-                  label: const Text('Войти в аккаунт'),
+                  label: Text(tr('login_account')),
                 ),
               ],
             ],
@@ -65,8 +76,10 @@ class ProfilePage extends StatelessWidget {
       );
     }
 
+    final web = widget.web ?? ClientScope.webOf(context);
     return AsyncView<ProfileSummary>(
-      load: client.profileSummary,
+      key: ValueKey(_reloadTick),
+      load: widget.client.profileSummary,
       builder: (context, me) {
         final t = Theme.of(context);
         final topicsUrl = userTopicsSearchUrl(me.nick);
@@ -94,9 +107,29 @@ class ProfilePage extends StatelessWidget {
               spacing: 8,
               runSpacing: 8,
               children: [
+                if (web != null)
+                  FilledButton.icon(
+                    icon: const Icon(Icons.edit_outlined),
+                    label: Text(tr('edit_profile')),
+                    onPressed: () async {
+                      final changed = await Navigator.of(context).push<bool>(
+                        MaterialPageRoute<bool>(
+                          builder:
+                              (_) => EditProfilePage(
+                                web: web,
+                                memberId: me.memberId,
+                              ),
+                        ),
+                      );
+                      if (changed == true && mounted) {
+                        invalidateProfileCache(me.memberId);
+                        setState(() => _reloadTick++);
+                      }
+                    },
+                  ),
                 FilledButton.tonalIcon(
                   icon: const Icon(Icons.thumbs_up_down_outlined),
-                  label: const Text('Репутация'),
+                  label: Text(tr('reputation')),
                   onPressed:
                       () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
@@ -111,15 +144,15 @@ class ProfilePage extends StatelessWidget {
                 if (topicsUrl != null)
                   FilledButton.tonalIcon(
                     icon: const Icon(Icons.topic_outlined),
-                    label: const Text('Мои темы'),
+                    label: Text(tr('my_topics')),
                     onPressed:
                         () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder:
                                 (_) => WebSearchResultsPage(
                                   url: topicsUrl,
-                                  title: 'Темы: ${me.nick}',
-                                  client: client,
+                                  title: '${tr('topics')}: ${me.nick}',
+                                  client: widget.client,
                                   web: web,
                                   fallbackQuery: me.nick,
                                 ),
@@ -129,15 +162,15 @@ class ProfilePage extends StatelessWidget {
                 if (postsUrl != null)
                   FilledButton.tonalIcon(
                     icon: const Icon(Icons.chat_bubble_outline),
-                    label: const Text('Мои посты'),
+                    label: Text(tr('my_posts')),
                     onPressed:
                         () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder:
                                 (_) => WebSearchResultsPage(
                                   url: postsUrl,
-                                  title: 'Посты: ${me.nick}',
-                                  client: client,
+                                  title: '${tr('posts')}: ${me.nick}',
+                                  client: widget.client,
                                   web: web,
                                   fallbackQuery: me.nick,
                                 ),
@@ -146,7 +179,7 @@ class ProfilePage extends StatelessWidget {
                   ),
                 FilledButton.tonalIcon(
                   icon: const Icon(Icons.copy),
-                  label: const Text('Копировать ID'),
+                  label: Text(tr('copy_id')),
                   onPressed:
                       () =>
                           copyText(context, '${me.memberId}', 'ID скопирован'),
@@ -160,13 +193,16 @@ class ProfilePage extends StatelessWidget {
                 style: t.textTheme.titleMedium,
               ),
             ),
-            WebProfileView(memberId: me.memberId),
-            if (onLogout != null) ...[
+            WebProfileView(
+              key: ValueKey('wp_${me.memberId}_$_reloadTick'),
+              memberId: me.memberId,
+            ),
+            if (widget.onLogout != null) ...[
               const SizedBox(height: 12),
               ListTile(
                 leading: const Icon(Icons.logout),
-                title: const Text('Выйти из аккаунта'),
-                onTap: onLogout,
+                title: Text(tr('logout_account')),
+                onTap: widget.onLogout,
               ),
             ],
           ],
@@ -174,6 +210,11 @@ class ProfilePage extends StatelessWidget {
       },
     );
   }
+}
+
+/// Очистить кэш страницы профиля (после редактирования).
+void invalidateProfileCache(int memberId) {
+  _webCache.remove(memberId);
 }
 
 /// Страница профиля с сайта, кэшируется на 30 минут (используется шапкой и
@@ -184,7 +225,7 @@ int _active = 0;
 final List<Completer<void>> _waiters = [];
 
 Future<T> _gated<T>(Future<T> Function() job) async {
-  while (_active >= 2) {
+  while (_active >= 3) {
     final c = Completer<void>();
     _waiters.add(c);
     await c.future;
@@ -207,10 +248,22 @@ Future<WebPage> loadWebPage(
   if (!force && c != null && DateTime.now().difference(c.at).inMinutes < 30) {
     return c.page;
   }
-  final f = _gated(
-    () =>
-        fetchWebPage(web, 'https://4pda.to/forum/index.php?showuser=$memberId'),
-  );
+  final f = _gated(() async {
+    final url = 'https://4pda.to/forum/index.php?showuser=$memberId';
+    var page = await fetchWebPage(web, url);
+    // Если с куками профиль не отдался (или вернулся скин без user-box),
+    // пробуем гостевой запрос, чтобы аватар и профиль всё равно загрузились.
+    if (web != null &&
+        (page.status != 200 || WebProfile.parse(page.html) == null)) {
+      try {
+        final guest = await fetchWebPage(null, url);
+        if (guest.status == 200 && WebProfile.parse(guest.html) != null) {
+          page = guest;
+        }
+      } catch (_) {}
+    }
+    return page;
+  });
   _webCache[memberId] = (at: DateTime.now(), page: f);
   void dropIfStale() {
     if (identical(_webCache[memberId]?.page, f)) _webCache.remove(memberId);
@@ -578,16 +631,23 @@ class WebProfileView extends StatelessWidget {
               ),
             ),
           ),
-        if (p.about.isNotEmpty)
+        if (p.about.isNotEmpty || p.aboutNodes.isNotEmpty)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('О себе', style: t.textTheme.titleSmall),
-                  const SizedBox(height: 4),
-                  Text(p.about),
+                  Text(tr('about_me'), style: t.textTheme.titleSmall),
+                  const SizedBox(height: 6),
+                  SelectionArea(
+                    child:
+                        p.aboutNodes.isNotEmpty
+                            ? BbcodeView.nodes(p.aboutNodes)
+                            : BbcodeView(p.about),
+                  ),
+                  if (p.about.isNotEmpty)
+                    AutoTranslateBlock(sourceText: p.about, compact: true),
                 ],
               ),
             ),
@@ -651,23 +711,17 @@ class ProfileViewPage extends StatelessWidget {
     final url = userProfileUrl(memberId);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Профиль'),
+        title: Text(tr('tab_profile')),
         actions: [
           PopupMenuButton<String>(
             onSelected: (v) {
-              if (v == 'link') copyText(context, url, 'Ссылка скопирована');
+              if (v == 'link') copyText(context, url, tr('link_copied'));
               if (v == 'web') openExternal(context, url);
             },
             itemBuilder:
-                (_) => const [
-                  PopupMenuItem(
-                    value: 'link',
-                    child: Text('Копировать ссылку'),
-                  ),
-                  PopupMenuItem(
-                    value: 'web',
-                    child: Text('Открыть в браузере'),
-                  ),
+                (_) => [
+                  PopupMenuItem(value: 'link', child: Text(tr('copy_link'))),
+                  PopupMenuItem(value: 'web', child: Text(tr('open_browser'))),
                 ],
           ),
         ],
@@ -676,6 +730,312 @@ class ProfileViewPage extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: [WebProfileView(memberId: memberId, identity: true)],
       ),
+    );
+  }
+}
+
+/// Экран редактирования своего профиля (личные данные `CODE=01` и подпись `CODE=22`).
+class EditProfilePage extends StatefulWidget {
+  const EditProfilePage({super.key, required this.web, required this.memberId});
+  final WebSession web;
+  final int memberId;
+
+  @override
+  State<EditProfilePage> createState() => _EditProfilePageState();
+}
+
+class _EditProfilePageState extends State<EditProfilePage>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 2, vsync: this);
+  bool _savedAnything = false;
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.of(context).pop(_savedAnything);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(tr('edit_profile_title')),
+          actions: [
+            IconButton(
+              tooltip: tr('open_browser'),
+              icon: const Icon(Icons.open_in_browser),
+              onPressed:
+                  () => openExternal(
+                    context,
+                    'https://4pda.to/forum/index.php?act=UserCP&CODE=01',
+                  ),
+            ),
+          ],
+          bottom: TabBar(
+            controller: _tabs,
+            tabs: [
+              Tab(text: tr('profile_tab_info')),
+              Tab(text: tr('profile_tab_sig')),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          controller: _tabs,
+          children: [
+            _UserCpFormTab(
+              web: widget.web,
+              code: '01',
+              onSaved: () => _savedAnything = true,
+            ),
+            _UserCpFormTab(
+              web: widget.web,
+              code: '22',
+              onSaved: () => _savedAnything = true,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _UserCpFormTab extends StatefulWidget {
+  const _UserCpFormTab({
+    required this.web,
+    required this.code,
+    required this.onSaved,
+  });
+  final WebSession web;
+  final String code;
+  final VoidCallback onSaved;
+
+  @override
+  State<_UserCpFormTab> createState() => _UserCpFormTabState();
+}
+
+class _UserCpFormTabState extends State<_UserCpFormTab>
+    with AutomaticKeepAliveClientMixin {
+  ProfileEditForm? _form;
+  Object? _error;
+  bool _loading = true;
+  bool _saving = false;
+  final Map<String, TextEditingController> _textCtrls = {};
+  final Map<String, String> _selectValues = {};
+  final Set<String> _previewFields = {};
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    for (final c in _textCtrls.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final f = await fetchUserCpForm(widget.web, code: widget.code);
+      if (!mounted) return;
+      for (final c in _textCtrls.values) {
+        c.dispose();
+      }
+      _textCtrls.clear();
+      _selectValues.clear();
+      for (final field in f.fields) {
+        if (field.kind == ProfileFieldKind.select) {
+          _selectValues[field.name] = field.value;
+        } else {
+          _textCtrls[field.name] = TextEditingController(text: field.value);
+        }
+      }
+      setState(() {
+        _form = f;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _save() async {
+    final form = _form;
+    if (form == null || _saving) return;
+    setState(() => _saving = true);
+    try {
+      final values = <String, String>{};
+      for (final field in form.fields) {
+        if (field.kind == ProfileFieldKind.select) {
+          values[field.name] = _selectValues[field.name] ?? field.value;
+        } else {
+          values[field.name] = _textCtrls[field.name]?.text ?? field.value;
+        }
+      }
+      await submitUserCpForm(widget.web, form, values);
+      if (!mounted) return;
+      widget.onSaved();
+      snack(context, tr('profile_saved'));
+    } catch (e) {
+      if (mounted) snack(context, formatUserError(e));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) return ErrorView(error: _error!, onRetry: _load);
+    final form = _form!;
+    final cs = Theme.of(context).colorScheme;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        for (final field in form.fields) ...[
+          if (field.kind == ProfileFieldKind.select)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: DropdownButtonFormField<String>(
+                key: ValueKey('${field.name}_${_selectValues[field.name]}'),
+                initialValue:
+                    field.options.any(
+                          (o) => o.value == _selectValues[field.name],
+                        )
+                        ? _selectValues[field.name]
+                        : field.options.first.value,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: field.label,
+                  border: const OutlineInputBorder(),
+                ),
+                items: [
+                  for (final opt in field.options)
+                    DropdownMenuItem(
+                      value: opt.value,
+                      child: Text(opt.label, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged:
+                    _saving
+                        ? null
+                        : (v) {
+                          if (v != null) {
+                            setState(() => _selectValues[field.name] = v);
+                          }
+                        },
+              ),
+            )
+          else if (field.kind == ProfileFieldKind.multiline)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          field.label,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed:
+                            () => setState(() {
+                              if (_previewFields.contains(field.name)) {
+                                _previewFields.remove(field.name);
+                              } else {
+                                _previewFields.add(field.name);
+                              }
+                            }),
+                        icon: Icon(
+                          _previewFields.contains(field.name)
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          size: 16,
+                        ),
+                        label: Text(tr('preview_title')),
+                      ),
+                    ],
+                  ),
+                  TextField(
+                    controller: _textCtrls[field.name],
+                    enabled: !_saving,
+                    minLines: 4,
+                    maxLines: 10,
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  if (_previewFields.contains(field.name))
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _textCtrls[field.name]!,
+                      builder: (context, val, _) {
+                        return Container(
+                          margin: const EdgeInsets.only(top: 8),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerLow,
+                            border: Border.all(color: cs.outlineVariant),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: BbcodeView(val.text),
+                        );
+                      },
+                    ),
+                ],
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: TextField(
+                controller: _textCtrls[field.name],
+                enabled: !_saving,
+                decoration: InputDecoration(
+                  labelText: field.label,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ),
+        ],
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          onPressed: _saving ? null : _save,
+          icon:
+              _saving
+                  ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                  : const Icon(Icons.save_outlined),
+          label: Text(tr('save')),
+        ),
+        const SizedBox(height: 16),
+      ],
     );
   }
 }

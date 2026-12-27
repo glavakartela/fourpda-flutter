@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
 
 import 'package:fourpda_app/downloads.dart';
+import 'package:fourpda_app/l10n.dart';
 import 'package:fourpda_app/main.dart';
 import 'package:fourpda_app/pages/news.dart';
 
@@ -62,7 +63,7 @@ void main() {
       await tester.pump();
 
       expect(find.byType(ConnectScreen), findsOneWidget);
-      expect(find.text('Продолжить без входа (гость)'), findsOneWidget);
+      expect(find.text(tr('continue_guest')), findsOneWidget);
       expect(find.byType(HomeShell), findsNothing);
     },
   );
@@ -177,6 +178,21 @@ void main() {
 
     expect(find.text('rom.zip (200.0 КБ)'), findsOneWidget);
     expect(find.byType(ActionChip), findsOneWidget);
+    // Кнопка открытия профиля собеседника в QMS присутствует (contactId == 11)
+    expect(find.byIcon(Icons.person_outline), findsOneWidget);
+  });
+
+  testWidgets('переключение языка интерфейса обновляет переводы', (
+    tester,
+  ) async {
+    AppL10n.instance.applyFromLayout(const AppLayout(localeCode: 'en'));
+    expect(tr('tab_home'), 'News');
+    expect(tr('edit_profile'), 'Edit profile');
+    AppL10n.instance.applyFromLayout(const AppLayout(localeCode: 'uk'));
+    expect(tr('tab_home'), 'Новини');
+    AppL10n.instance.applyFromLayout(const AppLayout(localeCode: 'ru'));
+    expect(tr('tab_home'), 'Новости');
+    AppL10n.instance.applyFromLayout(const AppLayout(localeCode: 'system'));
   });
 
   testWidgets('экран и полоска загрузок отображают историю скачиваний', (

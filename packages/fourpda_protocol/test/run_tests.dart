@@ -2336,14 +2336,15 @@ Future<void> main() async {
       'data-src картинка внутри спойлера подхвачена',
     );
 
-    // Десктопный IPB-пост: мелкая иконка статуса 16x16 и пешка-пустышка
-    // пропускаются, а настоящий аватар 100x100 из `/s/` извлекается.
+    // Десктопный IPB-пост: иконка статуса (в т. ч. безымянная пешка без width/height)
+    // пропускается, а настоящий аватар 100x100 из `/s/` извлекается.
     final desktopAv =
         WebTopicPage.parse('''
       <title>Тест аватарок - 4PDA</title>
       <table class="ipbtable" data-post="77711">
         <tr>
           <td>
+            <img src="https://4pda.to/s/as6yPawnWithoutDims.gif" alt="" />
             <img src="https://4pda.to/s/status_icon.gif" width="16" height="16" alt="Online" />
             <img src="https://4pda.to/s/as6ywWuxd4g53PyfjUtJ0Xz2nqoHQn1clLL4sIuRhaRoU6F.jpg" width="100" height="100" alt="" />
             <span class="normalname"><a href="https://4pda.to/forum/index.php?showuser=265624">freemsk1</a></span>
@@ -2356,9 +2357,111 @@ Future<void> main() async {
     expectEq(
       desktopAv.posts.single.avatarUrl,
       'https://4pda.to/s/as6ywWuxd4g53PyfjUtJ0Xz2nqoHQn1clLL4sIuRhaRoU6F.jpg',
-      'настоящий аватар из /s/ извлечён, мелкая иконка статуса пропущена',
+      'настоящий аватар из /s/ извлечён, иконка-пешка без размеров пропущена',
+    );
+
+    final pawnOnlyAv =
+        WebTopicPage.parse('''
+      <title>Тест пешки - 4PDA</title>
+      <table class="ipbtable" data-post="77712">
+        <tr>
+          <td>
+            <img src="https://4pda.to/s/as6yUnknownStatusPawn.png" alt="" />
+            <span class="normalname"><a href="https://4pda.to/forum/index.php?showuser=265625">user2</a></span>
+          </td>
+          <td><span class="postdetails">Сегодня, 12:05 <a href="index.php?showtopic=1&amp;view=findpost&amp;p=77712">#2</a></span></td>
+        </tr>
+        <tr><td><div class="postcolor">Текст</div></td></tr>
+      </table>
+    ''')!;
+    expectEq(
+      pawnOnlyAv.posts.single.avatarUrl,
+      '',
+      'неизвестная иконка без размеров не подставляется вместо аватара',
     );
   });
+
+  test(
+    'профиль: кликабельный BBCode в О себе, UserCP и DevDB-вкладки',
+    () async {
+      final profHtml = File(fx('profile_excerpt.html')).readAsStringSync();
+      final wp = WebProfile.parse(profHtml)!;
+      final aboutUrls =
+          wp.aboutNodes
+              .whereType<BbTag>()
+              .where((t) => t.name == 'url')
+              .toList();
+      expectEq(
+        aboutUrls.length,
+        2,
+        'обе ссылки в «О себе» сохранены как BbTag',
+      );
+      expectEq(
+        aboutUrls.first.arg,
+        'https://4pda.to/forum/index.php?showtopic=566122&view=findpost&p=1',
+      );
+
+      final cpForm =
+          ProfileEditForm.parse('''
+      <form action="https://4pda.to/forum/index.php" method="post">
+        <input type="hidden" name="act" value="UserCP" />
+        <input type="hidden" name="CODE" value="21" />
+        <input type="hidden" name="auth_key" value="abcdef0123456789" />
+        <table>
+          <tr><td>Город</td><td><input type="text" name="Location" value="Киев" /></td></tr>
+          <tr><td>Пол</td><td><select name="gender"><option value="m" selected="selected">Мужчина</option><option value="f">Женщина</option></select></td></tr>
+          <tr><td>О себе</td><td><textarea name="Interests">[url=https://4pda.to]4PDA[/url]</textarea></td></tr>
+        </table>
+      </form>
+    ''', code: '01')!;
+      expectEq(cpForm.hiddenFields['auth_key'], 'abcdef0123456789');
+      expectEq(cpForm.fields.length, 3);
+      expectEq(cpForm.fields[0].value, 'Киев');
+      expectEq(cpForm.fields[1].kind, ProfileFieldKind.select);
+      expectEq(cpForm.fields[1].value, 'm');
+      expectEq(cpForm.fields[2].kind, ProfileFieldKind.multiline);
+
+      final dev =
+          WebDevDbDevice.parse('''
+      <h1 class="product-name">Test Phone</h1>
+      <div class="item-gallery"><a href="https://4pda.to/s/full.jpg"><img src="https://4pda.to/s/thumb.jpg"/></a></div>
+      <div class="rating r5"><div class="num">9</div><div class="text">Отлично</div></div>
+      <div class="specifications-list"><h3 class="specifications-title">Экран</h3><dl class="specifications-row"><dt>Диагональ:</dt><dd>6.7"</dd></dl></div>
+      <div class="tab" id="comments">
+        <ul class="reviews-list"><li><div class="row"><div class="name">Экран</div><div class="num">[5]</div></div><div class="line r5"><span>Отлично!</span></div></li></ul>
+        <ul class="reviews">
+          <li>
+            <div class="rating r5"><span class="num">10</span></div>
+            <div class="frame toggle-box" id="comment-1">
+              <div class="heading"><div class="name"><a href="https://4pda.to/forum/index.php?showuser=42">Alex</a></div><div class="date">01.01.26</div></div>
+              <div class="text-box">Отличный аппарат!</div>
+              <div class="bottom"><a class="text-green">да 12</a> / <a href="/dislike/1">2 нет</a></div>
+            </div>
+          </li>
+        </ul>
+      </div>
+      <div class="tab" id="discussions"><ul class="article-list"><li><div class="title"><a href="https://4pda.to/forum/index.php?showtopic=100">Обсуждение</a></div><div class="upd">Сегодня</div></li></ul></div>
+      <div class="tab" id="firmware"><ul class="article-list"><li><div class="title"><a href="https://4pda.to/forum/index.php?showtopic=101">Прошивки</a></div><div class="upd">Вчера</div></li></ul></div>
+    ''')!;
+      expectEq(dev.gallery.length, 1);
+      expectEq(dev.ratingCriteria.single.name, 'Экран');
+      expectEq(dev.reviews.single.author, 'Alex');
+      expectEq(dev.reviews.single.likes, 12);
+      expectEq(dev.discussions.single.title, 'Обсуждение');
+      expectEq(dev.firmware.single.title, 'Прошивки');
+
+      final l = AppLayout.fromJson(
+        const AppLayout(
+          localeCode: 'en',
+          autoTranslate: true,
+          translateTarget: 'de',
+        ).toJson(),
+      );
+      expectEq(l.localeCode, 'en');
+      expect(l.autoTranslate, 'autoTranslate сохранён');
+      expectEq(l.translateTarget, 'de');
+    },
+  );
 
   var failed = 0;
   for (final (name, body) in _tests) {
