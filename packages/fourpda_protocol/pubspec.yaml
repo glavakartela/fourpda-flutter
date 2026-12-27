@@ -1,0 +1,6 @@
+name: fourpda_protocol
+description: Pure-Dart client for the 4PDA mobile protocol and web parsers (zero dependencies).
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.7.0
