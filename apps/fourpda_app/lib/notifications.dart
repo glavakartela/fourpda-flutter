@@ -45,7 +45,7 @@ class NotificationCenter extends ChangeNotifier {
   static final NotificationCenter instance = NotificationCenter._();
 
   static const MethodChannel _androidChannel = MethodChannel(
-    'fourpda_app/notifications',
+    'com.glavakartela.fourpda/notifications',
   );
 
   final List<AppNotification> _items = [];

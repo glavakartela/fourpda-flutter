@@ -19,6 +19,23 @@ class WebSession {
   final String passHash;
 }
 
+/// Читаемая ошибка при загрузке или разборе страницы 4PDA (без префикса
+/// `Bad state:` от [StateError]).
+class WebSiteException implements Exception {
+  const WebSiteException(
+    this.message, {
+    this.statusCode,
+    this.isCloudflare = false,
+  });
+
+  final String message;
+  final int? statusCode;
+  final bool isCloudflare;
+
+  @override
+  String toString() => message;
+}
+
 class WebPage {
   const WebPage(this.status, this.html, this.finalUrl);
   final int status;
@@ -69,9 +86,13 @@ Uri _normalizeUri(String url) {
   if (u.startsWith('//')) u = 'https:$u';
   if (u.startsWith('/')) u = 'https://4pda.to$u';
   if (u.startsWith('forum/')) u = 'https://4pda.to/$u';
-  // Кодируем пробелы, кириллицу и квадратные скобки, не трогая уже закодированные %XX.
+  if (u.startsWith('index.php')) u = 'https://4pda.to/forum/$u';
+  // Экранируем одиночные `%`, за которыми нет двух hex-цифр, чтобы избежать
+  // FormatException и HTTP 400 Bad Request на сервере.
+  u = u.replaceAllMapped(RegExp(r'%(?![0-9A-Fa-f]{2})'), (_) => '%25');
+  // Кодируем пробелы, кириллицу и спецсимволы, не трогая уже закодированные %XX.
   u = u.replaceAllMapped(
-    RegExp(r'[\s\[\]{}|\\^<>"]|[^\x20-\x7E]'),
+    RegExp(r'[\s\[\]{}|\\^<>"`]|[^\x20-\x7E]'),
     (m) => Uri.encodeComponent(m.group(0)!),
   );
   var uri = Uri.parse(u);
@@ -79,6 +100,83 @@ Uri _normalizeUri(String url) {
     uri = uri.replace(scheme: 'https');
   }
   return uri;
+}
+
+String _sanitizeLocation(String loc) {
+  var s = htmlUnescape(loc).trim();
+  s = s.replaceAllMapped(RegExp(r'%(?![0-9A-Fa-f]{2})'), (_) => '%25');
+  s = s.replaceAllMapped(
+    RegExp(r'[\s\[\]{}|\\^<>"`]|[^\x20-\x7E]'),
+    (m) => Uri.encodeComponent(m.group(0)!),
+  );
+  return s;
+}
+
+/// Проверяет, является ли HTML страницей проверки Cloudflare.
+bool isCloudflareChallenge(String html) =>
+    html.contains('_cf_chl_opt') ||
+    html.contains('Enable JavaScript and cookies to continue') ||
+    (html.contains('Кто здесь?') && html.contains('Всё в порядке, но'));
+
+/// Извлекает текст ошибки со служебной страницы 4PDA (`html-err-doc-content`)
+/// или заглушки Cloudflare. Возвращает null, если страница не похожа на ошибку.
+String? extractSiteErrorMessage(String html) {
+  if (isCloudflareChallenge(html)) {
+    return 'Страница защищена проверкой Cloudflare (HTTP 403).';
+  }
+  if (!html.contains('html-err-doc-content')) return null;
+  final contentM = RegExp(
+    r'<div class="content"[^>]*>(.*?)</div>',
+    dotAll: true,
+  ).firstMatch(html);
+  if (contentM != null) {
+    final cleaned = contentM
+        .group(1)!
+        .replaceAll(
+          RegExp(
+            r'<script\b[^>]*>.*?</script>',
+            dotAll: true,
+            caseSensitive: false,
+          ),
+          '',
+        );
+    final msg = _text(cleaned).replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (msg.isNotEmpty) return msg;
+  }
+  final titleM = RegExp(r'<title>(.*?)</title>', dotAll: true).firstMatch(html);
+  final title = _text(titleM?.group(1) ?? '').trim();
+  if (title.isNotEmpty && title != '4PDA' && title != 'Ошибка') {
+    return title;
+  }
+  return null;
+}
+
+/// Извлекает URL автоматического перенаправления из HTML:
+/// - ссылка `zfp_proceed` (удалённый пост -> ближайший пост в теме),
+/// - `<meta http-equiv="refresh" content="...; url=...">`.
+String? extractRedirectUrl(String html) {
+  final zfp =
+      RegExp(
+        r'''<a\b[^>]*\bid=["']zfp_proceed["'][^>]*\bhref=["']([^"']+)["']''',
+        caseSensitive: false,
+      ).firstMatch(html) ??
+      RegExp(
+        r'''<a\b[^>]*\bhref=["']([^"']+)["'][^>]*\bid=["']zfp_proceed["']''',
+        caseSensitive: false,
+      ).firstMatch(html);
+  if (zfp != null) {
+    final u = _abs4pdaUrl(_unescape(zfp.group(1)!));
+    if (u.isNotEmpty) return u;
+  }
+  final meta = RegExp(
+    r'''<meta[^>]+http-equiv=["']refresh["'][^>]+content=["'][^"']*url\s*=\s*([^"'\s;]+)''',
+    caseSensitive: false,
+  ).firstMatch(html);
+  if (meta != null) {
+    final u = _abs4pdaUrl(_unescape(meta.group(1)!));
+    if (u.isNotEmpty) return u;
+  }
+  return null;
 }
 
 bool _isCdnPath(String path) =>
@@ -133,12 +231,18 @@ _fetchRaw(
         req.followRedirects = false;
         req.headers.set(HttpHeaders.acceptLanguageHeader, 'ru,en;q=0.5');
         if (referer != null) {
-          req.headers.set(HttpHeaders.refererHeader, referer);
+          final safeRef = _sanitizeLocation(referer);
+          if (safeRef.isNotEmpty) {
+            req.headers.set(HttpHeaders.refererHeader, safeRef);
+          }
         }
-        if (useCookies && s != null && !_isCdnPath(uri.path)) {
+        final cleanHash = s?.passHash.trim() ?? '';
+        final validHash =
+            cleanHash.isNotEmpty && !RegExp(r'[\s;,]').hasMatch(cleanHash);
+        if (useCookies && s != null && validHash && !_isCdnPath(uri.path)) {
           req.headers.set(
             HttpHeaders.cookieHeader,
-            'member_id=${s.memberId}; pass_hash=${s.passHash}',
+            'member_id=${s.memberId}; pass_hash=$cleanHash',
           );
         }
         final res = await req.close().timeout(timeout);
@@ -149,7 +253,7 @@ _fetchRaw(
         final bytes = b.takeBytes();
         final loc = res.headers.value(HttpHeaders.locationHeader);
         if (res.statusCode >= 300 && res.statusCode < 400 && loc != null) {
-          var next = uri.resolve(loc);
+          var next = uri.resolve(_sanitizeLocation(loc));
           if (next.scheme == 'http' && isFourpdaHost(next.host)) {
             next = next.replace(scheme: 'https');
           }
@@ -196,7 +300,23 @@ Future<WebPage> fetchWebPage(
   String url, {
   Duration timeout = const Duration(seconds: 20),
 }) async {
-  final r = await _fetchRaw(s, url, timeout: timeout);
+  var current = url;
+  for (var hop = 0; hop < 3; hop++) {
+    final r = await _fetchRaw(s, current, timeout: timeout);
+    final html = decodeWebBody(r.bytes, r.contentType);
+    if (r.status == 200 && html.length < 6000) {
+      final redir = extractRedirectUrl(html);
+      if (redir != null && redir != r.finalUrl && redir != current) {
+        final redirUri = Uri.tryParse(redir);
+        if (redirUri != null && isFourpdaHost(redirUri.host)) {
+          current = redir;
+          continue;
+        }
+      }
+    }
+    return WebPage(r.status, html, r.finalUrl);
+  }
+  final r = await _fetchRaw(s, current, timeout: timeout);
   return WebPage(r.status, decodeWebBody(r.bytes, r.contentType), r.finalUrl);
 }
 
@@ -399,7 +519,7 @@ class WebProfile {
 
     final devices = <WebDevice>[];
     final devList = RegExp(
-      r'id="user-profile-\d+-device-list">(.*?)</ul>',
+      r'id="user-profile-\d+-device-list"[^>]*>(.*?)</ul>',
       dotAll: true,
     ).firstMatch(html)?.group(1);
     if (devList != null) {
@@ -407,9 +527,11 @@ class WebProfile {
         r'<li>\s*<a href="(.*?)"[^>]*>(.*?)</a>\s*(?:\((.*?)\))?\s*</li>',
         dotAll: true,
       ).allMatches(devList)) {
-        devices.add(
-          WebDevice(t(m.group(2)), _unescape(m.group(1)!), t(m.group(3))),
-        );
+        final name = t(m.group(2));
+        final url = _abs4pdaUrl(_unescape(m.group(1)!));
+        // Пропускаем пустые заглушки `<a href="https://4pda.to/devdb/"></a>`.
+        if (name.isEmpty) continue;
+        devices.add(WebDevice(name, url, t(m.group(3))));
       }
     }
 
@@ -538,7 +660,12 @@ class WebReputationPage {
           r'<tr id="rep-row-(\d+)">(.*?)</tr>',
           dotAll: true,
         ).allMatches(html).toList();
-    if (rows.isEmpty && !html.contains('ipbtable')) return null;
+    if (rows.isEmpty &&
+        !html.contains('ipbtable') &&
+        !html.contains('borderwrap') &&
+        !html.contains('История репутации')) {
+      return null;
+    }
 
     final title =
         _text(
@@ -637,11 +764,17 @@ Future<WebReputationPage> fetchReputationPage(
           : 'https://4pda.to/forum/index.php?act=rep&view=history&mid=$memberId';
   final page = await fetchWebPage(s, url);
   if (page.status != 200) {
-    throw StateError('Сайт ответил HTTP ${page.status}');
+    final err = extractSiteErrorMessage(page.html);
+    throw WebSiteException(
+      err ?? 'Сайт ответил HTTP ${page.status}',
+      statusCode: page.status,
+      isCloudflare: isCloudflareChallenge(page.html),
+    );
   }
   final parsed = WebReputationPage.parse(page.html, offset: offset);
   if (parsed == null) {
-    throw StateError('Не удалось разобрать историю репутации');
+    final err = extractSiteErrorMessage(page.html);
+    throw WebSiteException(err ?? 'Не удалось разобрать историю репутации');
   }
   return parsed;
 }
@@ -680,6 +813,13 @@ class WebDevDbDevice {
   final List<DevDbLink> topics;
 
   static WebDevDbDevice? parse(String html) {
+    if (extractSiteErrorMessage(html) != null) return null;
+    final hasProduct = html.contains('product-name');
+    final hasSpecs =
+        html.contains('specifications-list') ||
+        html.contains('specifications-row');
+    if (!hasProduct && !hasSpecs) return null;
+
     final h1 =
         RegExp(
           r'<h1[^>]*class="product-name"[^>]*>(.*?)</h1>',
@@ -688,6 +828,7 @@ class WebDevDbDevice {
         RegExp(r'<h1[^>]*>(.*?)</h1>', dotAll: true).firstMatch(html);
     if (h1 == null) return null;
     final name = _text(h1.group(1)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (name.isEmpty) return null;
 
     final ratingBlock = RegExp(
       r'<div class="rating[^"]*">.*?<div class="num">(.*?)</div>.*?<div class="text">(.*?)</div>',
@@ -762,11 +903,17 @@ class WebDevDbDevice {
 Future<WebDevDbDevice> fetchDevDbDevice(WebSession? s, String url) async {
   final page = await fetchWebPage(s, url);
   if (page.status != 200) {
-    throw StateError('Сайт ответил HTTP ${page.status}');
+    final err = extractSiteErrorMessage(page.html);
+    throw WebSiteException(
+      err ?? 'Сайт ответил HTTP ${page.status}',
+      statusCode: page.status,
+      isCloudflare: isCloudflareChallenge(page.html),
+    );
   }
   final dev = WebDevDbDevice.parse(page.html);
   if (dev == null) {
-    throw StateError('Не удалось разобрать карточку устройства');
+    final err = extractSiteErrorMessage(page.html);
+    throw WebSiteException(err ?? 'Не удалось разобрать карточку устройства');
   }
   return dev;
 }
@@ -797,19 +944,47 @@ class SiteAnnouncement {
   final String title, url;
 }
 
+/// Находит индекс конца сбалансированного `<div>...</div>`, начиная с [openEnd]
+/// (позиции сразу после открывающего тега `<div ...>`).
+int _findBalancedDivEnd(String html, int openEnd) {
+  var depth = 1;
+  for (final m in RegExp(
+    r'<(/?)div\b[^>]*>',
+    caseSensitive: false,
+  ).allMatches(html, openEnd)) {
+    depth += m.group(1) == '/' ? -1 : 1;
+    if (depth == 0) return m.end;
+  }
+  return html.length;
+}
+
+String _stripBalancedDivs(String html, RegExp openTag) {
+  final sb = StringBuffer();
+  var cursor = 0;
+  for (final m in openTag.allMatches(html)) {
+    if (m.start < cursor) continue;
+    sb.write(html.substring(cursor, m.start));
+    cursor = _findBalancedDivEnd(html, m.end);
+  }
+  if (cursor < html.length) sb.write(html.substring(cursor));
+  return sb.toString();
+}
+
 /// Извлекает глобальные объявления сайта из шапки страницы 4PDA, чтобы
 /// показывать их отдельно и не смешивать с темами пользователя / избранным.
 List<SiteAnnouncement> extractGlobalAnnouncements(String html) {
   final out = <SiteAnnouncement>[];
   final seen = <String>{};
   for (final b in RegExp(
-    r'<div class="globalmesscontent">(.*?)</div>\s*</div>',
-    dotAll: true,
+    r'<div\b[^>]*class="[^"]*globalmesscontent[^"]*"[^>]*>',
+    caseSensitive: false,
   ).allMatches(html)) {
+    final end = _findBalancedDivEnd(html, b.end);
+    final inner = html.substring(b.end, end);
     for (final a in RegExp(
       r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
       dotAll: true,
-    ).allMatches(b.group(1)!)) {
+    ).allMatches(inner)) {
       final url = _abs4pdaUrl(_unescape(a.group(1)!));
       final title = _text(a.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
       if (url.isNotEmpty && title.isNotEmpty && seen.add('$url|$title')) {
@@ -829,14 +1004,17 @@ String stripPageChrome(String html) {
     final navEnd = body.indexOf('</div>', navIdx);
     if (navEnd > navIdx) body = body.substring(navEnd + 6);
   }
-  // Убираем глобальные объявления, если страница без navstrip.
-  body = body.replaceAll(
-    RegExp(r'<div[^>]+id="go_\d+"[^>]*>.*?</div>\s*</div>', dotAll: true),
-    '',
+  // Убираем глобальные объявления с учётом вложенных <div>.
+  body = _stripBalancedDivs(
+    body,
+    RegExp(r'<div\b[^>]*\bid="go_\d+"[^>]*>', caseSensitive: false),
   );
-  body = body.replaceAll(
-    RegExp(r'<div class="globalmesscontent">.*?</div>', dotAll: true),
-    '',
+  body = _stripBalancedDivs(
+    body,
+    RegExp(
+      r'<div\b[^>]*class="[^"]*globalmesscontent[^"]*"[^>]*>',
+      caseSensitive: false,
+    ),
   );
   final foIdx = body.indexOf('<div id="fo"');
   if (foIdx > 0) body = body.substring(0, foIdx);
@@ -1033,10 +1211,13 @@ Future<WebFavoritesPage> fetchWebFavorites(
           : 'https://4pda.to/forum/index.php?act=fav';
   final page = await fetchWebPage(s, url);
   if (page.status != 200) {
-    throw StateError(
+    throw WebSiteException(
       page.status == 404
           ? 'Нужна авторизация на сайте (HTTP 404)'
-          : 'Сайт ответил HTTP ${page.status}',
+          : extractSiteErrorMessage(page.html) ??
+              'Сайт ответил HTTP ${page.status}',
+      statusCode: page.status,
+      isCloudflare: isCloudflareChallenge(page.html),
     );
   }
   return WebFavoritesPage.parse(page.html);
@@ -1148,10 +1329,13 @@ Future<WebMentionsPage> fetchWebMentions(WebSession s, {int offset = 0}) async {
           : 'https://4pda.to/forum/index.php?act=mentions';
   final page = await fetchWebPage(s, url);
   if (page.status != 200) {
-    throw StateError(
+    throw WebSiteException(
       page.status == 404
           ? 'Нужна авторизация на сайте (HTTP 404)'
-          : 'Сайт ответил HTTP ${page.status}',
+          : extractSiteErrorMessage(page.html) ??
+              'Сайт ответил HTTP ${page.status}',
+      statusCode: page.status,
+      isCloudflare: isCloudflareChallenge(page.html),
     );
   }
   return WebMentionsPage.parse(page.html);
@@ -1195,6 +1379,93 @@ class WebSearchPageData {
     final content = stripPageChrome(html);
     final hits = <WebSearchHit>[];
     final seen = <String>{};
+
+    // 0a. Комментарии пользователя на сайте (`/pages/comments/<id>/`).
+    if (content.contains('class="comment-list')) {
+      for (final m in RegExp(
+        r'<div\b[^>]*\bid="comment-(\d+)"[^>]*>',
+      ).allMatches(content)) {
+        final end = _findBalancedDivEnd(content, m.end);
+        final chunk = content.substring(m.end, end);
+        final linkM = RegExp(
+          r'<a[^>]+class="nickname"[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
+          dotAll: true,
+        ).firstMatch(chunk);
+        if (linkM == null) continue;
+        final url = _abs4pdaUrl(_unescape(linkM.group(1)!));
+        final text =
+            _text(linkM.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+        if (text.isEmpty || !seen.add('$url#${m.group(1)}')) continue;
+        final metaM = RegExp(
+          r'<span class="h-meta">(.*?)<span class="more-meta"',
+          dotAll: true,
+        ).firstMatch(chunk);
+        final bodyOpen = RegExp(
+          r'<div\b[^>]*class="content"[^>]*>',
+        ).firstMatch(chunk);
+        var snippet = '';
+        if (bodyOpen != null) {
+          final bodyEnd = _findBalancedDivEnd(chunk, bodyOpen.end);
+          final rawBody = chunk.substring(
+            bodyOpen.end,
+            bodyEnd > 6 ? bodyEnd - 6 : bodyEnd,
+          );
+          snippet = _text(rawBody).replaceAll(RegExp(r'\s+'), ' ').trim();
+        }
+        hits.add(
+          WebSearchHit(
+            title: text,
+            url: url,
+            snippet:
+                snippet.length > 220
+                    ? '${snippet.substring(0, 220)}…'
+                    : snippet,
+            meta: metaM == null ? '' : _text(metaM.group(1)!),
+          ),
+        );
+      }
+    }
+
+    // 0b. Статьи/посты пользователя на сайте (`/pages/posts/<id>`).
+    if (hits.isEmpty && content.contains('schema.org/Article')) {
+      for (final art in RegExp(
+        r'<article\b[^>]*schema\.org/Article[^>]*>(.*?)</article>',
+        dotAll: true,
+      ).allMatches(content)) {
+        final chunk = art.group(1)!;
+        final linkM = RegExp(
+          r'<a[^>]+href="(https?://4pda\.(?:to|ru)/\d{4}/\d{2}/\d{2}/\d+[^"]*)"[^>]*title="([^"]+)"',
+          dotAll: true,
+        ).firstMatch(chunk);
+        if (linkM == null) continue;
+        final url = _abs4pdaUrl(_unescape(linkM.group(1)!));
+        final text = _unescape(linkM.group(2)!).trim();
+        if (text.isEmpty || !seen.add(url)) continue;
+        final descM = RegExp(
+          r'itemprop="description"[^>]*>(.*?)</(?:p|div)>',
+          dotAll: true,
+        ).firstMatch(chunk);
+        final dateM = RegExp(
+          r'<em class="date"[^>]*>(.*?)</em>',
+          dotAll: true,
+        ).firstMatch(chunk);
+        final snippet =
+            descM == null
+                ? ''
+                : _text(descM.group(1)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+        hits.add(
+          WebSearchHit(
+            title: text,
+            url: url,
+            snippet:
+                snippet.length > 220
+                    ? '${snippet.substring(0, 220)}…'
+                    : snippet,
+            meta: dateM == null ? '' : _text(dateM.group(1)!),
+          ),
+        );
+      }
+    }
 
     // 1. Посты в выдаче поиска (`data-post="ID"`).
     final postBlocks =
@@ -1309,10 +1580,22 @@ class WebSearchPageData {
 Future<WebSearchPageData> fetchWebSearch(WebSession? s, String url) async {
   final page = await fetchWebPage(s, url);
   if (page.status != 200) {
-    throw StateError(
-      page.status == 403
-          ? 'Поиск на сайте защищён проверкой Cloudflare (HTTP 403)'
-          : 'Сайт ответил HTTP ${page.status}',
+    final cf = page.status == 403 || isCloudflareChallenge(page.html);
+    throw WebSiteException(
+      cf
+          ? 'Поиск на сайте защищён проверкой Cloudflare (HTTP ${page.status})'
+          : extractSiteErrorMessage(page.html) ??
+              'Сайт ответил HTTP ${page.status}',
+      statusCode: page.status,
+      isCloudflare: cf,
+    );
+  }
+  final err = extractSiteErrorMessage(page.html);
+  if (err != null) {
+    throw WebSiteException(
+      err,
+      statusCode: page.status,
+      isCloudflare: isCloudflareChallenge(page.html),
     );
   }
   return WebSearchPageData.parse(page.html);
@@ -1325,10 +1608,12 @@ class WebGenericPage {
     required this.title,
     required this.finalUrl,
     required this.body,
+    this.announcements = const [],
   });
 
   final String title, finalUrl;
   final List<BbNode> body;
+  final List<SiteAnnouncement> announcements;
 
   static WebGenericPage parse(String html, String finalUrl) {
     final title =
@@ -1340,6 +1625,7 @@ class WebGenericPage {
               '4PDA',
         ).replaceAll(RegExp(r'\s*-\s*4PDA\s*$'), '').trim();
 
+    final announcements = extractGlobalAnnouncements(html);
     final content = stripPageChrome(html);
     final cleaned = content
         .replaceAll(RegExp(r'<header\b.*?</header>', dotAll: true), '')
@@ -1353,6 +1639,7 @@ class WebGenericPage {
           nodes.isEmpty
               ? [BbText(htmlPlainText(parseHtmlFragment(cleaned)))]
               : nodes,
+      announcements: announcements,
     );
   }
 }
@@ -1360,7 +1647,12 @@ class WebGenericPage {
 Future<WebGenericPage> fetchGenericSitePage(WebSession? s, String url) async {
   final page = await fetchWebPage(s, url);
   if (page.status != 200) {
-    throw StateError('Сайт ответил HTTP ${page.status}');
+    final err = extractSiteErrorMessage(page.html);
+    throw WebSiteException(
+      err ?? 'Сайт ответил HTTP ${page.status}',
+      statusCode: page.status,
+      isCloudflare: isCloudflareChallenge(page.html),
+    );
   }
   return WebGenericPage.parse(page.html, page.finalUrl);
 }

@@ -268,7 +268,7 @@ class DevDbPage extends StatefulWidget {
 }
 
 class _DevDbPageState extends State<DevDbPage> {
-  late Future<WebDevDbDevice> _future;
+  late Future<({WebDevDbDevice? device, WebGenericPage? fallback})> _future;
   bool _started = false;
 
   @override
@@ -276,12 +276,33 @@ class _DevDbPageState extends State<DevDbPage> {
     super.didChangeDependencies();
     if (!_started) {
       _started = true;
-      _future = fetchDevDbDevice(ClientScope.webOf(context), widget.url);
+      _future = _load();
     }
   }
 
+  Future<({WebDevDbDevice? device, WebGenericPage? fallback})> _load() async {
+    final web = ClientScope.webOf(context);
+    final page = await fetchWebPage(web, widget.url);
+    if (page.status != 200) {
+      final err = extractSiteErrorMessage(page.html);
+      throw WebSiteException(
+        err ?? 'Сайт ответил HTTP ${page.status}',
+        statusCode: page.status,
+        isCloudflare: isCloudflareChallenge(page.html),
+      );
+    }
+    final dev = WebDevDbDevice.parse(page.html);
+    if (dev != null) return (device: dev, fallback: null);
+    final err = extractSiteErrorMessage(page.html);
+    if (err != null) throw WebSiteException(err, statusCode: page.status);
+    return (
+      device: null,
+      fallback: WebGenericPage.parse(page.html, page.finalUrl),
+    );
+  }
+
   Future<void> _reload() async {
-    final next = fetchDevDbDevice(ClientScope.webOf(context), widget.url);
+    final next = _load();
     setState(() => _future = next);
     try {
       await next;
@@ -324,7 +345,7 @@ class _DevDbPageState extends State<DevDbPage> {
           ),
         ],
       ),
-      body: FutureBuilder<WebDevDbDevice>(
+      body: FutureBuilder<({WebDevDbDevice? device, WebGenericPage? fallback})>(
         future: _future,
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done) {
@@ -333,7 +354,21 @@ class _DevDbPageState extends State<DevDbPage> {
           if (snap.hasError) {
             return ErrorView(error: snap.error!, onRetry: _reload);
           }
-          final d = snap.data!;
+          final res = snap.data!;
+          if (res.device == null && res.fallback != null) {
+            final p = res.fallback!;
+            return SelectionArea(
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text(p.title, style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 12),
+                  BbcodeView.nodes(p.body),
+                ],
+              ),
+            );
+          }
+          final d = res.device!;
           final t = Theme.of(context);
           final cs = t.colorScheme;
           return SelectionArea(
@@ -528,13 +563,15 @@ class _WebSearchResultsPageState extends State<WebSearchResultsPage> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snap.hasError) {
+            final err = snap.error!;
+            final isCf = err is WebSiteException && err.isCloudflare;
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('${snap.error}', textAlign: TextAlign.center),
+                    Text(formatUserError(err), textAlign: TextAlign.center),
                     const SizedBox(height: 16),
                     Wrap(
                       alignment: WrapAlignment.center,
@@ -562,6 +599,12 @@ class _WebSearchResultsPageState extends State<WebSearchResultsPage> {
                                   ),
                                 ),
                           ),
+                        if (isCf)
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.open_in_browser),
+                            label: const Text('Открыть в браузере'),
+                            onPressed: () => openExternal(context, widget.url),
+                          ),
                       ],
                     ),
                   ],
@@ -578,6 +621,27 @@ class _WebSearchResultsPageState extends State<WebSearchResultsPage> {
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               children: [
+                if (data.announcements.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                    child: Card(
+                      child: ExpansionTile(
+                        leading: const Icon(Icons.campaign_outlined),
+                        title: Text(
+                          'Объявления сайта (${data.announcements.length})',
+                        ),
+                        initiallyExpanded: true,
+                        children: [
+                          for (final a in data.announcements)
+                            ListTile(
+                              dense: true,
+                              title: Text(a.title),
+                              onTap: () => openLink(context, a.url),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
                 if (data.hits.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(24),
@@ -607,26 +671,6 @@ class _WebSearchResultsPageState extends State<WebSearchResultsPage> {
                     ),
                     const Divider(height: 1),
                   ],
-                if (data.announcements.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 16, 12, 24),
-                    child: Card(
-                      child: ExpansionTile(
-                        leading: const Icon(Icons.campaign_outlined),
-                        title: Text(
-                          'Объявления сайта (${data.announcements.length})',
-                        ),
-                        children: [
-                          for (final a in data.announcements)
-                            ListTile(
-                              dense: true,
-                              title: Text(a.title),
-                              onTap: () => openLink(context, a.url),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
               ],
             ),
           );
@@ -718,6 +762,25 @@ class _SitePageScreenState extends State<SitePageScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (p.announcements.isNotEmpty) ...[
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    child: ExpansionTile(
+                      leading: const Icon(Icons.campaign_outlined),
+                      title: Text(
+                        'Объявления сайта (${p.announcements.length})',
+                      ),
+                      children: [
+                        for (final a in p.announcements)
+                          ListTile(
+                            dense: true,
+                            title: Text(a.title),
+                            onTap: () => openLink(context, a.url),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
                 Text(p.title, style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 12),
                 BbcodeView.nodes(p.body),

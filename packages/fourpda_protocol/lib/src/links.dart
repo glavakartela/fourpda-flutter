@@ -37,6 +37,17 @@ final RegExp _host = RegExp(
 final RegExp _newsPath = RegExp(r'^/(\d{4})/(\d{2})/(\d{2})/(\d+)(?:/|$)');
 final RegExp _dlPostPath = RegExp(r'^/forum/dl/post/(\d+)(?:/|$)');
 final RegExp _devdbPath = RegExp(r'^/devdb/([^/?#]+)(?:/|$)');
+final RegExp _siteUserFeedPath = RegExp(r'^/pages/(?:posts|comments)/\d+');
+const Set<String> _devdbCatalogRoots = {
+  'search',
+  'phones',
+  'pad',
+  'smartwatch',
+  'ebook',
+  'news',
+  'reviews',
+  'compare',
+};
 
 /// Нормализует относительную или http-ссылку 4PDA к `https://4pda.to/...`.
 String normalizeFourpdaUrl(String url) {
@@ -44,6 +55,7 @@ String normalizeFourpdaUrl(String url) {
   if (u.startsWith('//')) return 'https:$u';
   if (u.startsWith('/')) return 'https://4pda.to$u';
   if (u.startsWith('forum/')) return 'https://4pda.to/$u';
+  if (u.startsWith('index.php')) return 'https://4pda.to/forum/$u';
   return u;
 }
 
@@ -100,9 +112,13 @@ InternalLink classifyLink(String url) {
   if (act == 'fav') return InternalLink(LinkKind.favorites, 0, u);
   if (act == 'mentions') return InternalLink(LinkKind.mentions, 0, u);
   if (act == 'search') return InternalLink(LinkKind.search, 0, u);
+  if (_siteUserFeedPath.hasMatch(uri.path)) {
+    return InternalLink(LinkKind.search, 0, u);
+  }
 
   final devM = _devdbPath.firstMatch(uri.path);
-  if (devM != null && devM.group(1) != 'search') {
+  if (devM != null &&
+      !_devdbCatalogRoots.contains(devM.group(1)!.toLowerCase())) {
     return InternalLink(LinkKind.devdb, 0, u);
   }
 
@@ -132,6 +148,14 @@ String reputationHistoryUrl(int memberId, {int offset = 0}) =>
 
 const String favoritesUrl = 'https://4pda.to/forum/index.php?act=fav';
 const String mentionsUrl = 'https://4pda.to/forum/index.php?act=mentions';
+
+/// Статьи пользователя на главной странице сайта (работает без Cloudflare).
+String userSitePostsUrl(int memberId) =>
+    'https://4pda.to/pages/posts/$memberId';
+
+/// Комментарии пользователя к новостям сайта (работает без Cloudflare).
+String userSiteCommentsUrl(int memberId) =>
+    'https://4pda.to/pages/comments/$memberId/';
 
 /// Поиск тем и постов пользователя на сайте (поддерживает и кириллицу через
 /// кодирование windows-1251, как ожидает IPB форума 4PDA).

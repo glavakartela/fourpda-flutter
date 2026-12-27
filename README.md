@@ -8,8 +8,7 @@ Linux, Windows, and macOS**.
 packages/fourpda_protocol/   Pure-Dart 4PDA mobile protocol client, codecs, BBCode/HTML parsers
 apps/fourpda_app/            Flutter application (news & comments, forum, topics, QMS, profiles, notifications)
 tools/                       Python reference codec, mock server tests, and interop verification scripts
-docs/PROTOCOL.md             Reverse-engineered mobile protocol specification
-docs/TRACE_PLAN.md           Trace capture plan for upcoming write/sync features
+docs/PROTOCOL.md             4PDA mobile protocol specification
 ```
 
 ## Features

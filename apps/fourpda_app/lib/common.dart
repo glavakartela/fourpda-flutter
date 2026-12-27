@@ -751,6 +751,38 @@ class _AsyncViewState<T> extends State<AsyncView<T>> {
   }
 }
 
+/// Форматирует исключение для показа пользователю без сырых технических
+/// префиксов (`Bad state:`, `HttpException:`, `SocketException:`).
+String formatUserError(Object error) {
+  if (error is WebSiteException) return error.message;
+  if (error is ProtocolException) return error.message;
+  if (error is TransportException) return error.message;
+  if (error is RequestTimeout) {
+    return 'Сервер не ответил вовремя (${error.cmd}). Попробуйте ещё раз.';
+  }
+  if (error is AuthException) return 'Вход отклонён (статус ${error.status})';
+  if (error is SocketException) {
+    return 'Ошибка сети: не удалось связаться с сервером 4PDA.';
+  }
+  if (error is HttpException) {
+    return error.message.isNotEmpty
+        ? error.message
+        : 'Ошибка HTTP при загрузке страницы.';
+  }
+  var s = '$error'.trim();
+  for (final prefix in const [
+    'Bad state: ',
+    'Exception: ',
+    'FormatException: ',
+    'Invalid argument(s): ',
+  ]) {
+    if (s.startsWith(prefix)) {
+      s = s.substring(prefix.length).trim();
+    }
+  }
+  return s.isEmpty ? 'Неизвестная ошибка' : s;
+}
+
 class ErrorView extends StatelessWidget {
   const ErrorView({super.key, required this.error, this.onRetry});
   final Object error;
@@ -764,7 +796,7 @@ class ErrorView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('$error', textAlign: TextAlign.center),
+            Text(formatUserError(error), textAlign: TextAlign.center),
             if (onRetry != null) ...[
               const SizedBox(height: 12),
               FilledButton.tonal(

@@ -8,7 +8,7 @@ import 'profile.dart';
 
 /// Чтение темы через сайт: страницы по 20 постов, шапка темы, цитаты,
 /// спойлеры, код, вложения, ссылки на посты. Страницы открыты гостям, вход
-/// не нужен (см. `docs/TRACE_PLAN.md`: `fj` по сокету пока не работает).
+/// не нужен.
 class TopicPage extends StatefulWidget {
   const TopicPage({
     super.key,

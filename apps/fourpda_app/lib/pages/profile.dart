@@ -453,11 +453,81 @@ class WebProfileView extends StatelessWidget {
                         ),
                       ),
                 ),
-                row('Постов на форуме', n(p.forumPosts)),
-                row('Тем', n(p.topics)),
+                row(
+                  'Постов на форуме',
+                  n(p.forumPosts),
+                  onTap:
+                      postsUrl == null
+                          ? null
+                          : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder:
+                                  (_) => WebSearchResultsPage(
+                                    url: postsUrl,
+                                    title: 'Посты: ${p.nick}',
+                                    client: client,
+                                    web: web,
+                                    fallbackQuery: p.nick,
+                                  ),
+                            ),
+                          ),
+                ),
+                row(
+                  'Тем',
+                  n(p.topics),
+                  onTap:
+                      topicsUrl == null
+                          ? null
+                          : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder:
+                                  (_) => WebSearchResultsPage(
+                                    url: topicsUrl,
+                                    title: 'Темы: ${p.nick}',
+                                    client: client,
+                                    web: web,
+                                    fallbackQuery: p.nick,
+                                  ),
+                            ),
+                          ),
+                ),
                 row('Карма на сайте', n(p.karma)),
-                row('Постов на сайте', n(p.sitePosts)),
-                row('Комментариев', n(p.siteComments)),
+                row(
+                  'Постов на сайте',
+                  n(p.sitePosts),
+                  onTap:
+                      (p.sitePosts ?? 0) > 0
+                          ? () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder:
+                                  (_) => WebSearchResultsPage(
+                                    url: userSitePostsUrl(memberId),
+                                    title: 'Статьи: ${p.nick}',
+                                    client: client,
+                                    web: web,
+                                  ),
+                            ),
+                          )
+                          : null,
+                ),
+                row(
+                  'Комментариев',
+                  n(p.siteComments),
+                  onTap:
+                      (p.siteComments ?? 0) > 0
+                          ? () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder:
+                                  (_) => WebSearchResultsPage(
+                                    url: userSiteCommentsUrl(memberId),
+                                    title: 'Комментарии: ${p.nick}',
+                                    client: client,
+                                    web: web,
+                                  ),
+                            ),
+                          )
+                          : null,
+                ),
                 row('Регистрация', p.registered),
                 row('Последнее посещение', p.lastVisit),
                 row('Предупреждения', p.warnings),

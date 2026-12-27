@@ -1,4 +1,4 @@
-package com.example.fourpda_app
+package com.glavakartela.fourpda
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -10,7 +10,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    private val channelName = "fourpda_app/notifications"
+    private val channelName = "com.glavakartela.fourpda/notifications"
     private val notifChannelId = "fourpda_alerts"
     private var nextId = 1000
 

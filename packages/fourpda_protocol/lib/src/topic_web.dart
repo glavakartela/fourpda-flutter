@@ -603,8 +603,9 @@ class WebTopicPage {
   bool get hasNext => page < totalPages;
 
   /// Разбор страницы темы. Null, если это не страница темы.
-  static WebTopicPage? parse(String html) {
-    final starts = RegExp(r'<div data-post="(\d+)"').allMatches(html).toList();
+  static WebTopicPage? parse(String html, {String? sourceUrl}) {
+    final starts =
+        RegExp(r'<div\b[^>]*\bdata-post="(\d+)"').allMatches(html).toList();
     if (starts.isEmpty) return null;
 
     final titleRaw = RegExp(
@@ -655,7 +656,9 @@ class WebTopicPage {
 
     final topicId =
         int.tryParse(
-          RegExp(r'showtopic=(\d+)').firstMatch(html)?.group(1) ??
+          RegExp(r'showtopic=(\d+)').firstMatch(sourceUrl ?? '')?.group(1) ??
+              RegExp(r'showtopic=(\d+)').firstMatch(html)?.group(1) ??
+              RegExp(r'name="t"\s+value="(\d+)"').firstMatch(html)?.group(1) ??
               RegExp(r'[?&;]t=(\d+)').firstMatch(html)?.group(1) ??
               '',
         ) ??
@@ -701,9 +704,14 @@ class WebTopicPage {
 }
 
 WebPost? _parsePost(String block, int id) {
-  final open = RegExp(
-    r'<div class="post_body[^"]*" id="post-main-\d+">',
-  ).firstMatch(block);
+  final open =
+      RegExp(
+        r'<div\b[^>]*class="post_body[^"]*"[^>]*id="post-main-\d+"[^>]*>',
+      ).firstMatch(block) ??
+      RegExp(
+        r'<div\b[^>]*id="post-main-\d+"[^>]*class="post_body[^"]*"[^>]*>',
+      ).firstMatch(block) ??
+      RegExp(r'<div\b[^>]*class="post_body[^"]*"[^>]*>').firstMatch(block);
   if (open == null) return null;
   // тело поста: до парного </div>
   var depth = 1;
@@ -723,7 +731,7 @@ WebPost? _parsePost(String block, int id) {
     dotAll: true,
   ).firstMatch(head);
   final nickBlock = RegExp(
-    r'<span class="post_nick">(.*?)</span><br',
+    r'<span class="post_nick">(.*?)</span>',
     dotAll: true,
   ).firstMatch(head)?.group(1);
   var nick = '';
@@ -787,25 +795,64 @@ String topicUrl({int topicId = 0, int offset = 0, int? postId}) {
 
 /// Скачать и разобрать страницу темы (при переданном [session] доступны
 /// закрытые для гостей разделы и куки для вложений).
+///
+/// Если пост по [postId] был удалён/перенесён, сайт отдаёт страницу с ссылкой
+/// `zfp_proceed` (переход к ближайшему посту) — переходим по ней автоматически,
+/// а при ошибке `findpost` и известном [topicId] открываем саму тему.
 Future<WebTopicPage> fetchTopicPage({
   int topicId = 0,
   int offset = 0,
   int? postId,
   WebSession? session,
 }) async {
-  final page = await fetchWebPage(
+  var page = await fetchWebPage(
     session,
     topicUrl(topicId: topicId, offset: offset, postId: postId),
   );
-  if (page.status != 200) {
-    throw StateError(
-      'Сайт ответил HTTP ${page.status}${page.status == 403 ? ' (защита Cloudflare)' : ''}',
+
+  // Если пост удалён, `findpost` может вернуть 404 или HTML с `zfp_proceed`.
+  if (page.status != 200 && postId != null && topicId > 0) {
+    page = await fetchWebPage(
+      session,
+      topicUrl(topicId: topicId, offset: offset),
     );
   }
-  final p = WebTopicPage.parse(page.html);
+  if (page.status != 200) {
+    final err = extractSiteErrorMessage(page.html);
+    throw WebSiteException(
+      err ??
+          'Сайт ответил HTTP ${page.status}${page.status == 403 ? ' (защита Cloudflare)' : ''}',
+      statusCode: page.status,
+      isCloudflare: page.status == 403 || isCloudflareChallenge(page.html),
+    );
+  }
+
+  var p = WebTopicPage.parse(page.html, sourceUrl: page.finalUrl);
   if (p == null) {
-    throw StateError(
-      'Страница пришла, но постов в ней не нашлось (тема закрыта, скрыта или нужен вход).',
+    final redir = extractRedirectUrl(page.html);
+    if (redir != null && redir != page.finalUrl) {
+      final next = await fetchWebPage(session, redir);
+      if (next.status == 200) {
+        p = WebTopicPage.parse(next.html, sourceUrl: next.finalUrl);
+      }
+    }
+  }
+  if (p == null && postId != null && topicId > 0) {
+    final fallback = await fetchWebPage(
+      session,
+      topicUrl(topicId: topicId, offset: offset),
+    );
+    if (fallback.status == 200) {
+      p = WebTopicPage.parse(fallback.html, sourceUrl: fallback.finalUrl);
+    }
+  }
+  if (p == null) {
+    final err = extractSiteErrorMessage(page.html);
+    throw WebSiteException(
+      err ??
+          'Страница пришла, но постов в ней не нашлось (тема закрыта, скрыта или нужен вход).',
+      statusCode: page.status,
+      isCloudflare: isCloudflareChallenge(page.html),
     );
   }
   return p;

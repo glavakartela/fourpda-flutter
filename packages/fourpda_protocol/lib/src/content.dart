@@ -9,6 +9,7 @@ import 'topic_web.dart' show htmlUnescape;
 int _i(List<Object> l, int i) => i < l.length && l[i] is int ? l[i] as int : 0;
 String _s(List<Object> l, int i) =>
     i < l.length && l[i] is String ? l[i] as String : '';
+String _sh(List<Object> l, int i) => htmlUnescape(_s(l, i));
 List<Object> _l(List<Object> l, int i) =>
     i < l.length && l[i] is List ? (l[i] as List).cast<Object>() : const [];
 Iterable<List<Object>> _rows(List<Object> l, int i) sync* {
@@ -18,7 +19,15 @@ Iterable<List<Object>> _rows(List<Object> l, int i) sync* {
 }
 
 List<Object> _ok(Response r, String what) {
-  if (!r.ok) throw ProtocolException('$what: статус ${r.status}');
+  if (!r.ok) {
+    final hint = switch (r.status) {
+      2 => 'объект не найден или неверный запрос',
+      3 => 'нет доступа к разделу или действию',
+      4 => 'требуется дополнительная проверка',
+      _ => 'статус ${r.status}',
+    };
+    throw ProtocolException('$what: $hint');
+  }
   return r.body;
 }
 
@@ -51,12 +60,12 @@ class NewsItem {
     time: _i(l, 1),
     flags: _i(l, 4),
     authorId: _i(l, 5),
-    author: _s(l, 6),
+    author: _sh(l, 6),
     commentsCount: _i(l, 7),
     imageUrl: _s(l, 8),
-    title: _s(l, 9),
-    lead: _s(l, 10),
-    tags: [for (final t in _rows(l, 12)) NewsTag(_i(t, 0), _s(t, 1))],
+    title: _sh(l, 9),
+    lead: _sh(l, 10),
+    tags: [for (final t in _rows(l, 12)) NewsTag(_i(t, 0), _sh(t, 1))],
   );
 
   final int id, time, flags, authorId, commentsCount;
@@ -202,15 +211,15 @@ class NewsArticle {
     id: _i(b, 0),
     time: _i(b, 1),
     authorId: _i(b, 5),
-    author: _s(b, 6),
+    author: _sh(b, 6),
     commentsCount: _i(b, 7),
     imageUrl: _s(b, 8),
-    title: _s(b, 9),
+    title: _sh(b, 9),
     text: _s(b, 10),
     images: [
       for (final r in _rows(b, 11)) NewsImage(_s(r, 1), _i(r, 2), _i(r, 3)),
     ],
-    tags: [for (final t in _rows(b, 12)) NewsTag(_i(t, 0), _s(t, 1))],
+    tags: [for (final t in _rows(b, 12)) NewsTag(_i(t, 0), _sh(t, 1))],
     comments: [for (final c in _rows(b, 13)) NewsComment.fromList(c)],
   );
 
@@ -273,13 +282,13 @@ class TopicRow {
   /// ts последнего поста, id последнего автора, ник]`.
   factory TopicRow.fromList(List<Object> l) => TopicRow(
     id: _i(l, 0),
-    title: _s(l, 1),
-    description: _s(l, 2),
+    title: _sh(l, 1),
+    description: _sh(l, 2),
     flags: _i(l, 3), // ?
     replies: _i(l, 4), // ?
     lastTime: _i(l, 5),
     lastAuthorId: _i(l, 6),
-    lastAuthor: _s(l, 7),
+    lastAuthor: _sh(l, 7),
   );
 
   final int id, flags, replies, lastTime, lastAuthorId;
@@ -302,17 +311,17 @@ class ForumPageData {
 
   factory ForumPageData.fromBody(List<Object> b, {int offset = 0}) =>
       ForumPageData(
-        crumbs: [for (final c in _rows(b, 0)) Crumb(_i(c, 1), _s(c, 2))],
+        crumbs: [for (final c in _rows(b, 0)) Crumb(_i(c, 1), _sh(c, 2))],
         id: _i(b, 1),
-        title: _s(b, 2),
+        title: _sh(b, 2),
         flags: _i(b, 3),
         description: _s(b, 4),
         announcements: [
-          for (final a in _rows(b, 5)) AnnouncementRef(_i(a, 0), _s(a, 1)),
+          for (final a in _rows(b, 5)) AnnouncementRef(_i(a, 0), _sh(a, 1)),
         ],
         subforums: [
           for (final s in _rows(b, 6))
-            SubforumRef(_i(s, 0), _s(s, 1), _i(s, 2)),
+            SubforumRef(_i(s, 0), _sh(s, 1), _i(s, 2)),
         ],
         totalTopics: _i(b, 7),
         topics: [for (final t in _rows(b, 8)) TopicRow.fromList(t)],
@@ -393,7 +402,7 @@ extension ContentApi on FourpdaClient {
     final b = _ok(await call('fi'), 'fi');
     return [
       for (final r in _rows(b, 0))
-        ForumIndexEntry(_i(r, 0), _s(r, 1), _i(r, 2), _s(r, 3)),
+        ForumIndexEntry(_i(r, 0), _sh(r, 1), _i(r, 2), _s(r, 3)),
     ];
   }
 
@@ -410,7 +419,7 @@ extension ContentApi on FourpdaClient {
   /// Объявление раздела: `fn [id]` -> `[название, BBCode]`.
   Future<Announcement> announcement(int id) async {
     final b = _ok(await call('fn', [id]), 'fn');
-    return Announcement(_s(b, 0), _s(b, 1));
+    return Announcement(_sh(b, 0), _s(b, 1));
   }
 
   /// Свой профиль: `ms []`.

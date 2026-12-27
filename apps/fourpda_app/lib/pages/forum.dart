@@ -302,24 +302,37 @@ class _ForumPageState extends State<ForumPage> {
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                     child: BbcodeView(p.description),
                   ),
-                if (first)
-                  for (final a in p.announcements)
-                    ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.campaign_outlined),
-                      title: Text(a.title),
-                      onTap:
-                          () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder:
-                                  (_) => AnnouncementPage(
-                                    client: widget.client,
-                                    id: a.id,
-                                    title: a.title,
+                if (first && p.announcements.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                    child: Card(
+                      child: ExpansionTile(
+                        leading: const Icon(Icons.campaign_outlined),
+                        title: Text(
+                          'Объявления раздела (${p.announcements.length})',
+                        ),
+                        initiallyExpanded: p.announcements.length <= 3,
+                        children: [
+                          for (final a in p.announcements)
+                            ListTile(
+                              dense: true,
+                              title: Text(a.title),
+                              onTap:
+                                  () => Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder:
+                                          (_) => AnnouncementPage(
+                                            client: widget.client,
+                                            id: a.id,
+                                            title: a.title,
+                                          ),
+                                    ),
                                   ),
                             ),
-                          ),
+                        ],
+                      ),
                     ),
+                  ),
                 if (first)
                   for (final s in p.subforums)
                     ListTile(

@@ -2014,6 +2014,160 @@ Future<void> main() async {
     expect(bbSizeScale('14px') == 1.0 && bbSizeScale('150%') == 1.5);
   });
 
+  test('веб: WebSiteException, редиректы, вложенные объявления и парсеры', () async {
+    const err = WebSiteException('Тема не найдена', statusCode: 404);
+    expectEq(err.toString(), 'Тема не найдена', 'без префикса Bad state:');
+
+    // Извлечение текста ошибки без JS-кода и редиректа zfp_proceed.
+    const zfpHtml = '''
+      <div id="html-err-doc-content">
+        <div class="content">
+          Пост #42430541 не найден.
+          <a id="zfp_proceed" href="https://4pda.to/forum/index.php?showtopic=681031&amp;view=findpost&amp;p=63768565">Перейти</a>
+          <script>function zfp_tick(){}</script>
+        </div>
+      </div>
+    ''';
+    final msg = extractSiteErrorMessage(zfpHtml)!;
+    expect(msg.contains('Пост #42430541 не найден'), 'извлекли текст ошибки');
+    expect(!msg.contains('zfp_tick'), 'JS вырезан из текста ошибки');
+    expectEq(
+      extractRedirectUrl(zfpHtml),
+      'https://4pda.to/forum/index.php?showtopic=681031&view=findpost&p=63768565',
+      'извлекли редирект zfp_proceed',
+    );
+    expectEq(
+      extractRedirectUrl(
+        '<meta http-equiv="refresh" content="0; url=/forum/index.php?showtopic=10">',
+      ),
+      'https://4pda.to/forum/index.php?showtopic=10',
+      'извлекли meta refresh',
+    );
+    expect(
+      isCloudflareChallenge(
+        '<title>4PDA .:. Всё в порядке, но...</title>Кто здесь?',
+      ),
+      'распознан Cloudflare',
+    );
+
+    // Вложенные <div> в globalmesscontent не должны утекать в выдачу поиска.
+    const nestedAnnHtml = '''
+      <div id="go_1">
+        <h4>Объявления</h4>
+        <div class="globalmesscontent">
+          <div align="center"><b><a href="https://4pda.to/forum/index.php?showtopic=1130816">С наступающим!</a></b></div>
+          <div><a href="https://4pda.to/forum/index.php?showtopic=999999">Второе объявление</a></div>
+        </div>
+      </div>
+      <table><tr><td><a href="https://4pda.to/forum/index.php?showtopic=12345">Тема пользователя</a></td></tr></table>
+    ''';
+    final sr = WebSearchPageData.parse(nestedAnnHtml);
+    expectEq(sr.announcements.length, 2, 'оба объявления извлечены');
+    expectEq(sr.hits.length, 1, 'в темах только тема пользователя');
+    expectEq(sr.hits.single.title, 'Тема пользователя');
+
+    // Парсинг /pages/comments/<id>/ и /pages/posts/<id>.
+    const commentsHtml = '''
+      <title>User - Комментарии - 4PDA</title>
+      <ul class="comment-list level-0">
+        <li><div id="comment-55">
+          <div class="heading">
+            <a class="nickname" href="https://4pda.to/2026/12/25/464932/#comment55"><span class="post-title">Новость о смартфоне</span></a>
+            <span class="h-meta">25.12.26 | 15:43<span class="more-meta"></span></span>
+          </div>
+          <div class="content">Отличный обзор!</div>
+        </div></li>
+      </ul>
+    ''';
+    final sc = WebSearchPageData.parse(commentsHtml);
+    expectEq(sc.hits.length, 1);
+    expectEq(sc.hits.single.title, 'Новость о смартфоне');
+    expectEq(sc.hits.single.snippet, 'Отличный обзор!');
+
+    const postsHtml = '''
+      <title>User - Посты - 4PDA</title>
+      <article class="post" itemscope itemtype="http://schema.org/Article">
+        <a href="https://4pda.to/2026/12/26/464949/test/" title="Новый смартфон">img</a>
+      </article>
+    ''';
+    final sp = WebSearchPageData.parse(postsHtml);
+    expectEq(sp.hits.length, 1);
+    expectEq(sp.hits.single.title, 'Новый смартфон');
+
+    // DevDB не должен срабатывать на страницах ошибок и каталога.
+    expect(
+      WebDevDbDevice.parse(
+            '<h1>Кто здесь?</h1>Enable JavaScript and cookies to continue',
+          ) ==
+          null,
+      'Cloudflare не парсится как DevDB',
+    );
+    expect(
+      WebDevDbDevice.parse('<h1>Производители</h1>') == null,
+      'каталог без спецификаций не парсится как карточка устройства',
+    );
+
+    // Ссылки: каталог DevDB vs карточка устройства, /pages/posts и /pages/comments.
+    expectEq(
+      classifyLink('https://4pda.to/devdb/phones').kind,
+      LinkKind.sitePage,
+    );
+    expectEq(
+      classifyLink('https://4pda.to/devdb/xiaomi_14').kind,
+      LinkKind.devdb,
+    );
+    expectEq(
+      classifyLink('https://4pda.to/pages/posts/3597215').kind,
+      LinkKind.search,
+    );
+    expectEq(
+      classifyLink('https://4pda.to/pages/comments/3597215/').kind,
+      LinkKind.search,
+    );
+
+    // Профиль игнорирует пустую заглушку устройства.
+    final prof =
+        WebProfile.parse('''
+      <div class="user-box"><h1>Tester</h1></div>
+      <ul id="user-profile-0-device-list">
+        <li><a href="https://4pda.to/devdb/"></a></li>
+        <li><a href="https://4pda.to/devdb/xiaomi_14">Xiaomi 14</a></li>
+      </ul>
+    ''')!;
+    expectEq(prof.devices.length, 1);
+    expectEq(prof.devices.single.name, 'Xiaomi 14');
+
+    // HTML-сущности в названиях разделов и объявлений.
+    final fp = ForumPageData.fromBody([
+      <Object>[],
+      212,
+      'Android &amp; Программы',
+      0,
+      '',
+      [
+        [250, 'Правила раздела &quot;Android&quot;'],
+      ],
+      <Object>[],
+      1,
+      [
+        [
+          100,
+          'Тема &quot;Тест&quot;',
+          'Описание &amp; FAQ',
+          0,
+          5,
+          1700000000,
+          1,
+          'User',
+        ],
+      ],
+    ]);
+    expectEq(fp.title, 'Android & Программы');
+    expectEq(fp.announcements.single.title, 'Правила раздела "Android"');
+    expectEq(fp.topics.single.title, 'Тема "Тест"');
+    expectEq(fp.topics.single.description, 'Описание & FAQ');
+  });
+
   var failed = 0;
   for (final (name, body) in _tests) {
     try {
