@@ -1,0 +1,22 @@
+name: fourpda_app
+description: Unofficial cross-platform 4PDA client in Flutter (news & comments, forum, topics, QMS, profiles, notifications).
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.7.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  fourpda_protocol:
+    path: ../../packages/fourpda_protocol
+  path_provider: ^2.1.5
+  url_launcher: ^6.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
