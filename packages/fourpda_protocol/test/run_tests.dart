@@ -2408,18 +2408,43 @@ Future<void> main() async {
         <input type="hidden" name="CODE" value="21" />
         <input type="hidden" name="auth_key" value="abcdef0123456789" />
         <table>
-          <tr><td>Город</td><td><input type="text" name="Location" value="Киев" /></td></tr>
-          <tr><td>Пол</td><td><select name="gender"><option value="m" selected="selected">Мужчина</option><option value="f">Женщина</option></select></td></tr>
-          <tr><td>О себе</td><td><textarea name="Interests">[url=https://4pda.to]4PDA[/url]</textarea></td></tr>
+          <tr><td>
+            <table>
+              <tr><td>Город</td><td><input type="text" name="Location" value="Киев" /></td></tr>
+              <tr><td>Пол</td><td><select name="gender"><option value="m" selected="selected">Мужчина</option><option value="f">Женщина</option></select></td></tr>
+              <tr><td>День</td><td><select name="day"><option value="15" selected="selected">15</option></select></td></tr>
+              <tr><td>О себе</td><td><textarea name="Interests">[url=https://4pda.to]4PDA[/url]</textarea></td></tr>
+            </table>
+          </td></tr>
         </table>
       </form>
     ''', code: '01')!;
       expectEq(cpForm.hiddenFields['auth_key'], 'abcdef0123456789');
-      expectEq(cpForm.fields.length, 3);
+      expectEq(cpForm.fields.length, 4);
       expectEq(cpForm.fields[0].value, 'Киев');
       expectEq(cpForm.fields[1].kind, ProfileFieldKind.select);
       expectEq(cpForm.fields[1].value, 'm');
-      expectEq(cpForm.fields[2].kind, ProfileFieldKind.multiline);
+      expectEq(cpForm.fields[2].name, 'day');
+      expectEq(cpForm.fields[3].kind, ProfileFieldKind.multiline);
+
+      final passForm =
+          ProfileEditForm.parse('''
+      <form action="https://4pda.to/forum/index.php" method="post">
+        <input type="hidden" name="act" value="UserCP" />
+        <input type="hidden" name="CODE" value="29" />
+        <input type="hidden" name="auth_key" value="deadbeef" />
+        <ul class="info-list">
+          <li><span class="title">Текущий пароль</span><input type="password" name="current_pass" /></li>
+          <li><span class="title">Новый пароль</span><input type="password" name="new_pass_1" /></li>
+          <li><span class="title">Подтвердите пароль</span><input type="password" name="new_pass_2" /></li>
+        </ul>
+      </form>
+    ''', code: '28')!;
+      expectEq(passForm.fields.length, 3);
+      expect(
+        passForm.fields.every((f) => f.kind == ProfileFieldKind.password),
+        'поля смены пароля распознаны как password',
+      );
 
       final dev =
           WebDevDbDevice.parse('''

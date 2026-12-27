@@ -5,12 +5,52 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
 
+import 'bbcode_view.dart';
 import 'l10n.dart';
+
+/// Теги, содержимое которых не должно переводиться (код, картинки, смайлы, медиа).
+const Set<String> _nonTranslatableTags = {
+  'code',
+  'codebox',
+  'php',
+  'html',
+  'sql',
+  'img',
+  'attachment',
+  'smiley',
+  'snapback',
+  'youtube',
+  'video',
+  'rutube',
+  'vk',
+  'vimeo',
+  'coub',
+  'media',
+  'audio',
+  'mergetime',
+  'hr',
+};
+
+final RegExp _hasLettersRe = RegExp(
+  r'[A-Za-zА-Яа-яЁёІіЇїЄєҐґ\u4E00-\u9FFF\u3040-\u30FF]',
+);
+final RegExp _pureUrlRe = RegExp(
+  r'^\s*(?:https?://|www\.|mailto:)\S+\s*$',
+  caseSensitive: false,
+);
+
+bool _isTranslatableText(String s) {
+  final t = s.trim();
+  if (t.length < 2) return false;
+  if (_pureUrlRe.hasMatch(t)) return false;
+  return _hasLettersRe.hasMatch(t);
+}
 
 /// Сервис автоматического перевода постов, статей, отзывов и QMS без API-ключей.
 ///
-/// Использует публичный Google Translate GTX с резервным переходом на MyMemory
-/// и кэшированием в памяти, чтобы повторно не переводить просмотренные посты.
+/// Поддерживает перевод с сохранением дерева BBCode ([translateBbNodes]):
+/// переводит только текстовые листья и заголовки спойлеров, не ломая теги
+/// `[b]`, `[url]`, `[quote]`, `[spoiler]`, `[img]`, смайлы и списки.
 class TranslationService {
   TranslationService._();
   static final TranslationService instance = TranslationService._();
@@ -28,8 +68,7 @@ class TranslationService {
     _ => code,
   };
 
-  /// Переводит [text] на язык [targetLang]. Возвращает кэшированный результат,
-  /// если фраза уже переводилась.
+  /// Переводит обычную строку [text] на язык [targetLang] с кэшированием.
   Future<String> translate(
     String text, {
     required String targetLang,
@@ -48,7 +87,7 @@ class TranslationService {
       targetLang: targetLang,
       sourceLang: sourceLang,
     ).then((res) {
-      if (_cache.length >= 500) {
+      if (_cache.length >= 600) {
         _cache.remove(_cache.keys.first);
       }
       _cache[key] = res;
@@ -57,6 +96,180 @@ class TranslationService {
     _inFlight[key] = future;
     future.whenComplete(() => _inFlight.remove(key));
     return future;
+  }
+
+  /// Переводит дерево [BbNode], полностью сохраняя структуру BBCode:
+  /// ссылки, жирный/цвет, цитаты, спойлеры, картинки, смайлы и таблицы.
+  Future<List<BbNode>> translateBbNodes(
+    List<BbNode> nodes, {
+    required String targetLang,
+    String sourceLang = 'auto',
+  }) async {
+    final segments = <String>[];
+
+    void collect(List<BbNode> list) {
+      for (final n in list) {
+        switch (n) {
+          case BbText(:final text):
+            if (_isTranslatableText(text)) {
+              segments.add(text.trim());
+            }
+          case BbTag(:final name, :final arg, :final children):
+            if (_nonTranslatableTags.contains(name)) continue;
+            if ((name == 'spoiler' || name == 'sp' || name == 'hide') &&
+                arg != null &&
+                _isTranslatableText(arg)) {
+              segments.add(arg.trim());
+            }
+            collect(children);
+        }
+      }
+    }
+
+    collect(nodes);
+    if (segments.isEmpty) return nodes;
+
+    final translated = await _translateBatch(
+      segments,
+      targetLang: targetLang,
+      sourceLang: sourceLang,
+    );
+
+    var cursor = 0;
+    String nextTranslated(String original) {
+      if (cursor >= translated.length) return original;
+      final t = translated[cursor++];
+      // Сохраняем исходные ведущие и хвостовые пробелы/переводы строк, чтобы
+      // форматирование вроде `[b]Слово[/b] текст` не склеивалось.
+      final lead = RegExp(r'^\s*').firstMatch(original)?.group(0) ?? '';
+      final trail = RegExp(r'\s*$').firstMatch(original)?.group(0) ?? '';
+      return '$lead$t$trail';
+    }
+
+    List<BbNode> rebuild(List<BbNode> list) {
+      return [
+        for (final n in list)
+          switch (n) {
+            BbText(:final text) =>
+              _isTranslatableText(text) ? BbText(nextTranslated(text)) : n,
+            BbTag(:final name, :final arg, :final children) =>
+              _nonTranslatableTags.contains(name)
+                  ? n
+                  : BbTag(
+                    name,
+                    (name == 'spoiler' || name == 'sp' || name == 'hide') &&
+                            arg != null &&
+                            _isTranslatableText(arg)
+                        ? nextTranslated(arg).trim()
+                        : arg,
+                    rebuild(children),
+                  ),
+          },
+      ];
+    }
+
+    return rebuild(nodes);
+  }
+
+  /// Переводит список текстовых сегментов батчем с кэшированием каждого сегмента.
+  Future<List<String>> _translateBatch(
+    List<String> segments, {
+    required String targetLang,
+    String sourceLang = 'auto',
+  }) async {
+    final results = List<String?>.filled(segments.length, null);
+    final missingIdx = <int>[];
+    for (var i = 0; i < segments.length; i++) {
+      final cached = _cache['$targetLang|${segments[i]}'];
+      if (cached != null) {
+        results[i] = cached;
+      } else {
+        missingIdx.add(i);
+      }
+    }
+    if (missingIdx.isEmpty) {
+      return [for (final r in results) r ?? ''];
+    }
+    if (missingIdx.length == 1) {
+      final idx = missingIdx.first;
+      results[idx] = await translate(
+        segments[idx],
+        targetLang: targetLang,
+        sourceLang: sourceLang,
+      );
+      return [for (final r in results) r ?? ''];
+    }
+
+    // Группируем по 1200 символов с числовыми маркерами `⟦0⟧` для 1 быстрого
+    // HTTP-запроса; если переводчик изменил маркер, аккуратно переводим
+    // сегменты по отдельности.
+    final groups = <List<int>>[];
+    var cur = <int>[];
+    var curLen = 0;
+    for (final idx in missingIdx) {
+      final len = segments[idx].length + 12;
+      if (cur.isNotEmpty && curLen + len > 1200) {
+        groups.add(cur);
+        cur = <int>[];
+        curLen = 0;
+      }
+      cur.add(idx);
+      curLen += len;
+    }
+    if (cur.isNotEmpty) groups.add(cur);
+
+    for (final grp in groups) {
+      if (grp.length == 1) {
+        final idx = grp.first;
+        results[idx] = await translate(
+          segments[idx],
+          targetLang: targetLang,
+          sourceLang: sourceLang,
+        );
+        continue;
+      }
+      final joined = [
+        for (var k = 0; k < grp.length; k++) '⟦$k⟧ ${segments[grp[k]]}',
+      ].join('\n');
+      try {
+        final raw = await _translateSingle(joined, targetLang, sourceLang);
+        final parsed = _splitMarked(raw, grp.length);
+        if (parsed != null) {
+          for (var k = 0; k < grp.length; k++) {
+            final idx = grp[k];
+            results[idx] = parsed[k];
+            if (_cache.length >= 600) _cache.remove(_cache.keys.first);
+            _cache['$targetLang|${segments[idx]}'] = parsed[k];
+          }
+          continue;
+        }
+      } catch (_) {}
+
+      // Фолбэк: переводим сегменты этой группы по отдельности.
+      for (final idx in grp) {
+        results[idx] = await translate(
+          segments[idx],
+          targetLang: targetLang,
+          sourceLang: sourceLang,
+        );
+      }
+    }
+    return [
+      for (var i = 0; i < segments.length; i++) results[i] ?? segments[i],
+    ];
+  }
+
+  static List<String>? _splitMarked(String raw, int count) {
+    final matches = RegExp(r'⟦\s*(\d+)\s*⟧').allMatches(raw).toList();
+    if (matches.length != count) return null;
+    final out = <String>[];
+    for (var i = 0; i < count; i++) {
+      if (int.tryParse(matches[i].group(1)!) != i) return null;
+      final start = matches[i].end;
+      final end = i + 1 < count ? matches[i + 1].start : raw.length;
+      out.add(raw.substring(start, end).trim());
+    }
+    return out;
   }
 
   Future<String> _translateChunked(
@@ -173,8 +386,7 @@ class TranslationService {
   }
 }
 
-/// Извлекает читаемый текст из дерева [BbNode] для перевода (сохраняя абзацы,
-/// пропуская код, картинки и голые URL).
+/// Извлекает читаемый текст из дерева [BbNode] (для определения языка и поиска).
 String bbNodesToPlainText(List<BbNode> nodes) {
   final sb = StringBuffer();
   void walk(List<BbNode> list) {
@@ -183,14 +395,7 @@ String bbNodesToPlainText(List<BbNode> nodes) {
         case BbText(:final text):
           sb.write(text);
         case BbTag(:final name, :final children):
-          if (name == 'img' ||
-              name == 'attachment' ||
-              name == 'smiley' ||
-              name == 'snapback' ||
-              name == 'hr' ||
-              name == 'mergetime') {
-            continue;
-          }
+          if (_nonTranslatableTags.contains(name)) continue;
           if (name == 'p' ||
               name == 'quote' ||
               name == 'spoiler' ||
@@ -214,47 +419,67 @@ String bbNodesToPlainText(List<BbNode> nodes) {
       .trim();
 }
 
-/// Блок автоматического или ручного перевода текста (для постов, новостей,
-/// комментариев, QMS и отзывов DevDB).
-class AutoTranslateBlock extends StatefulWidget {
-  const AutoTranslateBlock({
-    super.key,
-    required this.sourceText,
-    this.showManualButton = true,
-    this.compact = false,
-  });
-
-  final String sourceText;
-  final bool showManualButton;
-  final bool compact;
-
-  @override
-  State<AutoTranslateBlock> createState() => _AutoTranslateBlockState();
+String _pickEffectiveTarget(String plainText) {
+  final target = AppL10n.instance.resolvedTargetLang;
+  if (target != 'ru') return target;
+  // Если выбран русский и перевод запущен вручную на русском тексте — переведём на английский.
+  return RegExp(r'[А-Яа-яЁё]').hasMatch(plainText) ? 'en' : 'ru';
 }
 
-class _AutoTranslateBlockState extends State<AutoTranslateBlock> {
-  bool _manualOpen = false;
-  bool _dismissedAuto = false;
-  String? _translated;
+/// Виджет BBCode со встроенным автопереводом, НЕ ломающим разметку (ссылки,
+/// спойлеры, цитаты, картинки, смайлы и форматирование сохраняются).
+///
+/// При включённом автопереводе переводит пост на месте и показывает прямо
+/// **над** текстом компактную кнопку «Посмотреть оригинал» / «Показать перевод».
+class TranslatableBbcodeView extends StatefulWidget {
+  const TranslatableBbcodeView({
+    super.key,
+    this.source,
+    this.nodes,
+    this.style,
+    this.attachmentUrls = const [],
+    this.showManualTrigger = true,
+  }) : assert(source != null || nodes != null);
+
+  final String? source;
+  final List<BbNode>? nodes;
+  final TextStyle? style;
+  final List<String> attachmentUrls;
+  final bool showManualTrigger;
+
+  @override
+  State<TranslatableBbcodeView> createState() => _TranslatableBbcodeViewState();
+}
+
+class _TranslatableBbcodeViewState extends State<TranslatableBbcodeView> {
+  late List<BbNode> _origNodes = widget.nodes ?? parseBbcode(widget.source!);
+  late String _plain = bbNodesToPlainText(_origNodes);
+
+  List<BbNode>? _translatedNodes;
   String? _translatedLang;
-  String? _error;
+  bool _showTranslated = false;
+  bool _userSwitchedOriginal = false;
   bool _loading = false;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
     AppL10n.instance.addListener(_onL10nChanged);
-    _maybeAutoTranslate();
+    _syncAuto();
   }
 
   @override
-  void didUpdateWidget(AutoTranslateBlock old) {
+  void didUpdateWidget(TranslatableBbcodeView old) {
     super.didUpdateWidget(old);
-    if (old.sourceText != widget.sourceText) {
-      _translated = null;
+    if (old.source != widget.source || !identical(old.nodes, widget.nodes)) {
+      _origNodes = widget.nodes ?? parseBbcode(widget.source!);
+      _plain = bbNodesToPlainText(_origNodes);
+      _translatedNodes = null;
+      _translatedLang = null;
+      _userSwitchedOriginal = false;
       _error = null;
-      _dismissedAuto = false;
-      _maybeAutoTranslate();
+      _syncAuto();
     }
   }
 
@@ -266,46 +491,337 @@ class _AutoTranslateBlockState extends State<AutoTranslateBlock> {
 
   void _onL10nChanged() {
     if (!mounted) return;
-    final target = AppL10n.instance.resolvedTargetLang;
-    if (_translatedLang != target) {
-      _translated = null;
+    final desired = _pickEffectiveTarget(_plain);
+    if (_translatedLang != desired) {
+      _translatedNodes = null;
+      _translatedLang = null;
+      _userSwitchedOriginal = false;
       _error = null;
-      _dismissedAuto = false;
     }
+    _syncAuto();
     setState(() {});
-    _maybeAutoTranslate();
   }
 
-  bool get _isVisible {
-    if (widget.sourceText.trim().isEmpty) return false;
-    if (_manualOpen) return true;
-    return AppL10n.instance.shouldAutoTranslate && !_dismissedAuto;
-  }
-
-  void _maybeAutoTranslate() {
-    if (_isVisible && _translated == null && !_loading) {
-      _runTranslate();
+  void _syncAuto() {
+    final auto = AppL10n.instance.shouldAutoTranslateText(_plain);
+    if (auto && !_userSwitchedOriginal) {
+      _showTranslated = true;
+      if (_translatedNodes == null && !_loading) {
+        _runTranslate();
+      }
+    } else if (!auto && !_showTranslated) {
+      _showTranslated = false;
     }
   }
 
   Future<void> _runTranslate() async {
-    final text = widget.sourceText.trim();
-    if (text.isEmpty) return;
-    final target = AppL10n.instance.resolvedTargetLang;
-    // Если интерфейс русский и перевод вызван вручную, переводим на английский,
-    // а если текст латиницей — на русский!
-    final effectiveTarget =
-        target == 'ru'
-            ? (RegExp(r'[А-Яа-яЁё]').hasMatch(text) ? 'en' : 'ru')
-            : target;
+    if (!_isTranslatableText(_plain)) return;
+    final target = _pickEffectiveTarget(_plain);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final res = await TranslationService.instance.translateBbNodes(
+        _origNodes,
+        targetLang: target,
+      );
+      if (!mounted) return;
+      setState(() {
+        _translatedNodes = res;
+        _translatedLang = target;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = '$e';
+        _loading = false;
+      });
+    }
+  }
+
+  void _toggle() {
+    if (_showTranslated) {
+      setState(() {
+        _showTranslated = false;
+        _userSwitchedOriginal = true;
+      });
+    } else {
+      setState(() {
+        _showTranslated = true;
+        _userSwitchedOriginal = false;
+      });
+      if (_translatedNodes == null && !_loading) {
+        _runTranslate();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canTranslate = _isTranslatableText(_plain);
+    final showingTranslated = _showTranslated && _translatedNodes != null;
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+
+    Widget? topBar;
+    if (canTranslate) {
+      if (_loading) {
+        topBar = Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Row(
+            children: [
+              const SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                tr('translating'),
+                style: t.textTheme.labelSmall?.copyWith(color: cs.primary),
+              ),
+            ],
+          ),
+        );
+      } else if (_error != null && _showTranslated) {
+        topBar = Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                tr('translation_error'),
+                style: t.textTheme.labelSmall?.copyWith(color: cs.error),
+              ),
+              InkWell(
+                onTap: _runTranslate,
+                child: Text(
+                  tr('retry'),
+                  style: t.textTheme.labelSmall?.copyWith(
+                    color: cs.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      } else if (showingTranslated) {
+        topBar = Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.translate, size: 14, color: cs.primary),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${tr('translated_label')} (${(_translatedLang ?? AppL10n.instance.resolvedTargetLang).toUpperCase()})',
+                    style: t.textTheme.labelSmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+              InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: _toggle,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cs.secondaryContainer.withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    tr('show_original'),
+                    style: t.textTheme.labelSmall?.copyWith(
+                      color: cs.onSecondaryContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      } else if (_translatedNodes != null ||
+          AppL10n.instance.shouldAutoTranslateText(_plain)) {
+        // Пользователь переключился на оригинал: кнопка «Показать перевод» сверху.
+        topBar = Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: _toggle,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: cs.primaryContainer.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.translate, size: 13, color: cs.primary),
+                    const SizedBox(width: 4),
+                    Text(
+                      tr('show_translation'),
+                      style: t.textTheme.labelSmall?.copyWith(
+                        color: cs.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      } else if (widget.showManualTrigger) {
+        topBar = Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: _toggle,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 1, horizontal: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.translate, size: 13, color: cs.primary),
+                    const SizedBox(width: 4),
+                    Text(
+                      tr('translate'),
+                      style: t.textTheme.labelSmall?.copyWith(
+                        color: cs.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (topBar != null) topBar,
+        BbcodeView.nodes(
+          showingTranslated ? _translatedNodes! : _origNodes,
+          style: widget.style,
+          attachmentUrls: widget.attachmentUrls,
+        ),
+      ],
+    );
+  }
+}
+
+/// Обычный текст с автопереводом на месте и кнопкой «Посмотреть оригинал» сверху
+/// (для отзывов DevDB, заголовков и т. п.).
+class TranslatableTextView extends StatefulWidget {
+  const TranslatableTextView(
+    this.text, {
+    super.key,
+    this.style,
+    this.selectable = true,
+    this.showManualTrigger = true,
+  });
+
+  final String text;
+  final TextStyle? style;
+  final bool selectable;
+  final bool showManualTrigger;
+
+  @override
+  State<TranslatableTextView> createState() => _TranslatableTextViewState();
+}
+
+class _TranslatableTextViewState extends State<TranslatableTextView> {
+  String? _translated;
+  String? _translatedLang;
+  bool _showTranslated = false;
+  bool _userSwitchedOriginal = false;
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    AppL10n.instance.addListener(_onL10nChanged);
+    _syncAuto();
+  }
+
+  @override
+  void didUpdateWidget(TranslatableTextView old) {
+    super.didUpdateWidget(old);
+    if (old.text != widget.text) {
+      _translated = null;
+      _translatedLang = null;
+      _userSwitchedOriginal = false;
+      _error = null;
+      _syncAuto();
+    }
+  }
+
+  @override
+  void dispose() {
+    AppL10n.instance.removeListener(_onL10nChanged);
+    super.dispose();
+  }
+
+  void _onL10nChanged() {
+    if (!mounted) return;
+    final desired = _pickEffectiveTarget(widget.text);
+    if (_translatedLang != desired) {
+      _translated = null;
+      _translatedLang = null;
+      _userSwitchedOriginal = false;
+      _error = null;
+    }
+    _syncAuto();
+    setState(() {});
+  }
+
+  void _syncAuto() {
+    final auto = AppL10n.instance.shouldAutoTranslateText(widget.text);
+    if (auto && !_userSwitchedOriginal) {
+      _showTranslated = true;
+      if (_translated == null && !_loading) {
+        _runTranslate();
+      }
+    } else if (!auto && !_showTranslated) {
+      _showTranslated = false;
+    }
+  }
+
+  Future<void> _runTranslate() async {
+    if (!_isTranslatableText(widget.text)) return;
+    final target = _pickEffectiveTarget(widget.text);
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final res = await TranslationService.instance.translate(
-        text,
-        targetLang: effectiveTarget,
+        widget.text,
+        targetLang: target,
       );
       if (!mounted) return;
       setState(() {
@@ -322,16 +838,16 @@ class _AutoTranslateBlockState extends State<AutoTranslateBlock> {
     }
   }
 
-  void _toggleManual() {
-    if (_isVisible) {
+  void _toggle() {
+    if (_showTranslated) {
       setState(() {
-        _manualOpen = false;
-        _dismissedAuto = true;
+        _showTranslated = false;
+        _userSwitchedOriginal = true;
       });
     } else {
       setState(() {
-        _manualOpen = true;
-        _dismissedAuto = false;
+        _showTranslated = true;
+        _userSwitchedOriginal = false;
       });
       if (_translated == null && !_loading) {
         _runTranslate();
@@ -341,120 +857,130 @@ class _AutoTranslateBlockState extends State<AutoTranslateBlock> {
 
   @override
   Widget build(BuildContext context) {
-    final text = widget.sourceText.trim();
-    if (text.isEmpty) return const SizedBox.shrink();
+    final canTranslate = _isTranslatableText(widget.text);
+    final showing = _showTranslated && _translated != null;
     final t = Theme.of(context);
     final cs = t.colorScheme;
-    final visible = _isVisible;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (visible)
-          Container(
-            margin: const EdgeInsets.only(top: 6),
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: cs.secondaryContainer.withValues(alpha: 0.35),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: cs.outlineVariant),
+    Widget? topBar;
+    if (canTranslate) {
+      if (_loading) {
+        topBar = Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Row(
+            children: [
+              const SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                tr('translating'),
+                style: t.textTheme.labelSmall?.copyWith(color: cs.primary),
+              ),
+            ],
+          ),
+        );
+      } else if (_error != null && _showTranslated) {
+        topBar = Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: InkWell(
+            onTap: _runTranslate,
+            child: Text(
+              '${tr('translation_error')} · ${tr('retry')}',
+              style: t.textTheme.labelSmall?.copyWith(color: cs.error),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.translate, size: 14, color: cs.primary),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${tr('translated_label')} (${AppL10n.instance.resolvedTargetLang.toUpperCase()})',
-                      style: t.textTheme.labelSmall?.copyWith(
-                        color: cs.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const Spacer(),
-                    InkWell(
-                      onTap: _toggleManual,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Text(
-                          tr('hide_translation'),
-                          style: t.textTheme.labelSmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+          ),
+        );
+      } else if (showing) {
+        topBar = Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                '${tr('translated_label')} (${(_translatedLang ?? AppL10n.instance.resolvedTargetLang).toUpperCase()})',
+                style: t.textTheme.labelSmall?.copyWith(
+                  color: cs.onSurfaceVariant,
                 ),
-                const SizedBox(height: 4),
-                if (_loading)
-                  Row(
-                    children: [
-                      const SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(tr('translating'), style: t.textTheme.bodySmall),
-                    ],
-                  )
-                else if (_error != null)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          tr('translation_error'),
-                          style: t.textTheme.bodySmall?.copyWith(
-                            color: cs.error,
-                          ),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: _runTranslate,
-                        child: Text(tr('retry')),
-                      ),
-                    ],
-                  )
-                else if (_translated != null)
-                  SelectableText(_translated!, style: t.textTheme.bodyMedium),
-              ],
-            ),
-          )
-        else if (widget.showManualButton)
-          Align(
+              ),
+              InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: _toggle,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cs.secondaryContainer.withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    tr('show_original'),
+                    style: t.textTheme.labelSmall?.copyWith(
+                      color: cs.onSecondaryContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      } else if (_translated != null ||
+          AppL10n.instance.shouldAutoTranslateText(widget.text)) {
+        topBar = Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Align(
             alignment: Alignment.centerLeft,
             child: InkWell(
-              borderRadius: BorderRadius.circular(6),
-              onTap: _toggleManual,
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  vertical: widget.compact ? 2 : 4,
-                  horizontal: 2,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.translate,
-                      size: widget.compact ? 13 : 15,
-                      color: cs.primary,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      tr('translate'),
-                      style: t.textTheme.labelSmall?.copyWith(
-                        color: cs.primary,
-                      ),
-                    ),
-                  ],
+              onTap: _toggle,
+              child: Text(
+                tr('show_translation'),
+                style: t.textTheme.labelSmall?.copyWith(
+                  color: cs.primary,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
           ),
+        );
+      } else if (widget.showManualTrigger) {
+        topBar = Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: InkWell(
+              onTap: _toggle,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.translate, size: 13, color: cs.primary),
+                  const SizedBox(width: 4),
+                  Text(
+                    tr('translate'),
+                    style: t.textTheme.labelSmall?.copyWith(color: cs.primary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+    }
+
+    final display = showing ? _translated! : widget.text;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (topBar != null) topBar,
+        widget.selectable
+            ? SelectableText(display, style: widget.style)
+            : Text(display, style: widget.style),
       ],
     );
   }

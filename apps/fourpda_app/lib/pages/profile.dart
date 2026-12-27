@@ -643,11 +643,9 @@ class WebProfileView extends StatelessWidget {
                   SelectionArea(
                     child:
                         p.aboutNodes.isNotEmpty
-                            ? BbcodeView.nodes(p.aboutNodes)
-                            : BbcodeView(p.about),
+                            ? TranslatableBbcodeView(nodes: p.aboutNodes)
+                            : TranslatableBbcodeView(source: p.about),
                   ),
-                  if (p.about.isNotEmpty)
-                    AutoTranslateBlock(sourceText: p.about, compact: true),
                 ],
               ),
             ),
@@ -734,7 +732,9 @@ class ProfileViewPage extends StatelessWidget {
   }
 }
 
-/// Экран редактирования своего профиля (личные данные `CODE=01` и подпись `CODE=22`).
+/// Единый экран редактирования профиля: личные данные (город, дата рождения,
+/// пол, контакты, «О себе»), отдельная подпись (если она отличается от
+/// личных данных) и смена пароля — всё на одной странице без дублирования.
 class EditProfilePage extends StatefulWidget {
   const EditProfilePage({super.key, required this.web, required this.memberId});
   final WebSession web;
@@ -744,15 +744,16 @@ class EditProfilePage extends StatefulWidget {
   State<EditProfilePage> createState() => _EditProfilePageState();
 }
 
-class _EditProfilePageState extends State<EditProfilePage>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 2, vsync: this);
+class _EditProfilePageState extends State<EditProfilePage> {
+  late Future<UserProfileForms> _future = fetchUserProfileForms(widget.web);
   bool _savedAnything = false;
 
-  @override
-  void dispose() {
-    _tabs.dispose();
-    super.dispose();
+  Future<void> _reload() async {
+    final next = fetchUserProfileForms(widget.web);
+    setState(() => _future = next);
+    try {
+      await next;
+    } catch (_) {}
   }
 
   @override
@@ -767,6 +768,11 @@ class _EditProfilePageState extends State<EditProfilePage>
           title: Text(tr('edit_profile_title')),
           actions: [
             IconButton(
+              tooltip: tr('refresh'),
+              icon: const Icon(Icons.refresh),
+              onPressed: _reload,
+            ),
+            IconButton(
               tooltip: tr('open_browser'),
               icon: const Icon(Icons.open_in_browser),
               onPressed:
@@ -776,65 +782,143 @@ class _EditProfilePageState extends State<EditProfilePage>
                   ),
             ),
           ],
-          bottom: TabBar(
-            controller: _tabs,
-            tabs: [
-              Tab(text: tr('profile_tab_info')),
-              Tab(text: tr('profile_tab_sig')),
-            ],
-          ),
         ),
-        body: TabBarView(
-          controller: _tabs,
-          children: [
-            _UserCpFormTab(
-              web: widget.web,
-              code: '01',
-              onSaved: () => _savedAnything = true,
-            ),
-            _UserCpFormTab(
-              web: widget.web,
-              code: '22',
-              onSaved: () => _savedAnything = true,
-            ),
-          ],
+        body: FutureBuilder<UserProfileForms>(
+          future: _future,
+          builder: (context, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snap.hasError) {
+              return ErrorView(error: snap.error!, onRetry: _reload);
+            }
+            final bundle = snap.data!;
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                if (bundle.personalInfo != null)
+                  _UserCpSectionCard(
+                    web: widget.web,
+                    form: bundle.personalInfo!,
+                    title: tr('profile_tab_info'),
+                    icon: Icons.person_outline,
+                    saveLabel: tr('save'),
+                    savedToast: tr('profile_saved'),
+                    onSaved: () => _savedAnything = true,
+                  ),
+                if (bundle.signature != null) ...[
+                  const SizedBox(height: 12),
+                  _UserCpSectionCard(
+                    web: widget.web,
+                    form: bundle.signature!,
+                    title: tr('profile_tab_sig'),
+                    icon: Icons.draw_outlined,
+                    saveLabel: tr('save'),
+                    savedToast: tr('profile_saved'),
+                    onSaved: () => _savedAnything = true,
+                  ),
+                ],
+                for (final extra in bundle.extraForms) ...[
+                  const SizedBox(height: 12),
+                  _UserCpSectionCard(
+                    web: widget.web,
+                    form: extra,
+                    title:
+                        extra.title.isNotEmpty
+                            ? extra.title
+                            : tr('profile_tab_info'),
+                    icon: Icons.tune,
+                    saveLabel: tr('save'),
+                    savedToast: tr('profile_saved'),
+                    onSaved: () => _savedAnything = true,
+                  ),
+                ],
+                if (bundle.password != null) ...[
+                  const SizedBox(height: 12),
+                  _UserCpSectionCard(
+                    web: widget.web,
+                    form: bundle.password!,
+                    title: tr('profile_section_pass'),
+                    icon: Icons.lock_outline,
+                    saveLabel: tr('profile_change_pass_btn'),
+                    savedToast: tr('profile_pass_saved'),
+                    collapsible: true,
+                    onSaved: () => _savedAnything = true,
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.photo_camera_outlined),
+                    title: Text(tr('profile_web_settings')),
+                    trailing: const Icon(Icons.open_in_new, size: 18),
+                    onTap:
+                        () => openExternal(
+                          context,
+                          'https://4pda.to/forum/index.php?act=UserCP&CODE=24',
+                        ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 }
 
-class _UserCpFormTab extends StatefulWidget {
-  const _UserCpFormTab({
+class _UserCpSectionCard extends StatefulWidget {
+  const _UserCpSectionCard({
     required this.web,
-    required this.code,
+    required this.form,
+    required this.title,
+    required this.icon,
+    required this.saveLabel,
+    required this.savedToast,
     required this.onSaved,
+    this.collapsible = false,
   });
+
   final WebSession web;
-  final String code;
+  final ProfileEditForm form;
+  final String title, saveLabel, savedToast;
+  final IconData icon;
   final VoidCallback onSaved;
+  final bool collapsible;
 
   @override
-  State<_UserCpFormTab> createState() => _UserCpFormTabState();
+  State<_UserCpSectionCard> createState() => _UserCpSectionCardState();
 }
 
-class _UserCpFormTabState extends State<_UserCpFormTab>
-    with AutomaticKeepAliveClientMixin {
-  ProfileEditForm? _form;
-  Object? _error;
-  bool _loading = true;
-  bool _saving = false;
+class _UserCpSectionCardState extends State<_UserCpSectionCard> {
   final Map<String, TextEditingController> _textCtrls = {};
   final Map<String, String> _selectValues = {};
+  final Map<String, bool> _checkValues = {};
   final Set<String> _previewFields = {};
-
-  @override
-  bool get wantKeepAlive => true;
+  final Set<String> _visiblePasswords = {};
+  bool _saving = false;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _initFields();
+  }
+
+  void _initFields() {
+    for (final field in widget.form.fields) {
+      switch (field.kind) {
+        case ProfileFieldKind.select:
+          _selectValues[field.name] = field.value;
+        case ProfileFieldKind.checkbox:
+          _checkValues[field.name] = field.checked;
+        case ProfileFieldKind.text:
+        case ProfileFieldKind.password:
+        case ProfileFieldKind.multiline:
+          _textCtrls[field.name] = TextEditingController(text: field.value);
+      }
+    }
   }
 
   @override
@@ -845,57 +929,35 @@ class _UserCpFormTabState extends State<_UserCpFormTab>
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final f = await fetchUserCpForm(widget.web, code: widget.code);
-      if (!mounted) return;
-      for (final c in _textCtrls.values) {
-        c.dispose();
-      }
-      _textCtrls.clear();
-      _selectValues.clear();
-      for (final field in f.fields) {
-        if (field.kind == ProfileFieldKind.select) {
-          _selectValues[field.name] = field.value;
-        } else {
-          _textCtrls[field.name] = TextEditingController(text: field.value);
-        }
-      }
-      setState(() {
-        _form = f;
-        _loading = false;
-      });
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = e;
-          _loading = false;
-        });
-      }
-    }
-  }
-
   Future<void> _save() async {
-    final form = _form;
-    if (form == null || _saving) return;
+    if (_saving) return;
     setState(() => _saving = true);
     try {
       final values = <String, String>{};
-      for (final field in form.fields) {
-        if (field.kind == ProfileFieldKind.select) {
-          values[field.name] = _selectValues[field.name] ?? field.value;
-        } else {
-          values[field.name] = _textCtrls[field.name]?.text ?? field.value;
+      for (final field in widget.form.fields) {
+        switch (field.kind) {
+          case ProfileFieldKind.select:
+            values[field.name] = _selectValues[field.name] ?? field.value;
+          case ProfileFieldKind.checkbox:
+            if (_checkValues[field.name] == true) {
+              values[field.name] = field.checkedValue;
+            }
+          case ProfileFieldKind.text:
+          case ProfileFieldKind.password:
+          case ProfileFieldKind.multiline:
+            values[field.name] = _textCtrls[field.name]?.text ?? field.value;
         }
       }
-      await submitUserCpForm(widget.web, form, values);
+      await submitUserCpForm(widget.web, widget.form, values);
       if (!mounted) return;
+      // Очищаем поля пароля после успешной смены.
+      for (final field in widget.form.fields) {
+        if (field.kind == ProfileFieldKind.password) {
+          _textCtrls[field.name]?.clear();
+        }
+      }
       widget.onSaved();
-      snack(context, tr('profile_saved'));
+      snack(context, widget.savedToast);
     } catch (e) {
       if (mounted) snack(context, formatUserError(e));
     } finally {
@@ -903,20 +965,16 @@ class _UserCpFormTabState extends State<_UserCpFormTab>
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    if (_error != null) return ErrorView(error: _error!, onRetry: _load);
-    final form = _form!;
-    final cs = Theme.of(context).colorScheme;
-    return ListView(
-      padding: const EdgeInsets.all(16),
+  Widget _buildFields(BuildContext context) {
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final field in form.fields) ...[
+        for (final field in widget.form.fields) ...[
           if (field.kind == ProfileFieldKind.select)
             Padding(
-              padding: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.only(bottom: 12),
               child: DropdownButtonFormField<String>(
                 key: ValueKey('${field.name}_${_selectValues[field.name]}'),
                 initialValue:
@@ -929,6 +987,7 @@ class _UserCpFormTabState extends State<_UserCpFormTab>
                 decoration: InputDecoration(
                   labelText: field.label,
                   border: const OutlineInputBorder(),
+                  isDense: true,
                 ),
                 items: [
                   for (final opt in field.options)
@@ -947,26 +1006,59 @@ class _UserCpFormTabState extends State<_UserCpFormTab>
                         },
               ),
             )
+          else if (field.kind == ProfileFieldKind.checkbox)
+            SwitchListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(field.label),
+              value: _checkValues[field.name] ?? field.checked,
+              onChanged:
+                  _saving
+                      ? null
+                      : (v) => setState(() => _checkValues[field.name] = v),
+            )
+          else if (field.kind == ProfileFieldKind.password)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: TextField(
+                controller: _textCtrls[field.name],
+                enabled: !_saving,
+                obscureText: !_visiblePasswords.contains(field.name),
+                decoration: InputDecoration(
+                  labelText: field.label,
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _visiblePasswords.contains(field.name)
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                    ),
+                    onPressed:
+                        () => setState(() {
+                          if (!_visiblePasswords.remove(field.name)) {
+                            _visiblePasswords.add(field.name);
+                          }
+                        }),
+                  ),
+                ),
+              ),
+            )
           else if (field.kind == ProfileFieldKind.multiline)
             Padding(
-              padding: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.only(bottom: 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          field.label,
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
+                        child: Text(field.label, style: t.textTheme.titleSmall),
                       ),
                       TextButton.icon(
                         onPressed:
                             () => setState(() {
-                              if (_previewFields.contains(field.name)) {
-                                _previewFields.remove(field.name);
-                              } else {
+                              if (!_previewFields.remove(field.name)) {
                                 _previewFields.add(field.name);
                               }
                             }),
@@ -1010,18 +1102,19 @@ class _UserCpFormTabState extends State<_UserCpFormTab>
             )
           else
             Padding(
-              padding: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.only(bottom: 12),
               child: TextField(
                 controller: _textCtrls[field.name],
                 enabled: !_saving,
                 decoration: InputDecoration(
                   labelText: field.label,
                   border: const OutlineInputBorder(),
+                  isDense: true,
                 ),
               ),
             ),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
         FilledButton.icon(
           onPressed: _saving ? null : _save,
           icon:
@@ -1032,10 +1125,46 @@ class _UserCpFormTabState extends State<_UserCpFormTab>
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                   : const Icon(Icons.save_outlined),
-          label: Text(tr('save')),
+          label: Text(widget.saveLabel),
         ),
-        const SizedBox(height: 16),
       ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    if (widget.collapsible) {
+      return Card(
+        clipBehavior: Clip.antiAlias,
+        child: ExpansionTile(
+          leading: Icon(widget.icon),
+          title: Text(widget.title, style: t.textTheme.titleMedium),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          children: [_buildFields(context)],
+        ),
+      );
+    }
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(widget.icon, color: t.colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(widget.title, style: t.textTheme.titleMedium),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            _buildFields(context),
+          ],
+        ),
+      ),
     );
   }
 }

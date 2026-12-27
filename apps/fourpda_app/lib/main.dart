@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
 
-import 'bbcode_view.dart';
 import 'common.dart';
 import 'downloads.dart';
 import 'l10n.dart';
@@ -1217,7 +1216,6 @@ class _QmsThreadPageState extends State<QmsThreadPage> {
                   for (final a in m.attachments)
                     if (a.imageUrl != null) a.imageUrl!,
                 ];
-                final plain = bbNodesToPlainText(parseBbcode(m.text));
                 return Align(
                   alignment:
                       mine ? Alignment.centerRight : Alignment.centerLeft,
@@ -1235,15 +1233,10 @@ class _QmsThreadPageState extends State<QmsThreadPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            BbcodeView(
-                              m.text,
+                            TranslatableBbcodeView(
+                              source: m.text,
                               attachmentUrls: inlineAttachUrls,
                             ),
-                            if (plain.isNotEmpty)
-                              AutoTranslateBlock(
-                                sourceText: plain,
-                                compact: true,
-                              ),
                             const SizedBox(height: 4),
                             InkWell(
                               onTap:
@@ -1390,6 +1383,83 @@ class SettingsPage extends StatelessWidget {
     layout.value = next;
   }
 
+  Future<String?> _pickLanguageSheet(
+    BuildContext context, {
+    required String title,
+    required String current,
+    required String defaultCode,
+    required String defaultLabel,
+  }) {
+    return showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) {
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.65,
+          minChildSize: 0.4,
+          maxChildSize: 0.9,
+          builder: (ctx, scrollCtrl) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Text(
+                    title,
+                    style: Theme.of(ctx).textTheme.titleMedium,
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: ListView(
+                    controller: scrollCtrl,
+                    children: [
+                      ListTile(
+                        leading: Icon(
+                          current == defaultCode
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_off,
+                          color:
+                              current == defaultCode
+                                  ? Theme.of(ctx).colorScheme.primary
+                                  : null,
+                        ),
+                        title: Text(defaultLabel),
+                        onTap: () => Navigator.of(ctx).pop(defaultCode),
+                      ),
+                      const Divider(height: 1),
+                      for (final lang in supportedAppLanguages)
+                        ListTile(
+                          leading: Icon(
+                            current == lang.code
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_off,
+                            color:
+                                current == lang.code
+                                    ? Theme.of(ctx).colorScheme.primary
+                                    : null,
+                          ),
+                          title: Text(lang.nativeName),
+                          subtitle: Text(lang.englishName),
+                          trailing: Text(
+                            lang.code.toUpperCase(),
+                            style: Theme.of(ctx).textTheme.labelSmall,
+                          ),
+                          onTap: () => Navigator.of(ctx).pop(lang.code),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -1417,81 +1487,65 @@ class SettingsPage extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                key: ValueKey('loc_${l.localeCode}'),
-                initialValue:
-                    l.localeCode == 'system' ||
-                            supportedAppLanguages.any(
-                              (lang) => lang.code == l.localeCode,
-                            )
-                        ? l.localeCode
-                        : 'system',
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: tr('app_language'),
-                  prefixIcon: const Icon(Icons.language),
-                  border: const OutlineInputBorder(),
-                ),
-                items: [
-                  DropdownMenuItem(
-                    value: 'system',
-                    child: Text(tr('system_lang')),
-                  ),
-                  for (final lang in supportedAppLanguages)
-                    DropdownMenuItem(
-                      value: lang.code,
-                      child: Text('${lang.nativeName} (${lang.englishName})'),
+              Card(
+                margin: EdgeInsets.zero,
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.language),
+                      title: Text(tr('app_language')),
+                      subtitle: Text(
+                        AppL10n.instance.languageName(l.localeCode),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        final picked = await _pickLanguageSheet(
+                          context,
+                          title: tr('app_language'),
+                          current: l.localeCode,
+                          defaultCode: 'system',
+                          defaultLabel: tr('system_lang'),
+                        );
+                        if (picked != null) {
+                          layout.value = l.copyWith(localeCode: picked);
+                        }
+                      },
                     ),
-                ],
-                onChanged: (v) {
-                  if (v != null) {
-                    layout.value = l.copyWith(localeCode: v);
-                  }
-                },
-              ),
-              const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                secondary: const Icon(Icons.translate),
-                title: Text(tr('auto_translate')),
-                subtitle: Text(tr('auto_translate_sub')),
-                value: l.autoTranslate,
-                onChanged: (v) => layout.value = l.copyWith(autoTranslate: v),
-              ),
-              const SizedBox(height: 4),
-              DropdownButtonFormField<String>(
-                key: ValueKey('tgt_${l.translateTarget}'),
-                initialValue:
-                    l.translateTarget == 'auto' ||
-                            supportedAppLanguages.any(
-                              (lang) => lang.code == l.translateTarget,
-                            )
-                        ? l.translateTarget
-                        : 'auto',
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: tr('translate_target'),
-                  prefixIcon: const Icon(Icons.g_translate),
-                  border: const OutlineInputBorder(),
-                ),
-                items: [
-                  DropdownMenuItem(
-                    value: 'auto',
-                    child: Text(tr('same_as_ui')),
-                  ),
-                  for (final lang in supportedAppLanguages)
-                    DropdownMenuItem(
-                      value: lang.code,
-                      child: Text('${lang.nativeName} (${lang.englishName})'),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.translate),
+                      title: Text(tr('auto_translate')),
+                      subtitle: Text(tr('auto_translate_sub')),
+                      value: l.autoTranslate,
+                      onChanged:
+                          (v) => layout.value = l.copyWith(autoTranslate: v),
                     ),
-                ],
-                onChanged: (v) {
-                  if (v != null) {
-                    layout.value = l.copyWith(translateTarget: v);
-                  }
-                },
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.g_translate),
+                      title: Text(tr('translate_target')),
+                      subtitle: Text(
+                        AppL10n.instance.languageName(l.translateTarget),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        final picked = await _pickLanguageSheet(
+                          context,
+                          title: tr('translate_target'),
+                          current: l.translateTarget,
+                          defaultCode: 'auto',
+                          defaultLabel: tr('same_as_ui'),
+                        );
+                        if (picked != null) {
+                          layout.value = l.copyWith(translateTarget: picked);
+                        }
+                      },
+                    ),
+                  ],
+                ),
               ),
-              const Divider(height: 28),
+              const SizedBox(height: 20),
               Text(
                 tr('dock_position'),
                 style: Theme.of(context).textTheme.titleMedium,

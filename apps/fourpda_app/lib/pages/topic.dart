@@ -454,21 +454,13 @@ class _TopicPageState extends State<TopicPage> {
               itemCount: p.posts.length + (p.pinned == null ? 0 : 1),
               itemBuilder: (context, i) {
                 if (p.pinned != null && i == 0) {
-                  final pinPlain = bbNodesToPlainText(p.pinned!.body);
                   return Card(
                     child: ExpansionTile(
                       title: Text(tr('pinned_header')),
                       subtitle: Text(p.pinned!.nick),
                       childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                       expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        BbcodeView.nodes(p.pinned!.body),
-                        if (pinPlain.isNotEmpty)
-                          AutoTranslateBlock(
-                            sourceText: pinPlain,
-                            compact: true,
-                          ),
-                      ],
+                      children: [TranslatableBbcodeView(nodes: p.pinned!.body)],
                     ),
                   );
                 }
@@ -990,16 +982,7 @@ class PostCard extends StatelessWidget {
             const SizedBox(height: 6),
             Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  BbcodeView.nodes(post.body),
-                  AutoTranslateBlock(
-                    sourceText: bbNodesToPlainText(post.body),
-                    compact: true,
-                  ),
-                ],
-              ),
+              child: TranslatableBbcodeView(nodes: post.body),
             ),
             if (onMention != null || onQuote != null) ...[
               const SizedBox(height: 4),

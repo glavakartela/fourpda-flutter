@@ -707,7 +707,7 @@ class WebProfile {
 
 // --------------------------------------------------- редактирование профиля
 
-enum ProfileFieldKind { text, multiline, select }
+enum ProfileFieldKind { text, password, multiline, select, checkbox }
 
 class ProfileSelectOption {
   const ProfileSelectOption(this.value, this.label);
@@ -721,263 +721,426 @@ class ProfileFormField {
     required this.value,
     required this.kind,
     this.options = const [],
+    this.checkedValue = '1',
+    this.checked = false,
   });
 
-  final String name, label, value;
+  final String name, label, value, checkedValue;
   final ProfileFieldKind kind;
   final List<ProfileSelectOption> options;
+  final bool checked;
 }
 
-/// Форма редактирования профиля или подписи из `act=UserCP`.
+/// Форма редактирования профиля, подписи или смены пароля из `act=UserCP`.
 class ProfileEditForm {
   const ProfileEditForm({
     required this.code,
     required this.actionUrl,
     required this.hiddenFields,
     required this.fields,
+    this.title = '',
   });
 
-  final String code, actionUrl;
+  final String code, actionUrl, title;
   final Map<String, String> hiddenFields;
   final List<ProfileFormField> fields;
 
-  static ProfileEditForm? parse(String html, {required String code}) {
-    final formM =
+  /// Ключ набора полей для обнаружения дублирующихся форм (например, если
+  /// `CODE=22` перенаправил на ту же страницу, что и `CODE=01`).
+  String get fieldSignature => fields.map((f) => f.name).join(',');
+
+  static String? _attr(String attrs, String name) {
+    final m = RegExp(
+      '(?:^|\\s)$name\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))',
+      caseSensitive: false,
+    ).firstMatch(attrs);
+    if (m == null) return null;
+    return _unescape(m.group(1) ?? m.group(2) ?? m.group(3) ?? '');
+  }
+
+  /// Ищет подпись поля перед позицией [pos] в HTML формы (работает и с
+  /// вложенными IPB-таблицами `<td>`, и с `<dl><dt>`, и с `<ul><li><span class="title">`).
+  static String _labelBefore(
+    String formHtml,
+    int pos,
+    String? id,
+    Map<String, String> labelsById,
+    String placeholder,
+  ) {
+    if (id != null && id.isNotEmpty) {
+      final byId = labelsById[id];
+      if (byId != null && byId.isNotEmpty) return byId;
+    }
+    final start = (pos - 900).clamp(0, pos);
+    final before = formHtml.substring(start, pos);
+
+    // 1. Последний `<label>...</label>` или `<span class="title">...</span>` или `<dt>...</dt>`
+    final explicit =
         RegExp(
-          r'<form\b[^>]*method=["\x27]post["\x27][^>]*>(.*?)</form>',
+          r'<(?:label|dt)\b[^>]*>(.*?)</(?:label|dt)>|<span\b[^>]*class=["\x27][^"\x27]*title[^"\x27]*["\x27][^>]*>(.*?)</span>',
           dotAll: true,
           caseSensitive: false,
-        ).allMatches(html).where((m) {
-          final body = m.group(0)!;
-          return body.contains('UserCP') ||
-              body.contains('auth_key') ||
-              body.contains('Post') ||
-              body.contains('signature') ||
-              body.contains('Location');
-        }).firstOrNull;
-    if (formM == null) return null;
-    final formHtml = formM.group(0)!;
-    final actionRaw =
-        RegExp(
-          r'action=["\x27]([^"\x27]+)["\x27]',
-          caseSensitive: false,
-        ).firstMatch(formHtml)?.group(1) ??
-        'https://4pda.to/forum/index.php';
-    final actionUrl = _abs4pdaUrl(_unescape(actionRaw));
-
-    final hidden = <String, String>{};
-    for (final m in RegExp(
-      r'<input\b[^>]*type=["\x27]hidden["\x27][^>]*>',
-      caseSensitive: false,
-    ).allMatches(formHtml)) {
-      final tag = m.group(0)!;
-      final name = RegExp(
-        r'name=["\x27]([^"\x27]+)["\x27]',
+        ).allMatches(before).toList();
+    if (explicit.isNotEmpty) {
+      final last = explicit.last;
+      // Только если между подписью и нашим полем нет другого input/select/textarea
+      final between = before.substring(last.end);
+      if (!RegExp(
+        r'<(?:input|select|textarea)\b',
         caseSensitive: false,
-      ).firstMatch(tag)?.group(1);
-      final val =
-          RegExp(
-            r'value=["\x27]([^"\x27]*)["\x27]',
-            caseSensitive: false,
-          ).firstMatch(tag)?.group(1) ??
-          '';
-      if (name != null && name.isNotEmpty) {
-        hidden[name] = _unescape(val);
+      ).hasMatch(between)) {
+        final raw = last.group(1) ?? last.group(2) ?? '';
+        final cleaned = _cleanLabel(_text(raw));
+        if (cleaned.isNotEmpty) return cleaned;
       }
     }
 
-    final fields = <ProfileFormField>[];
-    final seenNames = <String>{};
-
-    // Разбираем строки таблицы формы `<tr><td>Подпись</td><td>поле</td></tr>`.
-    for (final tr in RegExp(
-      r'<tr\b[^>]*>(.*?)</tr>',
-      dotAll: true,
-      caseSensitive: false,
-    ).allMatches(formHtml)) {
-      final row = tr.group(1)!;
-      final tds = [
-        for (final td in RegExp(
+    // 2. Предыдущая ячейка таблицы `<td>Подпись</td><td><input ...>`
+    final tdMatches =
+        RegExp(
           r'<td\b[^>]*>(.*?)</td>',
           dotAll: true,
           caseSensitive: false,
-        ).allMatches(row))
-          td.group(1)!,
-      ];
-      final rowLabel =
-          tds.length >= 2
-              ? _text(tds.first).replaceAll(RegExp(r'\s+'), ' ').trim()
-              : '';
-      final fieldCell = tds.length >= 2 ? tds[1] : row;
+        ).allMatches(before).toList();
+    if (tdMatches.isNotEmpty) {
+      final lastTd = tdMatches.last;
+      final between = before.substring(lastTd.end);
+      if (!RegExp(
+        r'<(?:input|select|textarea)\b',
+        caseSensitive: false,
+      ).hasMatch(between)) {
+        final inner = lastTd.group(1)!;
+        if (!RegExp(
+          r'<(?:input|select|textarea|table)\b',
+          caseSensitive: false,
+        ).hasMatch(inner)) {
+          final cleaned = _cleanLabel(_text(inner));
+          if (cleaned.isNotEmpty) return cleaned;
+        }
+      }
+    }
 
-      // Textareas (например, «О себе», «Подпись», «Интересы»)
-      for (final ta in RegExp(
-        r'<textarea\b([^>]*)>(.*?)</textarea>',
+    if (placeholder.isNotEmpty) return _cleanLabel(placeholder);
+    return '';
+  }
+
+  static String _cleanLabel(String raw) {
+    final s =
+        raw
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .replaceAll(RegExp(r'[:*]+\s*$'), '')
+            .trim();
+    if (s.length <= 72) return s;
+    return '${s.substring(0, 72)}…';
+  }
+
+  static ProfileEditForm? parse(String html, {required String code}) {
+    final forms = parseAll(html, code: code);
+    if (forms.isEmpty) return null;
+    // Предпочитаем форму с наибольшим числом редактируемых полей (а не форму поиска/блокнота).
+    forms.sort((a, b) => b.fields.length.compareTo(a.fields.length));
+    return forms.first;
+  }
+
+  /// Разбирает все POST-формы `UserCP` на странице (независимо от вложенности
+  /// таблиц `<table>`, списков `<ul>` или `<div>`).
+  static List<ProfileEditForm> parseAll(String html, {required String code}) {
+    final out = <ProfileEditForm>[];
+    for (final fm in RegExp(
+      r'<form\b([^>]*)>(.*?)</form>',
+      dotAll: true,
+      caseSensitive: false,
+    ).allMatches(html)) {
+      final fAttrs = fm.group(1)!;
+      final formHtml = fm.group(2)!;
+      final method = (_attr(fAttrs, 'method') ?? '').toLowerCase();
+      final actionRaw = _attr(fAttrs, 'action') ?? '';
+      final lowForm = '$fAttrs $formHtml'.toLowerCase();
+      if (method == 'get' || lowForm.contains('act=search')) continue;
+      final looksProfileForm =
+          lowForm.contains('usercp') ||
+          lowForm.contains('auth_key') ||
+          lowForm.contains('location') ||
+          lowForm.contains('member_title') ||
+          lowForm.contains('current_pass') ||
+          lowForm.contains('new_pass') ||
+          lowForm.contains('interests') ||
+          lowForm.contains('signature') ||
+          lowForm.contains('bday') ||
+          lowForm.contains('field_');
+      if (!looksProfileForm) continue;
+
+      final actionUrl = _abs4pdaUrl(
+        actionRaw.isEmpty ? 'https://4pda.to/forum/index.php' : actionRaw,
+      );
+
+      final hidden = <String, String>{};
+      final labelsById = <String, String>{};
+      for (final lm in RegExp(
+        r'<label\b([^>]*)>(.*?)</label>',
         dotAll: true,
         caseSensitive: false,
-      ).allMatches(fieldCell)) {
-        final attrs = ta.group(1)!;
-        final name = RegExp(
-          r'name=["\x27]([^"\x27]+)["\x27]',
-          caseSensitive: false,
-        ).firstMatch(attrs)?.group(1);
-        if (name == null || name.isEmpty || !seenNames.add(name)) continue;
-        fields.add(
-          ProfileFormField(
-            name: name,
-            label: _friendlyProfileLabel(name, rowLabel),
-            value: _unescape(ta.group(2)!),
-            kind: ProfileFieldKind.multiline,
-          ),
-        );
+      ).allMatches(formHtml)) {
+        final forId = _attr(lm.group(1)!, 'for');
+        if (forId != null && forId.isNotEmpty) {
+          final txt = _cleanLabel(_text(lm.group(2)!));
+          if (txt.isNotEmpty) labelsById[forId] = txt;
+        }
       }
 
-      // Text inputs
-      for (final inp in RegExp(
-        r'<input\b[^>]*>',
-        caseSensitive: false,
-      ).allMatches(fieldCell)) {
-        final tag = inp.group(0)!;
-        final type =
-            (RegExp(
-                      r'type=["\x27]([^"\x27]+)["\x27]',
-                      caseSensitive: false,
-                    ).firstMatch(tag)?.group(1) ??
-                    'text')
-                .toLowerCase();
-        if (type != 'text' && type != 'url' && type != 'email') continue;
-        final name = RegExp(
-          r'name=["\x27]([^"\x27]+)["\x27]',
-          caseSensitive: false,
-        ).firstMatch(tag)?.group(1);
-        if (name == null || name.isEmpty || !seenNames.add(name)) continue;
-        final val =
-            RegExp(
-              r'value=["\x27]([^"\x27]*)["\x27]',
-              caseSensitive: false,
-            ).firstMatch(tag)?.group(1) ??
-            '';
-        fields.add(
-          ProfileFormField(
-            name: name,
-            label: _friendlyProfileLabel(name, rowLabel),
-            value: _unescape(val),
-            kind: ProfileFieldKind.text,
-          ),
-        );
-      }
+      final fields = <ProfileFormField>[];
+      final seenNames = <String>{};
+      final radioGroups = <String, List<ProfileSelectOption>>{};
+      final radioSelected = <String, String>{};
+      final radioLabels = <String, String>{};
+      final radioOrder = <String>[];
 
-      // Selects (например, пол, день/месяц/год рождения, часовой пояс)
-      for (final sel in RegExp(
-        r'<select\b([^>]*)>(.*?)</select>',
+      // Обходим ВСЕ контролы формы в точном порядке документа!
+      final controlRe = RegExp(
+        r'<textarea\b([^>]*)>(.*?)</textarea>|<select\b([^>]*)>(.*?)</select>|<input\b([^>]*)>',
         dotAll: true,
         caseSensitive: false,
-      ).allMatches(fieldCell)) {
-        final attrs = sel.group(1)!;
-        final name = RegExp(
-          r'name=["\x27]([^"\x27]+)["\x27]',
-          caseSensitive: false,
-        ).firstMatch(attrs)?.group(1);
-        if (name == null || name.isEmpty || !seenNames.add(name)) continue;
-        final options = <ProfileSelectOption>[];
-        var selected = '';
-        for (final opt in RegExp(
-          r'<option\b([^>]*)>(.*?)</option>',
-          dotAll: true,
-          caseSensitive: false,
-        ).allMatches(sel.group(2)!)) {
-          final oa = opt.group(1)!;
-          final v =
-              RegExp(
-                r'value=["\x27]([^"\x27]*)["\x27]',
-                caseSensitive: false,
-              ).firstMatch(oa)?.group(1) ??
-              '';
-          final lbl = _text(opt.group(2)!);
-          options.add(ProfileSelectOption(_unescape(v), lbl));
-          if (oa.toLowerCase().contains('selected')) {
-            selected = _unescape(v);
-          }
-        }
-        if (selected.isEmpty && options.isNotEmpty) {
-          selected = options.first.value;
-        }
-        if (options.isNotEmpty) {
+      );
+      for (final cm in controlRe.allMatches(formHtml)) {
+        // 1. <textarea>
+        if (cm.group(1) != null) {
+          final attrs = cm.group(1)!;
+          final name = _attr(attrs, 'name') ?? '';
+          if (name.isEmpty || !seenNames.add(name)) continue;
+          final id = _attr(attrs, 'id');
+          final ph = _attr(attrs, 'placeholder') ?? _attr(attrs, 'title') ?? '';
+          final lbl = _labelBefore(formHtml, cm.start, id, labelsById, ph);
           fields.add(
             ProfileFormField(
               name: name,
-              label: _friendlyProfileLabel(name, rowLabel),
-              value: selected,
-              kind: ProfileFieldKind.select,
-              options: options,
+              label: _friendlyProfileLabel(name, lbl),
+              value: _unescape(cm.group(2)!),
+              kind: ProfileFieldKind.multiline,
+            ),
+          );
+          continue;
+        }
+
+        // 2. <select>
+        if (cm.group(3) != null) {
+          final attrs = cm.group(3)!;
+          final name = _attr(attrs, 'name') ?? '';
+          if (name.isEmpty || !seenNames.add(name)) continue;
+          final id = _attr(attrs, 'id');
+          final ph = _attr(attrs, 'title') ?? '';
+          final lbl = _labelBefore(formHtml, cm.start, id, labelsById, ph);
+          final options = <ProfileSelectOption>[];
+          var selected = '';
+          for (final opt in RegExp(
+            r'<option\b([^>]*)>(.*?)</option>',
+            dotAll: true,
+            caseSensitive: false,
+          ).allMatches(cm.group(4)!)) {
+            final oa = opt.group(1)!;
+            final v = _attr(oa, 'value') ?? _text(opt.group(2)!);
+            final optLbl = _text(opt.group(2)!);
+            options.add(ProfileSelectOption(v, optLbl));
+            if (oa.toLowerCase().contains('selected')) {
+              selected = v;
+            }
+          }
+          if (selected.isEmpty && options.isNotEmpty) {
+            selected = options.first.value;
+          }
+          if (options.isNotEmpty) {
+            fields.add(
+              ProfileFormField(
+                name: name,
+                label: _friendlyProfileLabel(name, lbl),
+                value: selected,
+                kind: ProfileFieldKind.select,
+                options: options,
+              ),
+            );
+          }
+          continue;
+        }
+
+        // 3. <input>
+        final attrs = cm.group(5) ?? '';
+        final type = (_attr(attrs, 'type') ?? 'text').toLowerCase();
+        final name = _attr(attrs, 'name') ?? '';
+        if (name.isEmpty) continue;
+        final val = _attr(attrs, 'value') ?? '';
+        if (type == 'hidden') {
+          hidden[name] = val;
+          continue;
+        }
+        if (type == 'submit' ||
+            type == 'button' ||
+            type == 'image' ||
+            type == 'reset' ||
+            type == 'file') {
+          continue;
+        }
+        final id = _attr(attrs, 'id');
+        final ph = _attr(attrs, 'placeholder') ?? _attr(attrs, 'title') ?? '';
+
+        if (type == 'radio') {
+          if (!radioGroups.containsKey(name)) {
+            radioGroups[name] = [];
+            radioOrder.add(name);
+            radioLabels[name] = _labelBefore(
+              formHtml,
+              cm.start,
+              id,
+              labelsById,
+              ph,
+            );
+          }
+          final optLabel =
+              (id != null ? labelsById[id] : null) ??
+              (ph.isNotEmpty ? ph : val);
+          radioGroups[name]!.add(ProfileSelectOption(val, optLabel));
+          if (attrs.toLowerCase().contains('checked')) {
+            radioSelected[name] = val;
+          }
+          continue;
+        }
+
+        if (!seenNames.add(name)) continue;
+        final lbl = _labelBefore(formHtml, cm.start, id, labelsById, ph);
+
+        if (type == 'checkbox') {
+          final isChecked = attrs.toLowerCase().contains('checked');
+          fields.add(
+            ProfileFormField(
+              name: name,
+              label: _friendlyProfileLabel(name, lbl),
+              value: isChecked ? (val.isEmpty ? '1' : val) : '',
+              checkedValue: val.isEmpty ? '1' : val,
+              checked: isChecked,
+              kind: ProfileFieldKind.checkbox,
+            ),
+          );
+          continue;
+        }
+
+        if (type == 'password') {
+          fields.add(
+            ProfileFormField(
+              name: name,
+              label: _friendlyProfileLabel(name, lbl),
+              value: '',
+              kind: ProfileFieldKind.password,
+            ),
+          );
+          continue;
+        }
+
+        if (type == 'text' ||
+            type == 'url' ||
+            type == 'email' ||
+            type == 'number' ||
+            type == 'tel' ||
+            type == 'date') {
+          fields.add(
+            ProfileFormField(
+              name: name,
+              label: _friendlyProfileLabel(name, lbl),
+              value: val,
+              kind: ProfileFieldKind.text,
             ),
           );
         }
       }
-    }
 
-    // Если в форме подписи textarea была вне <tr>, подхватываем её напрямую.
-    if (fields.isEmpty) {
-      for (final ta in RegExp(
-        r'<textarea\b([^>]*)>(.*?)</textarea>',
-        dotAll: true,
-        caseSensitive: false,
-      ).allMatches(formHtml)) {
-        final attrs = ta.group(1)!;
-        final name = RegExp(
-          r'name=["\x27]([^"\x27]+)["\x27]',
-          caseSensitive: false,
-        ).firstMatch(attrs)?.group(1);
-        if (name == null || name.isEmpty || !seenNames.add(name)) continue;
+      for (final name in radioOrder) {
+        final opts = radioGroups[name]!;
+        if (opts.isEmpty || !seenNames.add(name)) continue;
         fields.add(
           ProfileFormField(
             name: name,
-            label: _friendlyProfileLabel(name, ''),
-            value: _unescape(ta.group(2)!),
-            kind: ProfileFieldKind.multiline,
+            label: _friendlyProfileLabel(name, radioLabels[name] ?? ''),
+            value: radioSelected[name] ?? opts.first.value,
+            kind: ProfileFieldKind.select,
+            options: opts,
           ),
         );
       }
-    }
 
-    if (fields.isEmpty) return null;
-    return ProfileEditForm(
-      code: code,
-      actionUrl: actionUrl,
-      hiddenFields: hidden,
-      fields: fields,
-    );
+      if (fields.isEmpty) continue;
+      final formTitle = _text(
+        RegExp(
+              r'<(?:h2|h3|div[^>]*class="[^"]*(?:maintitle|formsubtitle)[^"]*")[^>]*>(.*?)</(?:h2|h3|div)>',
+              dotAll: true,
+              caseSensitive: false,
+            ).firstMatch(formHtml)?.group(1) ??
+            '',
+      );
+      out.add(
+        ProfileEditForm(
+          code: hidden['CODE'] ?? code,
+          actionUrl: actionUrl,
+          hiddenFields: hidden,
+          fields: fields,
+          title: formTitle,
+        ),
+      );
+    }
+    return out;
   }
+}
+
+/// Набор форм редактирования профиля (личные данные + опционально отдельная
+/// подпись + смена пароля). Дублирующиеся формы автоматически отбрасываются.
+class UserProfileForms {
+  const UserProfileForms({
+    this.personalInfo,
+    this.signature,
+    this.password,
+    this.extraForms = const [],
+  });
+
+  final ProfileEditForm? personalInfo;
+  final ProfileEditForm? signature;
+  final ProfileEditForm? password;
+  final List<ProfileEditForm> extraForms;
+
+  bool get isEmpty =>
+      personalInfo == null &&
+      signature == null &&
+      password == null &&
+      extraForms.isEmpty;
 }
 
 String _friendlyProfileLabel(String name, String rowLabel) {
   final known = switch (name.toLowerCase()) {
-    'post' => 'Подпись',
-    'member_title' => 'Звание / статус',
-    'location' => 'Город / местоположение',
-    'website' => 'Веб-сайт',
-    'interests' => 'О себе / интересы',
-    'day' => 'День рождения',
-    'month' => 'Месяц рождения',
-    'year' => 'Год рождения',
-    'gender' => 'Пол',
-    'icq_number' => 'ICQ',
-    'aim_name' => 'Telegram / AIM',
+    'post' || 'signature' || 'sig' => 'Подпись',
+    'notes' => 'Личный блокнот',
+    'member_title' || 'title' => 'Звание / статус',
+    'location' || 'city' || 'gorod' => 'Город / местоположение',
+    'website' || 'site' || 'url' => 'Веб-сайт',
+    'interests' || 'about' || 'aboutme' || 'custom_about' => 'О себе',
+    'day' || 'bday_day' => 'День рождения (число)',
+    'month' || 'bday_month' => 'Месяц рождения',
+    'year' || 'bday_year' => 'Год рождения',
+    'gender' || 'sex' => 'Пол',
+    'time_offset' || 'timezone' || 'u_timezone' => 'Часовой пояс',
+    'dst' || 'dst_correction' => 'Летнее время (DST)',
+    'icq_number' || 'icq' => 'ICQ',
+    'aim_name' || 'telegram' => 'Telegram / AIM',
     'yahoo' => 'Yahoo',
-    'msnname' => 'Jabber / MSN',
+    'msnname' || 'jabber' => 'Jabber / MSN',
+    'current_pass' || 'cur_pass' || 'old_pass' => 'Текущий пароль',
+    'new_pass_1' || 'new_pass' || 'pass1' => 'Новый пароль',
+    'new_pass_2' || 'pass2' => 'Подтверждение нового пароля',
+    'in_email_1' || 'email' => 'Новый E-mail',
+    'in_email_2' => 'Подтверждение E-mail',
     _ => null,
   };
   if (known != null) return known;
-  if (rowLabel.isNotEmpty) {
-    final firstLine = rowLabel.split('\n').first.trim();
-    if (firstLine.length <= 64) return firstLine;
-    return '${firstLine.substring(0, 64)}…';
-  }
+  if (rowLabel.isNotEmpty) return rowLabel;
   return name;
 }
 
 /// Загрузить форму редактирования профиля (`code: '01'` — личные данные,
-/// `code: '22'` — подпись).
+/// `code: '22'` — подпись, `code: '28'` — смена пароля).
 Future<ProfileEditForm> fetchUserCpForm(
   WebSession s, {
   String code = '01',
@@ -1006,6 +1169,56 @@ Future<ProfileEditForm> fetchUserCpForm(
   return form;
 }
 
+/// Загрузить объединённый набор форм редактирования профиля (личные данные,
+/// подпись — только если она отличается от личных данных, и смена пароля).
+Future<UserProfileForms> fetchUserProfileForms(WebSession s) async {
+  Future<List<ProfileEditForm>> load(String code) async {
+    try {
+      final page = await fetchWebPage(
+        s,
+        'https://4pda.to/forum/index.php?act=UserCP&CODE=$code',
+      );
+      if (page.status != 200 || !page.loggedIn) return const [];
+      return ProfileEditForm.parseAll(page.html, code: code);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  final results = await Future.wait([load('01'), load('22'), load('28')]);
+  final seenSigs = <String>{};
+
+  ProfileEditForm? pickFirst(List<ProfileEditForm> list) {
+    final sorted = [...list]
+      ..sort((a, b) => b.fields.length.compareTo(a.fields.length));
+    for (final f in sorted) {
+      if (seenSigs.add(f.fieldSignature)) return f;
+    }
+    return null;
+  }
+
+  final personal = pickFirst(results[0]);
+  final sig = pickFirst(results[1]);
+  final pass = pickFirst(results[2]);
+  final extras = <ProfileEditForm>[
+    for (final f in [...results[0], ...results[1]])
+      if (seenSigs.add(f.fieldSignature)) f,
+  ];
+
+  final bundle = UserProfileForms(
+    personalInfo: personal,
+    signature: sig,
+    password: pass,
+    extraForms: extras,
+  );
+  if (bundle.isEmpty) {
+    throw const WebSiteException(
+      'Не удалось загрузить настройки профиля. Проверьте вход в аккаунт.',
+    );
+  }
+  return bundle;
+}
+
 /// Сохранить изменения профиля (`act=UserCP`) на сервере 4PDA в Windows-1251.
 Future<void> submitUserCpForm(
   WebSession s,
@@ -1013,7 +1226,10 @@ Future<void> submitUserCpForm(
   Map<String, String> values, {
   Duration timeout = const Duration(seconds: 22),
 }) async {
-  final merged = <String, String>{...form.hiddenFields, ...values};
+  final merged = <String, String>{...form.hiddenFields};
+  for (final e in values.entries) {
+    merged[e.key] = e.value;
+  }
   final parts = <String>[];
   for (final e in merged.entries) {
     parts.add(

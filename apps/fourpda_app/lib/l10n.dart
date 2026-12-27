@@ -63,6 +63,23 @@ class AppL10n extends ChangeNotifier {
   /// Включён ли автоматический перевод русскоязычного контента 4PDA.
   bool get shouldAutoTranslate => _autoTranslate && resolvedTargetLang != 'ru';
 
+  /// Нужно ли автоматически переводить конкретный фрагмент [plainText].
+  /// Если целевой язык не русский — переводим автоматически все посты;
+  /// если целевой язык русский — автоматически переводим иностранные посты.
+  bool shouldAutoTranslateText(String plainText) {
+    if (!_autoTranslate) return false;
+    final trimmed = plainText.trim();
+    if (trimmed.length < 2) return false;
+    final hasLetters = RegExp(
+      r'[A-Za-zА-Яа-яЁёІіЇїЄєҐґ\u4E00-\u9FFF\u3040-\u30FF]',
+    ).hasMatch(trimmed);
+    if (!hasLetters) return false;
+    final target = resolvedTargetLang;
+    if (target != 'ru') return true;
+    final hasCyrillic = RegExp(r'[А-Яа-яЁё]').hasMatch(trimmed);
+    return !hasCyrillic;
+  }
+
   void applyFromLayout(AppLayout layout) {
     final changed =
         _localeCode != layout.localeCode ||
@@ -153,6 +170,10 @@ const Map<String, Map<String, String>> _strings = {
     'edit_profile_title': 'Редактирование профиля',
     'profile_tab_info': 'Личные данные',
     'profile_tab_sig': 'Подпись',
+    'profile_section_pass': 'Смена пароля',
+    'profile_change_pass_btn': 'Сменить пароль',
+    'profile_pass_saved': 'Пароль изменён',
+    'profile_web_settings': 'Аватар и прочие настройки на сайте',
     'profile_saved': 'Профиль сохранён',
     'reputation': 'Репутация',
     'my_topics': 'Мои темы',
@@ -168,10 +189,10 @@ const Map<String, Map<String, String>> _strings = {
     'open_profile': 'Профиль собеседника',
     'translate': 'Перевести',
     'translating': 'Перевод…',
-    'translated_label': 'Перевод',
-    'show_original': 'Оригинал',
+    'translated_label': 'Переведено',
+    'show_original': 'Посмотреть оригинал',
     'show_translation': 'Показать перевод',
-    'hide_translation': 'Скрыть перевод',
+    'hide_translation': 'Посмотреть оригинал',
     'translation_error': 'Не удалось перевести текст',
     'devdb_specs': 'Характеристики',
     'devdb_reviews': 'Отзывы',
@@ -258,6 +279,10 @@ const Map<String, Map<String, String>> _strings = {
     'edit_profile_title': 'Редагування профілю',
     'profile_tab_info': 'Особисті дані',
     'profile_tab_sig': 'Підпис',
+    'profile_section_pass': 'Зміна пароля',
+    'profile_change_pass_btn': 'Змінити пароль',
+    'profile_pass_saved': 'Пароль змінено',
+    'profile_web_settings': 'Аватар та інші налаштування на сайті',
     'profile_saved': 'Профіль збережено',
     'reputation': 'Репутація',
     'my_topics': 'Мої теми',
@@ -273,10 +298,10 @@ const Map<String, Map<String, String>> _strings = {
     'open_profile': 'Профіль співрозмовника',
     'translate': 'Перекласти',
     'translating': 'Переклад…',
-    'translated_label': 'Переклад',
-    'show_original': 'Оригінал',
+    'translated_label': 'Перекладено',
+    'show_original': 'Подивитися оригінал',
     'show_translation': 'Показати переклад',
-    'hide_translation': 'Сховати переклад',
+    'hide_translation': 'Подивитися оригінал',
     'translation_error': 'Не вдалося перекласти текст',
     'devdb_specs': 'Характеристики',
     'devdb_reviews': 'Відгуки',
@@ -364,6 +389,10 @@ const Map<String, Map<String, String>> _strings = {
     'edit_profile_title': 'Edit profile',
     'profile_tab_info': 'Personal info',
     'profile_tab_sig': 'Signature',
+    'profile_section_pass': 'Change password',
+    'profile_change_pass_btn': 'Change password',
+    'profile_pass_saved': 'Password updated',
+    'profile_web_settings': 'Avatar & extra settings on website',
     'profile_saved': 'Profile saved',
     'reputation': 'Reputation',
     'my_topics': 'My topics',
@@ -380,9 +409,9 @@ const Map<String, Map<String, String>> _strings = {
     'translate': 'Translate',
     'translating': 'Translating…',
     'translated_label': 'Translated',
-    'show_original': 'Original',
+    'show_original': 'View original',
     'show_translation': 'Show translation',
-    'hide_translation': 'Hide translation',
+    'hide_translation': 'View original',
     'translation_error': 'Failed to translate text',
     'devdb_specs': 'Specs',
     'devdb_reviews': 'Reviews',

@@ -739,8 +739,7 @@ class _DevDbPageState extends State<DevDbPage> {
                       ),
                       if (r.text.isNotEmpty) ...[
                         const SizedBox(height: 8),
-                        SelectableText(r.text),
-                        AutoTranslateBlock(sourceText: r.text, compact: true),
+                        TranslatableTextView(r.text),
                       ],
                       if (r.criteria.isNotEmpty) ...[
                         const SizedBox(height: 8),
