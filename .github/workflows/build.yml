@@ -40,7 +40,7 @@ jobs:
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../../release_artifacts/fourpda-android-arm64-v8a.apk
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ../../release_artifacts/fourpda-android-armeabi-v7a.apk
           cp build/app/outputs/flutter-apk/app-x86_64-release.apk ../../release_artifacts/fourpda-android-x86_64.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fourpda-android
           path: release_artifacts/*.apk
@@ -68,7 +68,7 @@ jobs:
         run: |
           mkdir -p ../../release_artifacts
           tar -czf ../../release_artifacts/fourpda-linux-x64.tar.gz -C build/linux/x64/release/bundle .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fourpda-linux-x64
           path: release_artifacts/fourpda-linux-x64.tar.gz
@@ -93,7 +93,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path ..\..\release_artifacts | Out-Null
           Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath ..\..\release_artifacts\fourpda-windows-x64.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fourpda-windows-x64
           path: release_artifacts/fourpda-windows-x64.zip
@@ -118,7 +118,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/release_artifacts"
           cd build/macos/Build/Products/Release
           zip -r "$GITHUB_WORKSPACE/release_artifacts/fourpda-macos.zip" *.app
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fourpda-macos
           path: release_artifacts/fourpda-macos.zip
