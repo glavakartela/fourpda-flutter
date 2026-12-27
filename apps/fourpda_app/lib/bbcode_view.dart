@@ -6,12 +6,13 @@ import 'package:fourpda_protocol/fourpda_protocol.dart';
 
 import 'common.dart';
 
-/// Рисует BBCode форума: жирный/курсив/подчёркнутый/зачёркнутый, цвета,
-/// размеры, шрифты, ссылки (в том числе внутренние ссылки 4PDA), картинки,
-/// цитаты, спойлеры, код, списки, таблицы, выравнивание, оффтоп,
-/// сообщения модераторов и кураторов, вложения.
-///
-/// Разбор лежит в `fourpda_protocol` (`parseBbcode`), здесь только отрисовка.
+/// Рисует BBCode и HTML-дерево форума 4PDA:
+/// форматирование, цвета (`#hex`, CSS, `rgb`), размеры (`1..7`, `px`, `pt`, `%`),
+/// заголовки (`h1`..`h6`), выравнивание (`left`/`center`/`right`/`justify`),
+/// ссылки и внутренние теги (`user`/`topic`/`post`/`forum`/`news`/`snapback`),
+/// картинки и превью с открытием оригинала, вложения, видео (`youtube`/`video`),
+/// цитаты (с переходом к посту), спойлеры, код (с кнопкой копирования),
+/// списки, таблицы, оффтоп, блоки модератора/куратора/заметок.
 class BbcodeView extends StatefulWidget {
   const BbcodeView(
     this.source, {
@@ -32,8 +33,8 @@ class BbcodeView extends StatefulWidget {
   final List<BbNode>? nodes;
   final TextStyle? style;
 
-  /// URL картинок для тегов `[attachment]` по порядку появления (у новостей
-  /// приходят отдельным списком).
+  /// URL картинок для тегов `[attachment]` (у новостей и QMS приходят отдельным
+  /// списком; индексация в `[attachment="1:dummy"]` начинается с 1).
   final List<String> attachmentUrls;
 
   @override
@@ -92,6 +93,8 @@ const Set<String> _blockNames = {
   'quote',
   'spoiler',
   'hide',
+  'cut',
+  'more',
   'code',
   'codebox',
   'php',
@@ -99,25 +102,55 @@ const Set<String> _blockNames = {
   'sql',
   'list',
   'numlist',
+  'ul',
+  'ol',
   'center',
   'left',
   'right',
+  'justify',
+  'p',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
   'table',
   'hr',
   'img',
+  'gallery',
   'attachment',
+  'youtube',
+  'video',
+  'rutube',
+  'vk',
+  'vimeo',
+  'coub',
+  'media',
+  'audio',
   'indent',
   'mod',
   'ex',
   'cur',
+  'note',
+  'warning',
+  'info',
+  'tip',
   'mergetime',
 };
 
 const Set<String> _styleNames = {
   'b',
+  'strong',
   'i',
+  'em',
   'u',
+  'ins',
   's',
+  'strike',
+  'del',
+  'tt',
+  'mono',
   'color',
   'size',
   'font',
@@ -201,6 +234,33 @@ class _Renderer {
         return blocks(t.children, ctx.withAlign(TextAlign.start));
       case 'right':
         return blocks(t.children, ctx.withAlign(TextAlign.end));
+      case 'justify':
+        return blocks(t.children, ctx.withAlign(TextAlign.justify));
+      case 'p':
+        return blocks(t.children, ctx);
+      case 'h1':
+      case 'h2':
+      case 'h3':
+      case 'h4':
+      case 'h5':
+      case 'h6':
+        final scale = switch (t.name) {
+          'h1' => 1.5,
+          'h2' => 1.35,
+          'h3' => 1.2,
+          'h4' => 1.1,
+          _ => 1.05,
+        };
+        final fs = (ctx.style.fontSize ?? 14) * scale;
+        return Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 2),
+          child: blocks(
+            t.children,
+            ctx.withStyle(
+              ctx.style.copyWith(fontSize: fs, fontWeight: FontWeight.bold),
+            ),
+          ),
+        );
       case 'indent':
         return Padding(
           padding: const EdgeInsets.only(left: 20),
@@ -209,13 +269,26 @@ class _Renderer {
       case 'hr':
         return const Divider(height: 12);
       case 'img':
-        return _image(t.plainText.trim());
+        return _imageTag(t);
+      case 'gallery':
+        return blocks(t.children, ctx);
       case 'attachment':
         return _attachment(t);
+      case 'youtube':
+      case 'video':
+      case 'rutube':
+      case 'vk':
+      case 'vimeo':
+      case 'coub':
+      case 'media':
+      case 'audio':
+        return _media(t);
       case 'quote':
         return _quote(t, ctx);
       case 'spoiler':
       case 'hide':
+      case 'cut':
+      case 'more':
         return _spoiler(t, ctx);
       case 'code':
       case 'codebox':
@@ -225,18 +298,23 @@ class _Renderer {
         return _code(t);
       case 'list':
       case 'numlist':
+      case 'ul':
+      case 'ol':
         return _list(t, ctx);
       case 'table':
         return _table(t, ctx);
       case 'mod':
       case 'ex':
       case 'cur':
+      case 'note':
+      case 'warning':
+      case 'info':
+      case 'tip':
         return _staffBox(t, ctx);
       case 'mergetime':
         return _mergetime(t);
       case 'url':
       case 'email':
-        // ссылка, внутри которой блок (обычно картинка): тап по всему блоку
         final href = _href(t);
         return InkWell(
           onTap: href == null ? null : () => openLink(context, href),
@@ -244,39 +322,74 @@ class _Renderer {
         );
       default:
         if (_styleNames.contains(t.name)) {
-          // стилевой тег с блоком внутри: стиль несём вниз
           return blocks(t.children, ctx.withStyle(_style(t, ctx.style)));
         }
         return blocks(t.children, ctx);
     }
   }
 
-  Widget _image(String raw) {
+  Widget _imageTag(BbTag t) {
+    final inner = t.plainText.trim();
+    final arg = (t.arg ?? '').trim();
+    // [img=fullUrl]thumbUrl[/img] (из HTML-поста) или [img=https://...]
+    String displayRaw;
+    String? fullRaw;
+    if (inner.isNotEmpty) {
+      displayRaw = inner;
+      if (arg.startsWith('http') ||
+          arg.startsWith('//') ||
+          arg.startsWith('/')) {
+        fullRaw = arg;
+      }
+    } else if (arg.isNotEmpty) {
+      displayRaw = arg;
+    } else {
+      return const SizedBox.shrink();
+    }
+    return _image(displayRaw, fullUrl: fullRaw);
+  }
+
+  Widget _image(String raw, {String? fullUrl}) {
     final url = normalizeImageUrl(raw);
+    final full = fullUrl == null ? null : normalizeImageUrl(fullUrl);
     if (!url.startsWith('http')) {
       return Text(url.isEmpty ? '[img]' : url);
     }
     return Align(
       alignment: Alignment.centerLeft,
       child: GestureDetector(
-        onTap: () => showImageViewer(context, url),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 420),
-          child: NetImage(url, fit: BoxFit.contain),
+        onTap: () => showImageViewer(context, full ?? url, downloadUrl: full),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 420),
+            child: NetImage(url, fallbackUrl: full, fit: BoxFit.contain),
+          ),
         ),
       ),
     );
   }
 
   Widget _attachment(BbTag t) {
-    final i = _attachmentIndex++;
-    if (i < attachmentUrls.length) return _image(attachmentUrls[i]);
     final arg = (t.arg ?? '').trim();
     final m = RegExp(r'^(\d+)(?::(.*))?$').firstMatch(arg);
+
+    // В новостях 4PDA `[attachment="1:dummy"]` ссылается на 1-based индекс в `attachmentUrls`.
+    if (m != null && attachmentUrls.isNotEmpty) {
+      final idx = int.tryParse(m.group(1)!) ?? 0;
+      if (idx >= 1 && idx <= attachmentUrls.length) {
+        return _image(attachmentUrls[idx - 1]);
+      }
+    }
+    final seq = _attachmentIndex++;
+    if (seq < attachmentUrls.length) return _image(attachmentUrls[seq]);
+
+    // Форумное вложение `[attachment=12345:filename.ext]`.
     if (m != null) {
       final id = m.group(1)!;
       final name = (m.group(2) ?? t.plainText).trim();
-      final display = name.isNotEmpty ? name : 'attachment_$id';
+      final display =
+          (name.isNotEmpty && name != 'dummy') ? name : 'attachment_$id';
       final url =
           'https://4pda.to/forum/dl/post/$id/${Uri.encodeComponent(display)}';
       if (RegExp(
@@ -301,6 +414,93 @@ class _Renderer {
     );
   }
 
+  String? _extractYoutubeId(String raw) {
+    final t = raw.trim();
+    if (RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(t)) return t;
+    final m = RegExp(
+      r'(?:youtube\.com/(?:watch\?v=|embed/|shorts/)|youtu\.be/)([A-Za-z0-9_-]{11})',
+    ).firstMatch(t);
+    return m?.group(1);
+  }
+
+  Widget _media(BbTag t) {
+    final raw =
+        t.plainText.trim().isNotEmpty
+            ? t.plainText.trim()
+            : (t.arg ?? '').trim();
+    if (raw.isEmpty) return const SizedBox.shrink();
+
+    final ytId =
+        (t.name == 'youtube' || raw.contains('youtu'))
+            ? _extractYoutubeId(raw)
+            : null;
+    final targetUrl =
+        ytId != null
+            ? 'https://www.youtube.com/watch?v=$ytId'
+            : raw.startsWith('http')
+            ? raw
+            : raw.startsWith('//')
+            ? 'https:$raw'
+            : 'https://$raw';
+    final label = switch (t.name) {
+      'youtube' => 'YouTube видео',
+      'audio' => 'Аудио',
+      _ => 'Видео (${t.name})',
+    };
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      child: InkWell(
+        onTap: () => openLink(context, targetUrl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (ytId != null)
+              Stack(
+                alignment: Alignment.center,
+                children: [
+                  AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: NetImage(
+                      'https://i.ytimg.com/vi/$ytId/hqdefault.jpg',
+                      width: double.infinity,
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: const BoxDecoration(
+                      color: Colors.black54,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.play_arrow,
+                      color: Colors.white,
+                      size: 32,
+                    ),
+                  ),
+                ],
+              ),
+            ListTile(
+              dense: true,
+              leading: Icon(
+                t.name == 'audio'
+                    ? Icons.audiotrack_outlined
+                    : Icons.play_circle_outline,
+              ),
+              title: Text(label),
+              subtitle: Text(
+                targetUrl,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _quote(BbTag t, _Ctx ctx) {
     final m = parseQuoteMeta(t);
     final head = [
@@ -316,14 +516,28 @@ class _Renderer {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (head.isNotEmpty)
+          if (head.isNotEmpty || m.postId != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                head,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: cs.primary,
-                  fontWeight: FontWeight.w600,
+              child: InkWell(
+                onTap:
+                    m.postId != null
+                        ? () => openLink(context, topicUrl(postId: m.postId))
+                        : null,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        head.isNotEmpty ? head : 'Цитата #${m.postId}',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: cs.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (m.postId != null)
+                      Icon(Icons.north_east, size: 14, color: cs.primary),
+                  ],
                 ),
               ),
             ),
@@ -335,7 +549,9 @@ class _Renderer {
 
   Widget _spoiler(BbTag t, _Ctx ctx) {
     final title =
-        (t.arg != null && t.arg!.trim().isNotEmpty) ? t.arg!.trim() : 'Спойлер';
+        (t.arg != null && t.arg!.trim().isNotEmpty)
+            ? t.arg!.trim()
+            : (t.name == 'hide' ? 'Скрытый текст' : 'Спойлер');
     return Container(
       decoration: BoxDecoration(
         border: Border.all(color: cs.outlineVariant),
@@ -363,28 +579,70 @@ class _Renderer {
         color: cs.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(6),
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: SelectableText(
-          text,
-          style: const TextStyle(
-            fontFamily: 'monospace',
-            fontFamilyFallback: ['Courier New', 'Courier'],
-            fontSize: 12.5,
-            height: 1.3,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                t.name == 'code' || t.name == 'codebox'
+                    ? 'Код'
+                    : t.name.toUpperCase(),
+                style: theme.textTheme.labelSmall?.copyWith(color: cs.outline),
+              ),
+              InkWell(
+                onTap: () => copyText(context, text, 'Код скопирован'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.copy, size: 14, color: cs.primary),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Копировать',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: cs.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
-        ),
+          const SizedBox(height: 4),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SelectableText(
+              text,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontFamilyFallback: ['Courier New', 'Courier'],
+                fontSize: 12.5,
+                height: 1.3,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _list(BbTag t, _Ctx ctx) {
-    final ordered = t.name == 'numlist' || (t.arg != null && t.arg!.isNotEmpty);
+    final ordered =
+        t.name == 'numlist' ||
+        t.name == 'ol' ||
+        (t.arg != null && t.arg!.isNotEmpty);
     final kind = (t.arg ?? '').trim();
     final head = <BbNode>[];
     final items = <BbTag>[];
     for (final c in t.children) {
-      if (c is BbTag && c.name == '*') {
+      if (c is BbTag && (c.name == '*' || c.name == 'li')) {
         items.add(c);
       } else if (items.isEmpty) {
         head.add(c);
@@ -418,14 +676,21 @@ class _Renderer {
 
   Widget _table(BbTag t, _Ctx ctx) {
     final rows = <List<BbTag>>[];
-    for (final r in t.children) {
-      if (r is BbTag && r.name == 'tr') {
-        rows.add([
-          for (final c in r.children)
-            if (c is BbTag && (c.name == 'td' || c.name == 'th')) c,
-        ]);
+    void collectRows(List<BbNode> nodes) {
+      for (final r in nodes) {
+        if (r is BbTag && r.name == 'tr') {
+          rows.add([
+            for (final c in r.children)
+              if (c is BbTag && (c.name == 'td' || c.name == 'th')) c,
+          ]);
+        } else if (r is BbTag &&
+            (r.name == 'thead' || r.name == 'tbody' || r.name == 'tfoot')) {
+          collectRows(r.children);
+        }
       }
     }
+
+    collectRows(t.children);
     if (rows.isEmpty) return blocks(t.children, ctx);
     final width = rows.map((r) => r.length).fold<int>(0, math.max);
     if (width == 0) return blocks(t.children, ctx);
@@ -466,15 +731,19 @@ class _Renderer {
   }
 
   Widget _staffBox(BbTag t, _Ctx ctx) {
-    final label = switch (t.name) {
-      'mod' => 'Модератор',
-      'ex' => 'Куратор',
-      _ => 'Куратор',
+    final (label, color) = switch (t.name) {
+      'mod' => ('Модератор', cs.errorContainer.withValues(alpha: 0.45)),
+      'ex' => ('Внимание', cs.tertiaryContainer.withValues(alpha: 0.55)),
+      'cur' => ('Куратор', cs.secondaryContainer.withValues(alpha: 0.55)),
+      'warning' => ('Предупреждение', cs.errorContainer.withValues(alpha: 0.4)),
+      'info' => ('Информация', cs.primaryContainer.withValues(alpha: 0.4)),
+      'tip' => ('Совет', cs.secondaryContainer.withValues(alpha: 0.45)),
+      _ => ('Заметка', cs.surfaceContainerHighest.withValues(alpha: 0.7)),
     };
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: cs.tertiaryContainer.withValues(alpha: 0.5),
+        color: color,
         borderRadius: BorderRadius.circular(6),
       ),
       child: Column(
@@ -508,11 +777,39 @@ class _Renderer {
     final raw =
         (a != null && a.trim().isNotEmpty) ? a.trim() : t.plainText.trim();
     if (raw.isEmpty) return null;
-    if (t.name == 'email')
+    if (t.name == 'email') {
       return raw.startsWith('mailto:') ? raw : 'mailto:$raw';
+    }
+    if (t.name == 'user' || t.name == 'member') {
+      final id = int.tryParse(raw);
+      return id != null ? userProfileUrl(id) : null;
+    }
+    if (t.name == 'topic') {
+      final id = int.tryParse(raw);
+      return id != null ? topicUrl(topicId: id) : null;
+    }
+    if (t.name == 'post') {
+      final id = int.tryParse(raw);
+      return id != null ? topicUrl(postId: id) : null;
+    }
+    if (t.name == 'forum') {
+      final id = int.tryParse(raw);
+      return id != null
+          ? 'https://4pda.to/forum/index.php?showforum=$id'
+          : null;
+    }
+    if (t.name == 'news') {
+      final id = int.tryParse(raw);
+      return id != null ? newsArticleUrl(id) : null;
+    }
+    if (t.name == 'devdb') {
+      return raw.startsWith('http') ? raw : 'https://4pda.to/devdb/$raw';
+    }
     if (raw.startsWith('//')) return 'https:$raw';
-    if (!RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*:').hasMatch(raw))
+    if (raw.startsWith('/')) return 'https://4pda.to$raw';
+    if (!RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*:').hasMatch(raw)) {
       return 'https://$raw';
+    }
     return raw;
   }
 
@@ -532,14 +829,25 @@ class _Renderer {
   TextStyle _style(BbTag t, TextStyle base) {
     switch (t.name) {
       case 'b':
+      case 'strong':
         return base.copyWith(fontWeight: FontWeight.bold);
       case 'i':
+      case 'em':
         return base.copyWith(fontStyle: FontStyle.italic);
       case 'u':
+      case 'ins':
         return base.copyWith(decoration: _deco(base, TextDecoration.underline));
       case 's':
+      case 'strike':
+      case 'del':
         return base.copyWith(
           decoration: _deco(base, TextDecoration.lineThrough),
+        );
+      case 'tt':
+      case 'mono':
+        return base.copyWith(
+          fontFamily: 'monospace',
+          backgroundColor: cs.surfaceContainerHighest,
         );
       case 'color':
         final c = _safeColor(t.arg);
@@ -569,8 +877,6 @@ class _Renderer {
     return TextDecoration.combine([cur, add]);
   }
 
-  /// [rec] получает только листовой текст: в Flutter обработчик нажатия на
-  /// родительском TextSpan не срабатывает на текст дочерних спанов.
   InlineSpan _inline(BbNode n, TextStyle base, [GestureRecognizer? rec]) {
     switch (n) {
       case BbText(:final text):
@@ -582,8 +888,21 @@ class _Renderer {
 
   InlineSpan _inlineTag(BbTag t, TextStyle base, GestureRecognizer? outer) {
     switch (t.name) {
+      case 'br':
+        return const TextSpan(text: '\n');
+      case 'anchor':
+        return TextSpan(
+          children: [for (final c in t.children) _inline(c, base, outer)],
+        );
       case 'url':
       case 'email':
+      case 'user':
+      case 'member':
+      case 'topic':
+      case 'post':
+      case 'forum':
+      case 'news':
+      case 'devdb':
         final href = _href(t);
         final link = base.copyWith(
           color: cs.primary,
@@ -596,7 +915,6 @@ class _Renderer {
           recs.add(r);
           rec = r;
         }
-        // у ссылки без текста показываем сам адрес
         final kids =
             t.children.isEmpty
                 ? <InlineSpan>[TextSpan(text: href ?? '', recognizer: rec)]
@@ -613,16 +931,31 @@ class _Renderer {
           child: Text(t.plainText, style: base.copyWith(fontSize: small)),
         );
       case 'snapback':
+        final pid = int.tryParse(t.plainText.trim());
+        GestureRecognizer? rec = outer;
+        if (pid != null && pid > 0) {
+          final r =
+              TapGestureRecognizer()
+                ..onTap = () => openLink(context, topicUrl(postId: pid));
+          recs.add(r);
+          rec = r;
+        }
         return TextSpan(
           text: ' ↗${t.plainText.trim()} ',
-          style: base.copyWith(color: cs.outline),
-          recognizer: outer,
+          style: base.copyWith(
+            color: pid != null ? cs.primary : cs.outline,
+            fontWeight: FontWeight.w600,
+          ),
+          recognizer: rec,
         );
       case 'td':
       case 'th':
       case 'tr':
+      case 'thead':
+      case 'tbody':
+      case 'tfoot':
+      case 'li':
       case '*':
-        // потерянные табличные теги вне таблицы и пункты вне списка
         return TextSpan(
           children: [for (final c in t.children) _inline(c, base, outer)],
         );

@@ -570,27 +570,64 @@ class _WebSearchResultsPageState extends State<WebSearchResultsPage> {
             );
           }
           final data = snap.data!;
-          if (data.hits.isEmpty) {
+          if (data.hits.isEmpty && data.announcements.isEmpty) {
             return const Center(child: Text('Ничего не найдено'));
           }
           return RefreshIndicator(
             onRefresh: _reload,
-            child: ListView.separated(
-              itemCount: data.hits.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
-              itemBuilder: (context, i) {
-                final h = data.hits[i];
-                return ListTile(
-                  leading: const Icon(Icons.article_outlined),
-                  title: Text(
-                    h.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                if (data.hits.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: Text('Тем или постов не найдено')),
+                  )
+                else
+                  for (final h in data.hits) ...[
+                    ListTile(
+                      leading: const Icon(Icons.article_outlined),
+                      title: Text(
+                        h.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle:
+                          (h.snippet.isNotEmpty || h.meta.isNotEmpty)
+                              ? Text(
+                                [
+                                  if (h.snippet.isNotEmpty) h.snippet,
+                                  if (h.meta.isNotEmpty) h.meta,
+                                ].join('\n'),
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                              )
+                              : null,
+                      onTap: () => openLink(context, h.url),
+                    ),
+                    const Divider(height: 1),
+                  ],
+                if (data.announcements.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 16, 12, 24),
+                    child: Card(
+                      child: ExpansionTile(
+                        leading: const Icon(Icons.campaign_outlined),
+                        title: Text(
+                          'Объявления сайта (${data.announcements.length})',
+                        ),
+                        children: [
+                          for (final a in data.announcements)
+                            ListTile(
+                              dense: true,
+                              title: Text(a.title),
+                              onTap: () => openLink(context, a.url),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
-                  subtitle: h.snippet.isEmpty ? null : Text(h.snippet),
-                  onTap: () => openLink(context, h.url),
-                );
-              },
+              ],
             ),
           );
         },

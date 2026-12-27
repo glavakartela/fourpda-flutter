@@ -603,6 +603,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
   StreamSubscription<AppNotification>? _notifSub;
+  final Map<String, Widget> _cachedPages = {};
 
   @override
   void initState() {
@@ -618,6 +619,14 @@ class _HomeShellState extends State<HomeShell> {
         ),
       );
     });
+  }
+
+  @override
+  void didUpdateWidget(HomeShell old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.session.client, widget.session.client)) {
+      _cachedPages.clear();
+    }
   }
 
   @override
@@ -670,25 +679,37 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Widget _page(String id) {
-    final c = widget.session.client;
-    final auth = widget.session.authenticated;
-    return switch (id) {
-      'home' => NewsPage(client: c),
-      'forum' => ForumIndexPage(client: c),
-      'favorites' => FavoritesPage(client: c, web: widget.session.web),
-      'qms' => QmsPage(
-        client: c,
-        authenticated: auth,
-        onLogin: widget.onLogout,
-      ),
-      'profile' => ProfilePage(
-        client: c,
-        authenticated: auth,
-        web: widget.session.web,
-        onLogout: widget.onLogout,
-      ),
-      _ => Center(child: Text('«${_meta(id).label}»: скоро')),
-    };
+    return _cachedPages.putIfAbsent(id, () {
+      final c = widget.session.client;
+      final auth = widget.session.authenticated;
+      return switch (id) {
+        'home' => NewsPage(client: c),
+        'forum' => ForumIndexPage(client: c),
+        'favorites' => FavoritesPage(client: c, web: widget.session.web),
+        'qms' => QmsPage(
+          client: c,
+          authenticated: auth,
+          onLogin: widget.onLogout,
+        ),
+        'profile' => ProfilePage(
+          client: c,
+          authenticated: auth,
+          web: widget.session.web,
+          onLogout: widget.onLogout,
+        ),
+        _ => Center(child: Text('«${_meta(id).label}»: скоро')),
+      };
+    });
+  }
+
+  Widget _tabBody(List<DockItem> items, int index) {
+    _page(items[index].id);
+    return IndexedStack(
+      index: index,
+      children: [
+        for (final it in items) _cachedPages[it.id] ?? const SizedBox.shrink(),
+      ],
+    );
   }
 
   int _badgeCount(String id) {
@@ -798,7 +819,7 @@ class _HomeShellState extends State<HomeShell> {
 
                   String label(DockItem it) => it.label ?? _meta(it.id).label;
                   void select(int i) => setState(() => _index = i);
-                  final body = Expanded(child: _page(items[index].id));
+                  final body = Expanded(child: _tabBody(items, index));
 
                   if (p.vertical) {
                     final rail = NavigationRail(

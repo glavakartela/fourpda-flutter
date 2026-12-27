@@ -7,6 +7,7 @@ import 'package:fourpda_protocol/fourpda_protocol.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'main.dart' show QmsDialogsPage;
 import 'pages/favorites.dart';
 import 'pages/forum.dart';
 import 'pages/news.dart';
@@ -43,14 +44,17 @@ class ClientScope extends InheritedWidget {
 /// приводятся к полному https-адресу 4PDA.
 String normalizeImageUrl(String url) => siteImageUrl(url) ?? url.trim();
 
-/// Заголовки для запросов картинок на хосты 4PDA: Referer и (если вошли)
-/// куки сессии, чтобы открывались закрытые для гостей вложения.
+/// Заголовки для запросов картинок на хосты 4PDA: Referer и (для приватных
+/// вложений вне `/s/` и `/static/`) куки сессии.
 Map<String, String>? imageHeaders(String url, {WebSession? web}) {
-  final h = Uri.tryParse(url)?.host ?? '';
+  final uri = Uri.tryParse(url);
+  final h = uri?.host ?? '';
   if (!isFourpdaHost(h)) return null;
+  final path = uri?.path ?? '';
+  final isPublicCdn = path.startsWith('/s/') || path.startsWith('/static/');
   return {
     'Referer': 'https://4pda.to/',
-    if (web != null)
+    if (web != null && !isPublicCdn)
       'Cookie': 'member_id=${web.memberId}; pass_hash=${web.passHash}',
   };
 }
@@ -200,6 +204,28 @@ Future<void> openLink(BuildContext context, String url) async {
                     client: client,
                     web: web,
                     initialTab: FavoritesTab.mentions,
+                  ),
+                ),
+          ),
+        );
+        return;
+      }
+    case LinkKind.qmsContact:
+      if (client != null && link.id > 0) {
+        nav.push(
+          MaterialPageRoute<void>(
+            builder:
+                (_) => QmsDialogsPage(
+                  client: client,
+                  contact: QmsContact(
+                    memberId: link.id,
+                    nick: 'QMS #${link.id}',
+                    group: 0,
+                    avatarUrl: '',
+                    lastActivity: 0,
+                    lastMessageTime: 0,
+                    unread: 0,
+                    dialogs: const [],
                   ),
                 ),
           ),

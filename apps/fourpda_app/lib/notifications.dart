@@ -127,6 +127,8 @@ class NotificationCenter extends ChangeNotifier {
     _checking = true;
     try {
       await _checkQms(s);
+      await _checkProtocolFavorites(s);
+      await _checkProtocolMentions(s);
       if (s.web != null) {
         await Future.wait([_checkMentions(s.web!), _checkFavorites(s.web!)]);
       }
@@ -137,6 +139,58 @@ class NotificationCenter extends ChangeNotifier {
     } finally {
       _checking = false;
     }
+  }
+
+  Future<void> _checkProtocolFavorites(Session s) async {
+    try {
+      final favs = await s.client.memberFavorites();
+      var unread = 0;
+      for (final f in favs) {
+        if (f.unread) unread++;
+        final sig = '${f.lastTime}|${f.lastAuthor}|${f.unread}';
+        final prev = _knownFavSig[f.topicId];
+        _knownFavSig[f.topicId] = sig;
+        if (prev != null && prev != sig && f.unread && _baselineDone) {
+          _emit(
+            AppNotification(
+              id: 'pfav_${f.topicId}_${f.lastTime}',
+              kind: AppNotificationKind.favorite,
+              title: 'Обновление в избранном',
+              body:
+                  f.lastAuthor.isNotEmpty
+                      ? '${f.title} (${f.lastAuthor})'
+                      : f.title,
+              time: DateTime.now(),
+              topicId: f.topicId,
+            ),
+          );
+        }
+      }
+      if (unread > _unreadFavorites) _unreadFavorites = unread;
+    } catch (_) {}
+  }
+
+  Future<void> _checkProtocolMentions(Session s) async {
+    try {
+      final list = await s.client.memberMentions();
+      for (final m in list) {
+        final key = 'mn:${m.topicId}:${m.postId}:${m.time}';
+        final isNew = _knownMentionKeys.add(key);
+        if (isNew && _baselineDone) {
+          _emit(
+            AppNotification(
+              id: 'pmention_$key',
+              kind: AppNotificationKind.mention,
+              title: 'Вас упомянули на форуме',
+              body: m.author.isNotEmpty ? '${m.author}: ${m.title}' : m.title,
+              time: DateTime.now(),
+              topicId: m.topicId > 0 ? m.topicId : null,
+              postId: m.postId > 0 ? m.postId : null,
+            ),
+          );
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _checkQms(Session s) async {

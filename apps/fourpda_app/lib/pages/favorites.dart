@@ -10,9 +10,9 @@ import 'topic.dart';
 enum FavoritesTab { favorites, mentions }
 
 /// Избранное и упоминания внутри приложения:
-/// - вкладка «Избранное»: серверное избранное 4PDA (`act=fav`), протокольные
-///   закладки (`mb`) и локальные звёздочки на устройстве;
-/// - вкладка «Упоминания»: упоминания с сайта (`act=mentions`) и системные
+/// - вкладка «Избранное»: серверное избранное по протоколу (`mf`) и с сайта
+///   (`act=fav`), протокольные закладки (`mb`) и локальные звёздочки;
+/// - вкладка «Упоминания»: упоминания (`mn` / `act=mentions`) и системные
 ///   оповещения 4PDA из QMS.
 class FavoritesPage extends StatefulWidget {
   const FavoritesPage({
@@ -35,12 +35,10 @@ class _FavoritesPageState extends State<FavoritesPage> {
   List<WebFavoriteItem> _serverFavs = const [];
   List<ServerBookmark> _bookmarks = const [];
   bool _favsLoading = false;
-  String? _favsNote;
 
   List<WebMentionItem> _mentions = const [];
   List<QmsMessage> _systemAlerts = const [];
   bool _mentionsLoading = false;
-  String? _mentionsNote;
 
   WebSession? get _web => widget.web ?? ClientScope.webOf(context);
   bool _loadedOnce = false;
@@ -56,57 +54,111 @@ class _FavoritesPageState extends State<FavoritesPage> {
   }
 
   Future<void> _loadFavorites() async {
-    setState(() {
-      _favsLoading = true;
-      _favsNote = null;
-    });
+    setState(() => _favsLoading = true);
     final web = _web;
-    List<WebFavoriteItem> webItems = const [];
+    final merged = <WebFavoriteItem>[];
+    final seenTopics = <int>{};
+    final seenForums = <int>{};
     List<ServerBookmark> bm = const [];
-    String? note;
 
+    // 1. Нативное избранное по протоколу (`mf`): не зависит от веб-куки.
+    try {
+      final protoFavs = await widget.client.memberFavorites();
+      for (final f in protoFavs) {
+        if (seenTopics.add(f.topicId)) {
+          merged.add(
+            WebFavoriteItem(
+              topicId: f.topicId,
+              forumId: 0,
+              title: f.title,
+              subtitle: f.description,
+              lastAuthor: f.lastAuthor,
+              lastTime: f.lastTime > 0 ? fmtAgo(f.lastTime) : '',
+              unread: f.unread,
+              pinned: f.pinned,
+              isForum: false,
+            ),
+          );
+        }
+      }
+    } catch (_) {}
+
+    // 2. Серверное избранное с сайта (`act=fav`), если веб-куки приняты.
     if (web != null) {
       try {
         final page = await fetchWebFavorites(web);
-        webItems = page.items;
-        if (!page.loggedIn && webItems.isEmpty) {
-          note = 'Сервер не принял веб-сессию для избранного.';
+        if (page.loggedIn) {
+          for (final f in page.items) {
+            if (f.isForum) {
+              if (seenForums.add(f.forumId)) merged.add(f);
+            } else if (seenTopics.add(f.topicId)) {
+              merged.add(f);
+            }
+          }
         }
-      } catch (e) {
-        note = 'Не удалось загрузить избранное с сервера: $e';
-      }
+      } catch (_) {}
     }
 
+    // 3. Закладки 4PDA (`mb`).
     try {
       bm = await widget.client.serverBookmarks();
     } catch (_) {}
 
     if (!mounted) return;
     setState(() {
-      _serverFavs = webItems;
+      _serverFavs = merged;
       _bookmarks = bm;
-      _favsNote = note;
       _favsLoading = false;
     });
   }
 
   Future<void> _loadMentions() async {
     final web = _web;
-    setState(() {
-      _mentionsLoading = true;
-      _mentionsNote = null;
-    });
-    List<WebMentionItem> items = const [];
+    setState(() => _mentionsLoading = true);
+    final items = <WebMentionItem>[];
+    final seen = <String>{};
     List<QmsMessage> alerts = const [];
-    String? note;
 
+    // 1. Протокольные упоминания (`mn`).
+    try {
+      final proto = await widget.client.memberMentions();
+      for (final m in proto) {
+        final url =
+            m.postId > 0
+                ? topicUrl(topicId: m.topicId, postId: m.postId)
+                : m.topicId > 0
+                ? topicUrl(topicId: m.topicId)
+                : '';
+        if (url.isNotEmpty && seen.add('$url|${m.title}')) {
+          items.add(
+            WebMentionItem(
+              postId: m.postId,
+              topicId: m.topicId,
+              title: m.title,
+              url: url,
+              authorId: 0,
+              authorNick: m.author,
+              date: m.time > 0 ? fmtAgo(m.time) : '',
+              snippet: '',
+              unread: false,
+            ),
+          );
+        }
+      }
+    } catch (_) {}
+
+    // 2. Упоминания с сайта (`act=mentions`), если веб-куки приняты.
     if (web != null) {
       try {
         final page = await fetchWebMentions(web);
-        items = page.items;
-      } catch (e) {
-        note = '$e';
-      }
+        if (page.loggedIn) {
+          for (final m in page.items) {
+            if (seen.add('${m.url}|${m.title}')) items.add(m);
+          }
+        }
+      } catch (_) {}
+
+      // 3. Системные оповещения 4PDA из QMS.
       try {
         final contacts = await widget.client.qmsContacts();
         for (final c in contacts) {
@@ -126,7 +178,6 @@ class _FavoritesPageState extends State<FavoritesPage> {
     setState(() {
       _mentions = items;
       _systemAlerts = alerts;
-      _mentionsNote = note;
       _mentionsLoading = false;
     });
   }
@@ -193,7 +244,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
               if (_favsLoading) const LinearProgressIndicator(),
-              if (web != null && _serverFavs.isNotEmpty) ...[
+              if (_serverFavs.isNotEmpty) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                   child: Text(
@@ -266,14 +317,6 @@ class _FavoritesPageState extends State<FavoritesPage> {
                     },
                   ),
               ],
-              if (_favsNote != null && _serverFavs.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                  child: Text(
-                    _favsNote!,
-                    style: t.textTheme.bodySmall?.copyWith(color: cs.outline),
-                  ),
-                ),
               if (local.isNotEmpty) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
@@ -334,7 +377,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
                   child: Center(
                     child: Text(
                       web == null
-                          ? 'Откройте любую тему и нажмите ☆, чтобы добавить её сюда, либо войдите в аккаунт для синхронизации избранного.'
+                          ? 'Откройте любую тему и нажмите ☆, чтобы добавить её сюда, либо войдите в аккаунт.'
                           : 'Избранное пока пусто. Откройте тему и нажмите ☆ в заголовке.',
                       textAlign: TextAlign.center,
                       style: t.textTheme.bodyMedium?.copyWith(
@@ -430,7 +473,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
               ListTile(
                 leading: const Icon(Icons.notifications_outlined),
                 title: Text(
-                  a.text.replaceAll(RegExp(r'\[/?[^\]]+\]'), ''),
+                  htmlUnescape(a.text.replaceAll(RegExp(r'\[/?[^\]]+\]'), '')),
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -442,7 +485,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
               padding: const EdgeInsets.all(32),
               child: Center(
                 child: Text(
-                  _mentionsNote ?? 'Упоминаний пока нет.',
+                  'Упоминаний пока нет.',
                   textAlign: TextAlign.center,
                   style: t.textTheme.bodyMedium?.copyWith(color: cs.outline),
                 ),

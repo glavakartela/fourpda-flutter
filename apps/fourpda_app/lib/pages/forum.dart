@@ -36,11 +36,18 @@ class _ForumIndexPageState extends State<ForumIndexPage> {
     } catch (_) {}
   }
 
-  void _open(ForumIndexEntry e) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => ForumPage(client: widget.client, id: e.id, title: e.name),
-    ),
-  );
+  void _open(ForumIndexEntry e) {
+    if (e.link.isNotEmpty) {
+      openLink(context, e.link);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder:
+            (_) => ForumPage(client: widget.client, id: e.id, title: e.name),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
