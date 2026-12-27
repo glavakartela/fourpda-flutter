@@ -1,0 +1,1228 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'bbcode.dart';
+import 'topic_web.dart'
+    show htmlPlainText, htmlToBb, htmlUnescape, parseHtmlFragment;
+
+/// Чтение страниц и вложений сайта 4pda.to.
+///
+/// При передаче [WebSession] куки `member_id` и `pass_hash` отправляются
+/// только на хосты 4PDA. Заголовок User-Agent не подменяется под браузер,
+/// чтобы Cloudflare не включал JS-челлендж.
+
+class WebSession {
+  const WebSession(this.memberId, this.passHash);
+  final int memberId;
+  final String passHash;
+}
+
+class WebPage {
+  const WebPage(this.status, this.html, this.finalUrl);
+  final int status;
+  final String html;
+  final String finalUrl;
+
+  /// На странице для вошедшего есть ссылка выхода.
+  bool get loggedIn => pageLooksLoggedIn(html);
+}
+
+class DownloadedFile {
+  const DownloadedFile({
+    required this.status,
+    required this.bytes,
+    required this.contentType,
+    required this.filename,
+    required this.finalUrl,
+  });
+
+  final int status;
+  final Uint8List bytes;
+  final String contentType;
+  final String filename;
+  final String finalUrl;
+
+  bool get ok => status == 200 && bytes.isNotEmpty;
+  bool get isImage => contentType.toLowerCase().startsWith('image/');
+  bool get isText =>
+      contentType.toLowerCase().startsWith('text/') ||
+      contentType.toLowerCase().contains('json') ||
+      contentType.toLowerCase().contains('xml');
+}
+
+bool pageLooksLoggedIn(String html) =>
+    html.contains('action=logout') ||
+    html.contains('act=auth&amp;action=logout');
+
+bool isFourpdaHost(String host) {
+  final h = host.toLowerCase();
+  return h == '4pda.to' ||
+      h.endsWith('.4pda.to') ||
+      h == '4pda.ru' ||
+      h.endsWith('.4pda.ru');
+}
+
+Uri _normalizeUri(String url) {
+  var u = url.trim();
+  if (u.startsWith('//')) u = 'https:$u';
+  if (u.startsWith('/')) u = 'https://4pda.to$u';
+  var uri = Uri.parse(u);
+  if (uri.scheme == 'http' && isFourpdaHost(uri.host)) {
+    uri = uri.replace(scheme: 'https');
+  }
+  return uri;
+}
+
+/// Скачать сырые байты со страницы 4PDA с поддержкой редиректов, куки и
+/// повторной попытки при временной сетевой ошибке.
+Future<
+  ({
+    int status,
+    Uint8List bytes,
+    String contentType,
+    String? disposition,
+    String finalUrl,
+  })
+>
+_fetchRaw(
+  WebSession? s,
+  String url, {
+  Duration timeout = const Duration(seconds: 20),
+  String? referer,
+}) async {
+  Object? lastError;
+  for (var attempt = 0; attempt < 2; attempt++) {
+    var uri = _normalizeUri(url);
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      for (var hop = 0; hop < 8; hop++) {
+        if ((uri.scheme != 'https' && uri.scheme != 'http') ||
+            !isFourpdaHost(uri.host)) {
+          throw ArgumentError('запрещённый адрес: $uri');
+        }
+        final req = await client.getUrl(uri).timeout(timeout);
+        req.followRedirects = false;
+        req.headers.set(HttpHeaders.acceptLanguageHeader, 'ru,en;q=0.5');
+        if (referer != null) {
+          req.headers.set(HttpHeaders.refererHeader, referer);
+        }
+        if (s != null) {
+          req.headers.set(
+            HttpHeaders.cookieHeader,
+            'member_id=${s.memberId}; pass_hash=${s.passHash}',
+          );
+        }
+        final res = await req.close().timeout(timeout);
+        final b = BytesBuilder(copy: false);
+        await for (final d in res.timeout(timeout)) {
+          b.add(d);
+        }
+        final bytes = b.takeBytes();
+        final loc = res.headers.value(HttpHeaders.locationHeader);
+        if (res.statusCode >= 300 && res.statusCode < 400 && loc != null) {
+          var next = uri.resolve(loc);
+          if (next.scheme == 'http' && isFourpdaHost(next.host)) {
+            next = next.replace(scheme: 'https');
+          }
+          uri = next;
+          continue;
+        }
+        return (
+          status: res.statusCode,
+          bytes: bytes,
+          contentType: res.headers.value(HttpHeaders.contentTypeHeader) ?? '',
+          disposition: res.headers.value('content-disposition'),
+          finalUrl: uri.toString(),
+        );
+      }
+      throw const HttpException('слишком много перенаправлений');
+    } on ArgumentError {
+      rethrow;
+    } on Object catch (e) {
+      lastError = e;
+      if (attempt == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        continue;
+      }
+      rethrow;
+    } finally {
+      client.close(force: true);
+    }
+  }
+  throw lastError ?? const HttpException('ошибка загрузки');
+}
+
+/// Скачать HTML-страницу 4PDA. Куки отправляются, только если передан [s].
+Future<WebPage> fetchWebPage(
+  WebSession? s,
+  String url, {
+  Duration timeout = const Duration(seconds: 20),
+}) async {
+  final r = await _fetchRaw(s, url, timeout: timeout);
+  return WebPage(r.status, decodeWebBody(r.bytes, r.contentType), r.finalUrl);
+}
+
+/// Скачать вложение (картинку или файл) с 4PDA.
+///
+/// Если сайт отдал промежуточную HTML-страницу скачивания
+/// (`/forum/dl/post/<id>/<name>`), автоматически извлекает прямую ссылку
+/// `index.php?act=attach&id=...&dlsess=...` и скачивает сам файл.
+Future<DownloadedFile> downloadAttachment(
+  WebSession? s,
+  String url, {
+  String fallbackName = '',
+  Duration timeout = const Duration(seconds: 30),
+}) async {
+  var r = await _fetchRaw(
+    s,
+    url,
+    timeout: timeout,
+    referer: 'https://4pda.to/',
+  );
+  if (r.status == 200 && r.contentType.toLowerCase().contains('text/html')) {
+    final html = decodeWebBody(r.bytes, r.contentType);
+    final direct = extractDirectAttachUrl(html);
+    if (direct != null) {
+      r = await _fetchRaw(s, direct, timeout: timeout, referer: r.finalUrl);
+    }
+  }
+  final name = _extractFilename(r.disposition, r.finalUrl, fallbackName);
+  return DownloadedFile(
+    status: r.status,
+    bytes: r.bytes,
+    contentType: r.contentType,
+    filename: name,
+    finalUrl: r.finalUrl,
+  );
+}
+
+/// Извлекает прямую ссылку скачивания (`act=attach&...&dlsess=...`) со
+/// страницы вложения 4PDA.
+String? extractDirectAttachUrl(String html) {
+  final m = RegExp(
+    r'''(?:href|src)\s*=\s*["']([^"']*index\.php\?[^"']*act=attach[^"']*dlsess=[^"']+)["']''',
+    caseSensitive: false,
+  ).firstMatch(html);
+  if (m == null) return null;
+  final raw = htmlUnescape(m.group(1)!).trim();
+  if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+  if (raw.startsWith('//')) return 'https:$raw';
+  if (raw.startsWith('/')) return 'https://4pda.to$raw';
+  return 'https://4pda.to/forum/$raw';
+}
+
+String _extractFilename(String? disposition, String url, String fallback) {
+  if (disposition != null) {
+    final star = RegExp(
+      r"filename\*\s*=\s*(?:UTF-8|utf-8)''([^;\s]+)",
+    ).firstMatch(disposition);
+    if (star != null) {
+      try {
+        return Uri.decodeComponent(star.group(1)!);
+      } catch (_) {}
+    }
+    final q = RegExp(r'filename\s*=\s*"([^"]+)"').firstMatch(disposition);
+    if (q != null && q.group(1)!.trim().isNotEmpty) return q.group(1)!.trim();
+    final plain = RegExp(r'filename\s*=\s*([^;\s]+)').firstMatch(disposition);
+    if (plain != null && plain.group(1)!.trim().isNotEmpty) {
+      return plain.group(1)!.trim();
+    }
+  }
+  if (fallback.trim().isNotEmpty) return fallback.trim();
+  final uri = Uri.tryParse(url);
+  if (uri != null && uri.pathSegments.isNotEmpty) {
+    final last = uri.pathSegments.last.trim();
+    if (last.isNotEmpty && last != 'index.php') {
+      try {
+        return Uri.decodeComponent(last);
+      } catch (_) {
+        return last;
+      }
+    }
+  }
+  return 'attachment';
+}
+
+/// Тело ответа по `charset` из Content-Type: utf-8 как есть, иначе (как у
+/// страниц форума) windows-1251.
+String decodeWebBody(List<int> bytes, String? contentType) {
+  final cs =
+      RegExp(
+        r'charset=([\w-]+)',
+        caseSensitive: false,
+      ).firstMatch(contentType ?? '')?.group(1)?.toLowerCase();
+  if (cs == 'utf-8' || cs == 'utf8') {
+    return utf8.decode(bytes, allowMalformed: true);
+  }
+  return decodeCp1251(bytes);
+}
+
+/// windows-1251 -> строка (в dart:convert такой кодировки нет).
+String decodeCp1251(List<int> bytes) {
+  final sb = StringBuffer();
+  for (final b in bytes) {
+    sb.writeCharCode(b < 0x80 ? b : _cp1251High.codeUnitAt(b - 0x80));
+  }
+  return sb.toString();
+}
+
+const String _cp1251High =
+    'ЂЃ‚ѓ„…†‡€‰Љ‹ЊЌЋЏђ‘’“”•–—\uFFFD™љ›њќћџ\u00A0ЎўЈ¤Ґ¦§Ё©Є«¬\u00AD®Ї°±Ііґµ¶·ё№є»јЅѕїАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюя';
+
+// ------------------------------------------------------------------ профиль
+
+class WebDevice {
+  const WebDevice(this.name, this.url, this.note);
+  final String name, url, note;
+}
+
+class WebAward {
+  const WebAward(
+    this.title,
+    this.description,
+    this.date,
+    this.count, [
+    this.url = '',
+  ]);
+  final String title, description, date, url;
+  final int count;
+}
+
+class WebContact {
+  const WebContact(this.label, this.url);
+  final String label, url;
+}
+
+/// Профиль со страницы `index.php?showuser=ID`.
+class WebProfile {
+  const WebProfile({
+    required this.nick,
+    required this.title,
+    required this.group,
+    required this.avatarUrl,
+    required this.gender,
+    required this.city,
+    required this.registered,
+    required this.lastVisit,
+    required this.warnings,
+    required this.localTime,
+    required this.karma,
+    required this.sitePosts,
+    required this.siteComments,
+    required this.reputation,
+    required this.topics,
+    required this.forumPosts,
+    required this.devices,
+    required this.contacts,
+    required this.about,
+    required this.awards,
+  });
+
+  final String nick, title, group, avatarUrl, gender, city;
+  final String registered, lastVisit, warnings, localTime;
+  final int? karma, sitePosts, siteComments, reputation, topics, forumPosts;
+  final List<WebDevice> devices;
+  final List<WebContact> contacts;
+  final String about;
+  final List<WebAward> awards;
+
+  /// Разбор HTML страницы профиля. Возвращает null, если это не профиль.
+  static WebProfile? parse(String html) {
+    final nickM = RegExp(r'<h1>(.*?)</h1>', dotAll: true).firstMatch(html);
+    if (nickM == null || !html.contains('user-box')) return null;
+    String t(String? s) => _text(s ?? '');
+    final afterH1 = html.substring(nickM.end);
+    final title = RegExp(
+      r'^\s*<span class="title">(.*?)</span>',
+      dotAll: true,
+    ).firstMatch(afterH1)?.group(1);
+    final group = RegExp(
+      r'<h2>(.*?)</h2>',
+      dotAll: true,
+    ).firstMatch(afterH1)?.group(1);
+    final avatar = RegExp(
+      r'<div class="photo">\s*<img src="(.*?)"',
+      dotAll: true,
+    ).firstMatch(html)?.group(1);
+    final pairs = _pairs(html);
+
+    String? block(String heading) => RegExp(
+      '<h3>$heading</h3>(.*?)</ul>',
+      dotAll: true,
+    ).firstMatch(html)?.group(1);
+    final site = _pairs(block('Сайт:') ?? '');
+    final forum = _pairs(block('Форум:') ?? '');
+    int? n(String? s) =>
+        s == null ? null : int.tryParse(s.replaceAll(RegExp(r'\s'), ''));
+
+    final gender = RegExp(
+      r'<span class="title">(Мужчина|Женщина)</span>',
+    ).firstMatch(html)?.group(1);
+
+    final devices = <WebDevice>[];
+    final devList = RegExp(
+      r'id="user-profile-\d+-device-list">(.*?)</ul>',
+      dotAll: true,
+    ).firstMatch(html)?.group(1);
+    if (devList != null) {
+      for (final m in RegExp(
+        r'<li>\s*<a href="(.*?)"[^>]*>(.*?)</a>\s*(?:\((.*?)\))?\s*</li>',
+        dotAll: true,
+      ).allMatches(devList)) {
+        devices.add(
+          WebDevice(t(m.group(2)), _unescape(m.group(1)!), t(m.group(3))),
+        );
+      }
+    }
+
+    final contacts = <WebContact>[];
+    final social = RegExp(
+      r'<ul class="social-link">(.*?)</ul>',
+      dotAll: true,
+    ).firstMatch(html)?.group(1);
+    if (social != null) {
+      for (final m in RegExp(
+        r'<a href="(.*?)"[^>]*>(.*?)</a>',
+        dotAll: true,
+      ).allMatches(social)) {
+        contacts.add(WebContact(t(m.group(2)), _unescape(m.group(1)!)));
+      }
+    }
+
+    final awards = <WebAward>[];
+    for (final m in RegExp(
+      r'<a class="showuser-reward".*?</a>',
+      dotAll: true,
+    ).allMatches(html)) {
+      final a = m.group(0)!;
+      awards.add(
+        WebAward(
+          t(
+            RegExp(
+              r'class="reward-title"[^>]*>(.*?)</h3>',
+              dotAll: true,
+            ).firstMatch(a)?.group(1),
+          ),
+          t(
+            RegExp(
+              r'class="reward-desc"[^>]*>(.*?)</div>',
+              dotAll: true,
+            ).firstMatch(a)?.group(1),
+          ),
+          t(
+            RegExp(
+              r'class="reward-date"[^>]*>(.*?)</div>',
+              dotAll: true,
+            ).firstMatch(a)?.group(1),
+          ),
+          int.tryParse(
+                RegExp(
+                      r'class="reward-count"[^>]*>(\d+)</div>',
+                    ).firstMatch(a)?.group(1) ??
+                    '1',
+              ) ??
+              1,
+          _awardUrl(a),
+        ),
+      );
+    }
+
+    return WebProfile(
+      nick: t(nickM.group(1)),
+      title: t(title),
+      group: t(group),
+      avatarUrl: _unescape(avatar ?? ''),
+      gender: gender ?? '',
+      city: pairs['Город:'] ?? '',
+      registered: pairs['Регистрация:'] ?? '',
+      lastVisit: pairs['Последнее посещение:'] ?? '',
+      warnings: pairs['Предупреждения:'] ?? '',
+      localTime: pairs['Время у юзера:'] ?? '',
+      karma: n(site['Карма:']),
+      sitePosts: n(site['Постов:']),
+      siteComments: n(site['Комментов:']),
+      reputation: n(forum['Репутация:']),
+      topics: n(forum['Тем:']),
+      forumPosts: n(forum['Постов:']),
+      devices: devices,
+      contacts: contacts,
+      about: t(
+        RegExp(
+          r'<div class="div-custom-about">(.*?)</div>',
+          dotAll: true,
+        ).firstMatch(html)?.group(1),
+      ),
+      awards: awards,
+    );
+  }
+}
+
+// ---------------------------------------------------------------- репутация
+
+class WebReputationEntry {
+  const WebReputationEntry({
+    required this.id,
+    required this.authorId,
+    required this.authorNick,
+    required this.whereTitle,
+    required this.whereUrl,
+    required this.reason,
+    required this.isPositive,
+    required this.iconUrl,
+    required this.date,
+  });
+
+  final int id, authorId;
+  final String authorNick, whereTitle, whereUrl, reason, iconUrl, date;
+  final bool? isPositive;
+}
+
+class WebReputationPage {
+  const WebReputationPage({
+    required this.title,
+    required this.offset,
+    required this.pageSize,
+    required this.totalPages,
+    required this.entries,
+  });
+
+  final String title;
+  final int offset, pageSize, totalPages;
+  final List<WebReputationEntry> entries;
+
+  int get page => offset ~/ pageSize + 1;
+  bool get hasNext => page < totalPages;
+
+  /// Разбор страницы `index.php?act=rep&view=history&mid=ID`.
+  static WebReputationPage? parse(String html, {int offset = 0}) {
+    final rows =
+        RegExp(
+          r'<tr id="rep-row-(\d+)">(.*?)</tr>',
+          dotAll: true,
+        ).allMatches(html).toList();
+    if (rows.isEmpty && !html.contains('ipbtable')) return null;
+
+    final title =
+        _text(
+          RegExp(
+                r'<title>(.*?)</title>',
+                dotAll: true,
+              ).firstMatch(html)?.group(1) ??
+              '',
+        ).replaceAll(RegExp(r'\s*-\s*4PDA\s*$'), '').trim();
+
+    const pageSize = 100;
+    var maxOffset = offset;
+    for (final m in RegExp(r'''act=rep[^"']*?st=(\d+)''').allMatches(html)) {
+      final v = int.tryParse(m.group(1)!) ?? 0;
+      if (v > maxOffset) maxOffset = v;
+    }
+    final totalPages = maxOffset ~/ pageSize + 1;
+
+    final entries = <WebReputationEntry>[];
+    for (final row in rows) {
+      final id = int.tryParse(row.group(1)!) ?? 0;
+      final cells = [
+        for (final c in RegExp(
+          r'<td[^>]*>(.*?)</td>',
+          dotAll: true,
+        ).allMatches(row.group(2)!))
+          c.group(1)!,
+      ];
+      if (cells.length < 5) continue;
+
+      final authorM = RegExp(
+        r'showuser=(\d+)[^>]*>(.*?)</a>',
+        dotAll: true,
+      ).firstMatch(cells[0]);
+      final authorId = int.tryParse(authorM?.group(1) ?? '') ?? 0;
+      final authorNick =
+          authorM != null ? _text(authorM.group(2)!) : _text(cells[0]);
+
+      final whereLink = RegExp(
+        r'href="([^"]+)"[^>]*>(.*?)</a>',
+        dotAll: true,
+      ).firstMatch(cells[1]);
+      final whereUrl =
+          whereLink != null ? _abs4pdaUrl(_unescape(whereLink.group(1)!)) : '';
+      final whereTitle =
+          whereLink != null ? _text(whereLink.group(2)!) : _text(cells[1]);
+
+      final reason = _text(cells[2]);
+      final iconRaw =
+          RegExp(r'<img[^>]+src="([^"]+)"').firstMatch(cells[3])?.group(1) ??
+          '';
+      final iconUrl = _abs4pdaUrl(_unescape(iconRaw));
+      bool? positive;
+      if (iconUrl.contains('as6yyv94W6OwShX3vkKDjype1cLohJOm7mf') ||
+          iconUrl.contains('up') ||
+          iconUrl.contains('plus')) {
+        positive = true;
+      } else if (iconUrl.contains('as6yYDz23HsWsWPr0Lbsa0RAXDSO10s0nTqwgqI') ||
+          iconUrl.contains('down') ||
+          iconUrl.contains('minus')) {
+        positive = false;
+      }
+      final date = _text(cells[4]);
+      entries.add(
+        WebReputationEntry(
+          id: id,
+          authorId: authorId,
+          authorNick: authorNick,
+          whereTitle: whereTitle,
+          whereUrl: whereUrl,
+          reason: reason,
+          isPositive: positive,
+          iconUrl: iconUrl,
+          date: date,
+        ),
+      );
+    }
+    return WebReputationPage(
+      title: title,
+      offset: offset,
+      pageSize: pageSize,
+      totalPages: totalPages,
+      entries: entries,
+    );
+  }
+}
+
+Future<WebReputationPage> fetchReputationPage(
+  WebSession? s,
+  int memberId, {
+  int offset = 0,
+}) async {
+  final url =
+      offset > 0
+          ? 'https://4pda.to/forum/index.php?act=rep&view=history&mid=$memberId&st=$offset'
+          : 'https://4pda.to/forum/index.php?act=rep&view=history&mid=$memberId';
+  final page = await fetchWebPage(s, url);
+  if (page.status != 200) {
+    throw StateError('Сайт ответил HTTP ${page.status}');
+  }
+  final parsed = WebReputationPage.parse(page.html, offset: offset);
+  if (parsed == null) {
+    throw StateError('Не удалось разобрать историю репутации');
+  }
+  return parsed;
+}
+
+// -------------------------------------------------------------------- DevDB
+
+class DevDbSpecRow {
+  const DevDbSpecRow(this.label, this.value);
+  final String label, value;
+}
+
+class DevDbSection {
+  const DevDbSection(this.title, this.rows);
+  final String title;
+  final List<DevDbSpecRow> rows;
+}
+
+class DevDbLink {
+  const DevDbLink(this.title, this.url);
+  final String title, url;
+}
+
+/// Карточка устройства со страницы `https://4pda.to/devdb/<slug>`.
+class WebDevDbDevice {
+  const WebDevDbDevice({
+    required this.name,
+    required this.rating,
+    required this.ratingText,
+    required this.imageUrl,
+    required this.sections,
+    required this.topics,
+  });
+
+  final String name, rating, ratingText, imageUrl;
+  final List<DevDbSection> sections;
+  final List<DevDbLink> topics;
+
+  static WebDevDbDevice? parse(String html) {
+    final h1 =
+        RegExp(
+          r'<h1[^>]*class="product-name"[^>]*>(.*?)</h1>',
+          dotAll: true,
+        ).firstMatch(html) ??
+        RegExp(r'<h1[^>]*>(.*?)</h1>', dotAll: true).firstMatch(html);
+    if (h1 == null) return null;
+    final name = _text(h1.group(1)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+
+    final ratingBlock = RegExp(
+      r'<div class="rating[^"]*">.*?<div class="num">(.*?)</div>.*?<div class="text">(.*?)</div>',
+      dotAll: true,
+    ).firstMatch(html);
+    final rating = _text(ratingBlock?.group(1) ?? '');
+    final ratingText = _text(ratingBlock?.group(2) ?? '');
+
+    final img =
+        RegExp(r'IMG\s*:\s*"(https?://[^"]+)"').firstMatch(html)?.group(1) ??
+        RegExp(
+          r'<meta[^>]+property="og:image"[^>]+content="([^"]+)"',
+        ).firstMatch(html)?.group(1) ??
+        '';
+
+    final sections = <DevDbSection>[];
+    for (final sec in RegExp(
+      r'<div class="specifications-list">\s*<h3 class="specifications-title">(.*?)</h3>(.*?)</div>',
+      dotAll: true,
+    ).allMatches(html)) {
+      final title = _text(sec.group(1)!);
+      final rows = <DevDbSpecRow>[];
+      for (final r in RegExp(
+        r'<dl class="specifications-row[^"]*">\s*<dt>(.*?)</dt>\s*<dd>(.*?)</dd>\s*</dl>',
+        dotAll: true,
+      ).allMatches(sec.group(2)!)) {
+        final k = _text(r.group(1)!).replaceAll(RegExp(r':\s*$'), '').trim();
+        final v = _text(r.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+        if (k.isNotEmpty || v.isNotEmpty) rows.add(DevDbSpecRow(k, v));
+      }
+      if (rows.isNotEmpty) sections.add(DevDbSection(title, rows));
+    }
+
+    // Если подробных секций нет, забираем краткий список характеристик.
+    if (sections.isEmpty) {
+      final rows = <DevDbSpecRow>[];
+      for (final r in RegExp(
+        r'<dl class="specifications-row[^"]*">\s*<dt>(.*?)</dt>\s*<dd>(.*?)</dd>\s*</dl>',
+        dotAll: true,
+      ).allMatches(html)) {
+        final k = _text(r.group(1)!).replaceAll(RegExp(r':\s*$'), '').trim();
+        final v = _text(r.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+        if (k.isNotEmpty || v.isNotEmpty) rows.add(DevDbSpecRow(k, v));
+      }
+      if (rows.isNotEmpty) sections.add(DevDbSection('Характеристики', rows));
+    }
+
+    final topics = <DevDbLink>[];
+    final seenUrls = <String>{};
+    for (final m in RegExp(
+      r'<a[^>]+href="(https?://4pda\.(?:to|ru)/forum/index\.php\?showtopic=\d+[^"]*)"[^>]*>(.*?)</a>',
+      dotAll: true,
+    ).allMatches(html)) {
+      final url = _unescape(m.group(1)!);
+      final title = _text(m.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (title.isNotEmpty && seenUrls.add(url)) {
+        topics.add(DevDbLink(title, url));
+      }
+    }
+
+    return WebDevDbDevice(
+      name: name,
+      rating: rating,
+      ratingText: ratingText,
+      imageUrl: _unescape(img),
+      sections: sections,
+      topics: topics,
+    );
+  }
+}
+
+Future<WebDevDbDevice> fetchDevDbDevice(WebSession? s, String url) async {
+  final page = await fetchWebPage(s, url);
+  if (page.status != 200) {
+    throw StateError('Сайт ответил HTTP ${page.status}');
+  }
+  final dev = WebDevDbDevice.parse(page.html);
+  if (dev == null) {
+    throw StateError('Не удалось разобрать карточку устройства');
+  }
+  return dev;
+}
+
+// -------------------------------------------------- избранное и упоминания
+
+class WebFavoriteItem {
+  const WebFavoriteItem({
+    required this.topicId,
+    required this.forumId,
+    required this.title,
+    required this.subtitle,
+    required this.lastAuthor,
+    required this.lastTime,
+    required this.unread,
+    required this.pinned,
+    required this.isForum,
+  });
+
+  final int topicId, forumId;
+  final String title, subtitle, lastAuthor, lastTime;
+  final bool unread, pinned, isForum;
+}
+
+class WebFavoritesPage {
+  const WebFavoritesPage({
+    required this.items,
+    required this.loggedIn,
+    required this.hasMore,
+  });
+  final List<WebFavoriteItem> items;
+  final bool loggedIn;
+  final bool hasMore;
+
+  /// Разбор `https://4pda.to/forum/index.php?act=fav`.
+  static WebFavoritesPage parse(String html) {
+    final items = <WebFavoriteItem>[];
+    final seenTopics = <int>{};
+    final seenForums = <int>{};
+
+    // Вариант 1: строки избранного с `data-item-fid` (актуальная разметка 4PDA).
+    final favBlocks =
+        RegExp(
+          r'<(?:tr|div|li)[^>]+data-item-fid="(\d+)"[^>]*>(.*?)</(?:tr|div|li)>',
+          dotAll: true,
+        ).allMatches(html).toList();
+
+    for (final m in favBlocks) {
+      final chunk = m.group(2)!;
+      final item = _parseFavoriteChunk(chunk);
+      if (item == null) continue;
+      if (item.isForum) {
+        if (seenForums.add(item.forumId)) items.add(item);
+      } else {
+        if (seenTopics.add(item.topicId)) items.add(item);
+      }
+    }
+
+    // Вариант 2: табличные строки `<tr>` или блоки `topic_title_post` с `showtopic=`.
+    if (items.isEmpty) {
+      for (final row in RegExp(
+        r'<tr\b[^>]*>(.*?)</tr>',
+        dotAll: true,
+      ).allMatches(html)) {
+        final chunk = row.group(1)!;
+        if (!chunk.contains('showtopic=') && !chunk.contains('showforum=')) {
+          continue;
+        }
+        final item = _parseFavoriteChunk(chunk);
+        if (item == null) continue;
+        if (item.isForum) {
+          if (seenForums.add(item.forumId)) items.add(item);
+        } else {
+          if (seenTopics.add(item.topicId)) items.add(item);
+        }
+      }
+    }
+
+    // Вариант 3: прямые ссылки `showtopic=ID` внутри основного контейнера.
+    if (items.isEmpty) {
+      for (final m in RegExp(
+        r'<a[^>]+href="([^"]*showtopic=(\d+)[^"]*)"[^>]*>(.*?)</a>',
+        dotAll: true,
+      ).allMatches(html)) {
+        final tid = int.tryParse(m.group(2)!) ?? 0;
+        final href = _unescape(m.group(1)!);
+        final title = _text(m.group(3)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+        if (tid <= 0 ||
+            title.isEmpty ||
+            title.length < 2 ||
+            RegExp(r'^\d+$').hasMatch(title) ||
+            href.contains('view=getlastpost') ||
+            href.contains('view=getnewpost')) {
+          continue;
+        }
+        if (seenTopics.add(tid)) {
+          items.add(
+            WebFavoriteItem(
+              topicId: tid,
+              forumId: 0,
+              title: title,
+              subtitle: '',
+              lastAuthor: '',
+              lastTime: '',
+              unread:
+                  html.contains('showtopic=$tid&amp;view=getnewpost') ||
+                  html.contains('showtopic=$tid&view=getnewpost'),
+              pinned: false,
+              isForum: false,
+            ),
+          );
+        }
+      }
+    }
+
+    final hasMore = RegExp(r'''act=fav[^"']*st=\d+''').hasMatch(html);
+    return WebFavoritesPage(
+      items: items,
+      loggedIn: pageLooksLoggedIn(html),
+      hasMore: hasMore,
+    );
+  }
+}
+
+WebFavoriteItem? _parseFavoriteChunk(String chunk) {
+  final topicMatches =
+      RegExp(
+        r'<a[^>]+href="([^"]*showtopic=(\d+)[^"]*)"[^>]*>(.*?)</a>',
+        dotAll: true,
+      ).allMatches(chunk).toList();
+  for (final tm in topicMatches) {
+    final href = _unescape(tm.group(1)!);
+    final tid = int.tryParse(tm.group(2)!) ?? 0;
+    final title = _text(tm.group(3)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (tid <= 0 ||
+        title.isEmpty ||
+        RegExp(r'^\d+$').hasMatch(title) ||
+        href.contains('view=getlastpost') ||
+        href.contains('view=getnewpost')) {
+      continue;
+    }
+    final unread =
+        chunk.contains('view=getnewpost') ||
+        chunk.contains('class="unread"') ||
+        chunk.contains('<b>') ||
+        chunk.contains('<strong>');
+    final pinned =
+        chunk.contains('fav_pin') ||
+        chunk.contains('data-item-pin="1"') ||
+        chunk.contains('Закреп');
+    final lastUserM =
+        RegExp(
+          r'showuser=\d+[^>]*>(.*?)</a>',
+          dotAll: true,
+        ).allMatches(chunk).toList();
+    final lastAuthor = lastUserM.isEmpty ? '' : _text(lastUserM.last.group(1)!);
+    final timeM = RegExp(
+      r'(\d{2}\.\d{2}\.\d{2,4},?\s*\d{2}:\d{2}|(?:Сегодня|Вчера),?\s*\d{2}:\d{2})',
+    ).firstMatch(chunk);
+    final descM = RegExp(
+      r'class="[^"]*desc[^"]*"[^>]*>(.*?)</(?:span|div)>',
+      dotAll: true,
+    ).firstMatch(chunk);
+    return WebFavoriteItem(
+      topicId: tid,
+      forumId: 0,
+      title: title,
+      subtitle: descM == null ? '' : _text(descM.group(1)!),
+      lastAuthor: lastAuthor,
+      lastTime: timeM?.group(1) ?? '',
+      unread: unread,
+      pinned: pinned,
+      isForum: false,
+    );
+  }
+
+  final forumM = RegExp(
+    r'<a[^>]+href="[^"]*showforum=(\d+)[^"]*"[^>]*>(.*?)</a>',
+    dotAll: true,
+  ).firstMatch(chunk);
+  if (forumM != null) {
+    final fid = int.tryParse(forumM.group(1)!) ?? 0;
+    final title =
+        _text(forumM.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (fid > 0 && title.isNotEmpty) {
+      return WebFavoriteItem(
+        topicId: 0,
+        forumId: fid,
+        title: title,
+        subtitle: 'Раздел',
+        lastAuthor: '',
+        lastTime: '',
+        unread: chunk.contains('unread'),
+        pinned: false,
+        isForum: true,
+      );
+    }
+  }
+  return null;
+}
+
+Future<WebFavoritesPage> fetchWebFavorites(
+  WebSession s, {
+  int offset = 0,
+}) async {
+  final url =
+      offset > 0
+          ? 'https://4pda.to/forum/index.php?act=fav&st=$offset'
+          : 'https://4pda.to/forum/index.php?act=fav';
+  final page = await fetchWebPage(s, url);
+  if (page.status != 200) {
+    throw StateError(
+      page.status == 404
+          ? 'Нужна авторизация на сайте (HTTP 404)'
+          : 'Сайт ответил HTTP ${page.status}',
+    );
+  }
+  return WebFavoritesPage.parse(page.html);
+}
+
+class WebMentionItem {
+  const WebMentionItem({
+    required this.postId,
+    required this.topicId,
+    required this.title,
+    required this.url,
+    required this.authorId,
+    required this.authorNick,
+    required this.date,
+    required this.snippet,
+    required this.unread,
+  });
+
+  final int postId, topicId, authorId;
+  final String title, url, authorNick, date, snippet;
+  final bool unread;
+}
+
+class WebMentionsPage {
+  const WebMentionsPage({required this.items, required this.loggedIn});
+  final List<WebMentionItem> items;
+  final bool loggedIn;
+
+  /// Разбор `https://4pda.to/forum/index.php?act=mentions`.
+  static WebMentionsPage parse(String html) {
+    final items = <WebMentionItem>[];
+    final seen = <String>{};
+
+    final blocks =
+        RegExp(
+          r'<(?:div|tr|li)[^>]+class="[^"]*mention[^"]*"[^>]*>(.*?)</(?:div|tr|li)>',
+          dotAll: true,
+        ).allMatches(html).toList();
+
+    Iterable<String> candidates = [for (final b in blocks) b.group(0)!];
+    if (blocks.isEmpty) {
+      candidates = [
+        for (final r in RegExp(
+          r'<tr\b[^>]*>(.*?)</tr>',
+          dotAll: true,
+        ).allMatches(html))
+          r.group(0)!,
+      ];
+    }
+
+    for (final chunk in candidates) {
+      final linkM = RegExp(
+        r'<a[^>]+href="([^"]*(?:findpost|showtopic=|/\d{4}/\d{2}/\d{2}/\d+)[^"]*)"[^>]*>(.*?)</a>',
+        dotAll: true,
+      ).firstMatch(chunk);
+      if (linkM == null) continue;
+      final url = _abs4pdaUrl(_unescape(linkM.group(1)!));
+      final title =
+          _text(linkM.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (title.isEmpty || !seen.add('$url|$title')) continue;
+
+      final tid =
+          int.tryParse(
+            RegExp(r'showtopic=(\d+)').firstMatch(url)?.group(1) ?? '',
+          ) ??
+          0;
+      final pid =
+          int.tryParse(
+            RegExp(r'(?:pid|[?&]p)=(\d+)').firstMatch(url)?.group(1) ?? '',
+          ) ??
+          0;
+      final userM = RegExp(
+        r'showuser=(\d+)[^>]*>(.*?)</a>',
+        dotAll: true,
+      ).firstMatch(chunk);
+      final authorId = int.tryParse(userM?.group(1) ?? '') ?? 0;
+      final authorNick = userM == null ? '' : _text(userM.group(2)!);
+      final timeM = RegExp(
+        r'(\d{2}\.\d{2}\.\d{2,4},?\s*\d{2}:\d{2}|(?:Сегодня|Вчера),?\s*\d{2}:\d{2})',
+      ).firstMatch(chunk);
+      final rawText = _text(chunk).replaceAll(RegExp(r'\s+'), ' ').trim();
+      final snippet =
+          rawText.length > 220 ? '${rawText.substring(0, 220)}…' : rawText;
+
+      items.add(
+        WebMentionItem(
+          postId: pid,
+          topicId: tid,
+          title: title,
+          url: url,
+          authorId: authorId,
+          authorNick: authorNick,
+          date: timeM?.group(1) ?? '',
+          snippet: snippet,
+          unread: chunk.contains('unread') || chunk.contains('new'),
+        ),
+      );
+    }
+
+    return WebMentionsPage(items: items, loggedIn: pageLooksLoggedIn(html));
+  }
+}
+
+Future<WebMentionsPage> fetchWebMentions(WebSession s, {int offset = 0}) async {
+  final url =
+      offset > 0
+          ? 'https://4pda.to/forum/index.php?act=mentions&st=$offset'
+          : 'https://4pda.to/forum/index.php?act=mentions';
+  final page = await fetchWebPage(s, url);
+  if (page.status != 200) {
+    throw StateError(
+      page.status == 404
+          ? 'Нужна авторизация на сайте (HTTP 404)'
+          : 'Сайт ответил HTTP ${page.status}',
+    );
+  }
+  return WebMentionsPage.parse(page.html);
+}
+
+// -------------------------------------------------- поиск и общие страницы
+
+class WebSearchHit {
+  const WebSearchHit({
+    required this.title,
+    required this.url,
+    required this.snippet,
+    required this.meta,
+  });
+
+  final String title, url, snippet, meta;
+}
+
+class WebSearchPageData {
+  const WebSearchPageData({required this.title, required this.hits});
+  final String title;
+  final List<WebSearchHit> hits;
+
+  static WebSearchPageData parse(String html) {
+    final title =
+        _text(
+          RegExp(
+                r'<title>(.*?)</title>',
+                dotAll: true,
+              ).firstMatch(html)?.group(1) ??
+              'Поиск',
+        ).replaceAll(RegExp(r'\s*-\s*4PDA\s*$'), '').trim();
+    final hits = <WebSearchHit>[];
+    final seen = <String>{};
+
+    // Посты (`data-post="ID"`) или темы (`showtopic=ID`) в выдаче поиска.
+    for (final m in RegExp(
+      r'<a[^>]+href="([^"]*(?:showtopic=\d+|act=findpost)[^"]*)"[^>]*>(.*?)</a>',
+      dotAll: true,
+    ).allMatches(html)) {
+      final url = _abs4pdaUrl(_unescape(m.group(1)!));
+      final text = _text(m.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (text.length < 3 ||
+          RegExp(r'^\d+$').hasMatch(text) ||
+          url.contains('view=getlastpost') ||
+          !seen.add(url)) {
+        continue;
+      }
+      hits.add(WebSearchHit(title: text, url: url, snippet: '', meta: ''));
+    }
+    return WebSearchPageData(title: title, hits: hits);
+  }
+}
+
+Future<WebSearchPageData> fetchWebSearch(WebSession? s, String url) async {
+  final page = await fetchWebPage(s, url);
+  if (page.status != 200) {
+    throw StateError(
+      page.status == 403
+          ? 'Поиск на сайте защищён проверкой Cloudflare (HTTP 403)'
+          : 'Сайт ответил HTTP ${page.status}',
+    );
+  }
+  return WebSearchPageData.parse(page.html);
+}
+
+/// Произвольная страница сайта 4PDA (правила, объявления и т. п.),
+/// преобразованная в дерево [BbNode] для показа внутри приложения.
+class WebGenericPage {
+  const WebGenericPage({
+    required this.title,
+    required this.finalUrl,
+    required this.body,
+  });
+
+  final String title, finalUrl;
+  final List<BbNode> body;
+
+  static WebGenericPage parse(String html, String finalUrl) {
+    final title =
+        _text(
+          RegExp(
+                r'<title>(.*?)</title>',
+                dotAll: true,
+              ).firstMatch(html)?.group(1) ??
+              '4PDA',
+        ).replaceAll(RegExp(r'\s*-\s*4PDA\s*$'), '').trim();
+
+    // Пытаемся выделить основной контейнер страницы (правила, статью, ipb-контент).
+    final mainMatch =
+        RegExp(
+          r'<div class="(?:borderwrap|post_body|content-box|article)[^"]*"[^>]*>(.*?)</div>\s*<(?:div id="fo|footer|script)',
+          dotAll: true,
+        ).firstMatch(html) ??
+        RegExp(r'<body[^>]*>(.*?)</body>', dotAll: true).firstMatch(html);
+    final rawHtml = mainMatch?.group(1) ?? html;
+    final cleaned = rawHtml
+        .replaceAll(RegExp(r'<header\b.*?</header>', dotAll: true), '')
+        .replaceAll(RegExp(r'<nav\b.*?</nav>', dotAll: true), '')
+        .replaceAll(RegExp(r'<footer\b.*?</footer>', dotAll: true), '');
+    final nodes = htmlToBb(parseHtmlFragment(cleaned));
+    return WebGenericPage(
+      title: title.isEmpty ? '4PDA' : title,
+      finalUrl: finalUrl,
+      body:
+          nodes.isEmpty
+              ? [BbText(htmlPlainText(parseHtmlFragment(cleaned)))]
+              : nodes,
+    );
+  }
+}
+
+Future<WebGenericPage> fetchGenericSitePage(WebSession? s, String url) async {
+  final page = await fetchWebPage(s, url);
+  if (page.status != 200) {
+    throw StateError('Сайт ответил HTTP ${page.status}');
+  }
+  return WebGenericPage.parse(page.html, page.finalUrl);
+}
+
+// ------------------------------------------------------------------ утилиты
+
+String _abs4pdaUrl(String u) {
+  final t = u.trim();
+  if (t.isEmpty) return '';
+  if (t.startsWith('//')) return 'https:$t';
+  if (t.startsWith('/')) return 'https://4pda.to$t';
+  if (t.startsWith('index.php')) return 'https://4pda.to/forum/$t';
+  return t;
+}
+
+String _awardUrl(String anchor) {
+  final h = RegExp(r'href="([^"]*)"').firstMatch(anchor)?.group(1);
+  if (h == null || h.isEmpty) return '';
+  return _abs4pdaUrl(_unescape(h));
+}
+
+/// Пары «заголовок: значение» из `<span class="title">..</span><div class="area">..</div>`.
+Map<String, String> _pairs(String html) {
+  final out = <String, String>{};
+  for (final m in RegExp(
+    r'<span class="title">([^<]*)</span>\s*<div class="area"[^>]*>(.*?)</div>',
+    dotAll: true,
+  ).allMatches(html)) {
+    out.putIfAbsent(_text(m.group(1)!), () => _text(m.group(2)!));
+  }
+  return out;
+}
+
+String _text(String html) =>
+    _unescape(
+      html
+          .replaceAll(RegExp(r'<br\s*/?>'), '\n')
+          .replaceAll(RegExp(r'<[^>]*>'), ''),
+    ).trim();
+
+String _unescape(String s) => s
+    .replaceAllMapped(
+      RegExp(r'&#(\d+);'),
+      (m) => String.fromCharCode(int.parse(m.group(1)!)),
+    )
+    .replaceAll('&nbsp;', ' ')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&amp;', '&');
