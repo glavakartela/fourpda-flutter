@@ -1,0 +1,29 @@
+# Dart / Flutter
+.dart_tool/
+pubspec.lock
+build/
+dist/
+.flutter-plugins*
+*.iml
+.idea/
+android/local.properties
+.kotlin/
+**/GeneratedPluginRegistrant.*
+linux/flutter/ephemeral/
+windows/flutter/ephemeral/
+macos/Flutter/ephemeral/
+ios/Flutter/ephemeral/
+
+# Секреты, локальные пробы и сырые трассы: в них хэш сессии и push-токен
+trace*.txt
+web_probe_out.txt
+*.log
+.env
+*.jks
+*.keystore
+
+# Чужой закрытый код и сборки: декомпилят и APK официального клиента не коммитим
+*.apk
+*.aab
+ru.fourpda.client-*/
+__pycache__/
