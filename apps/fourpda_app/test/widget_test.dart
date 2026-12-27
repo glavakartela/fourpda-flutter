@@ -1,0 +1,180 @@
+// Дымовые и виджет-тесты приложения.
+//
+// Чтобы тесты никогда не трогали реальный сохранённый вход пользователя,
+// запускайте их с пустым конфигом:
+//   XDG_CONFIG_HOME=$(mktemp -d) flutter test
+
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fourpda_protocol/fourpda_protocol.dart';
+
+import 'package:fourpda_app/main.dart';
+import 'package:fourpda_app/pages/news.dart';
+
+class _FakeTransport implements Transport {
+  final _in = StreamController<Uint8List>();
+  final void Function(List<Object> msg, void Function(List<Object>) reply)
+  onRequest;
+
+  _FakeTransport(this.onRequest);
+
+  @override
+  Stream<Uint8List> get input => _in.stream;
+
+  @override
+  void send(List<int> bytes) {
+    final frames = InboundParser(persistentInflate: false).feed(bytes);
+    for (final f in frames) {
+      if (f.opcode == opText) {
+        final msg = decodeU(f.payload);
+        onRequest(msg, (reply) {
+          if (!_in.isClosed) {
+            _in.add(buildFrame(encodeU(reply), compress: false));
+          }
+        });
+      }
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    await _in.close();
+  }
+}
+
+void main() {
+  testWidgets(
+    'без сохранённого входа открывается экран входа и гостевой вход',
+    (tester) async {
+      await tester.pumpWidget(const FourpdaApp());
+
+      // сначала индикатор автовхода
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      // чтение файла настроек идёт вне fake-async, ждём его по-настоящему
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pump();
+
+      expect(find.byType(ConnectScreen), findsOneWidget);
+      expect(find.text('Продолжить без входа (гость)'), findsOneWidget);
+      expect(find.byType(HomeShell), findsNothing);
+    },
+  );
+
+  testWidgets('экран новости отображает ветвистое дерево комментариев', (
+    tester,
+  ) async {
+    final transport = _FakeTransport((msg, reply) {
+      final id = (msg[0] as int) & 0x0FFFFFFF;
+      final cmd = msg[1] as String;
+      if (cmd == 'sa') {
+        reply([
+          id,
+          0,
+          464887,
+          1798228800,
+          0,
+          <Object>[],
+          80,
+          1,
+          'Автор статьи',
+          2,
+          '',
+          'Тестовая новость',
+          'Основной [b]текст[/b] новости.',
+          <Object>[],
+          [
+            [1, 'Android'],
+          ],
+          [
+            [
+              10,
+              1798229000,
+              0,
+              100,
+              'Alice',
+              0,
+              'Отличная новость &#128514;',
+              5,
+              '',
+            ],
+            [11, 1798229100, 32, 101, 'Bob', 10, 'Полностью согласен!', 0, ''],
+            [12, 1798229200, 2, 102, 'Ghost', 10, 'удалено', 0, ''],
+          ],
+          <Object>[],
+        ]);
+      }
+    });
+    final client = FourpdaClient(transport);
+    addTearDown(client.close);
+
+    await tester.pumpWidget(
+      MaterialApp(home: NewsArticlePage(client: client, id: 464887)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Тестовая новость'), findsOneWidget);
+    expect(find.text('Комментарии (2)'), findsOneWidget);
+    expect(find.text('Alice'), findsOneWidget);
+    expect(find.text('Bob'), findsOneWidget);
+    expect(find.text('(ред.)'), findsOneWidget);
+    expect(find.text('+5'), findsOneWidget);
+    expect(find.text('Ghost'), findsNothing);
+  });
+
+  testWidgets('QMS отображает прикреплённые файлы как интерактивные кнопки', (
+    tester,
+  ) async {
+    final transport = _FakeTransport((msg, reply) {
+      final id = (msg[0] as int) & 0x0FFFFFFF;
+      final cmd = msg[1] as String;
+      if (cmd == 'qt') {
+        reply([
+          id,
+          0,
+          501,
+          100,
+          900,
+          'Диалог с файлами',
+          11,
+          'anna',
+          3,
+          '',
+          1000,
+          1,
+          0,
+          9001,
+          0,
+          [
+            [
+              9001,
+              11,
+              850,
+              'Держи архив',
+              [
+                [36193219, 0, 'rom.zip', 204800, '', 0, 0],
+              ],
+            ],
+          ],
+        ]);
+      }
+    });
+    final client = FourpdaClient(transport);
+    addTearDown(client.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: QmsThreadPage(client: client, dialogId: 501, title: 'Диалог'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('rom.zip (200.0 КБ)'), findsOneWidget);
+    expect(find.byType(ActionChip), findsOneWidget);
+  });
+}
