@@ -115,9 +115,9 @@ jobs:
       - run: flutter build macos --release
       - name: Упаковать macOS-сборку
         run: |
-          mkdir -p ../../release_artifacts
+          mkdir -p "$GITHUB_WORKSPACE/release_artifacts"
           cd build/macos/Build/Products/Release
-          zip -r ../../../../../../release_artifacts/fourpda-macos.zip *.app
+          zip -r "$GITHUB_WORKSPACE/release_artifacts/fourpda-macos.zip" *.app
       - uses: actions/upload-artifact@v4
         with:
           name: fourpda-macos
