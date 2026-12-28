@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
 
 import 'common.dart';
+import 'theme_engine.dart';
 
 /// Рисует BBCode и HTML-дерево форума 4PDA:
 /// форматирование, цвета (`#hex`, CSS, `rgb`), размеры (`1..7`, `px`, `pt`, `%`),
@@ -181,6 +182,7 @@ class _Renderer {
 
   ThemeData get theme => Theme.of(context);
   ColorScheme get cs => theme.colorScheme;
+  FourpdaThemeExt get ext => FourpdaThemeExt.of(context);
 
   // ------------------------------------------------------------- блоки
 
@@ -523,42 +525,55 @@ class _Renderer {
       if (m.author != null && m.author!.isNotEmpty) m.author!,
       if (m.date != null && m.date!.isNotEmpty) m.date!,
     ].join(', ');
-    return Container(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
-        border: Border(left: BorderSide(color: cs.primary, width: 3)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (head.isNotEmpty || m.postId != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: InkWell(
-                onTap:
-                    m.postId != null
-                        ? () => openLink(context, topicUrl(postId: m.postId))
-                        : null,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        head.isNotEmpty ? head : 'Цитата #${m.postId}',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: cs.primary,
-                          fontWeight: FontWeight.w600,
+    final qBorder = ext.quoteBorder(cs);
+    final qText = ext.quoteText(cs);
+    final qCtx =
+        qText != null ? ctx.withStyle(ctx.style.copyWith(color: qText)) : ctx;
+    final qRadius = BorderRadius.circular(ext.resolvedQuoteRadius);
+    return ClipRRect(
+      borderRadius: qRadius,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        decoration: BoxDecoration(
+          color: ext.quoteBg(cs),
+          border: Border(
+            left: BorderSide(
+              color: qBorder,
+              width: ext.resolvedQuoteBorderWidth,
+            ),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (head.isNotEmpty || m.postId != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: InkWell(
+                  onTap:
+                      m.postId != null
+                          ? () => openLink(context, topicUrl(postId: m.postId))
+                          : null,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          head.isNotEmpty ? head : 'Цитата #${m.postId}',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: qBorder,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ),
-                    if (m.postId != null)
-                      Icon(Icons.north_east, size: 14, color: cs.primary),
-                  ],
+                      if (m.postId != null)
+                        Icon(Icons.north_east, size: 14, color: qBorder),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          blocks(t.children, ctx),
-        ],
+            blocks(t.children, qCtx),
+          ],
+        ),
       ),
     );
   }
@@ -571,10 +586,12 @@ class _Renderer {
                 ? 'Скрытый текст ($arg)'
                 : arg)
             : (t.name == 'hide' ? 'Скрытый текст' : 'Спойлер');
+    final headerColor = ext.spoilerHeader(cs);
     return Container(
       decoration: BoxDecoration(
-        border: Border.all(color: cs.outlineVariant),
-        borderRadius: BorderRadius.circular(8),
+        color: ext.spoilerBg(cs),
+        border: Border.all(color: ext.spoilerBorder(cs)),
+        borderRadius: BorderRadius.circular(ext.resolvedSpoilerRadius),
       ),
       child: Theme(
         data: theme.copyWith(dividerColor: Colors.transparent),
@@ -583,7 +600,10 @@ class _Renderer {
           tilePadding: const EdgeInsets.symmetric(horizontal: 10),
           childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
           expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-          title: Text(title, style: theme.textTheme.labelLarge),
+          title: Text(
+            title,
+            style: theme.textTheme.labelLarge?.copyWith(color: headerColor),
+          ),
           children: [blocks(t.children, ctx)],
         ),
       ),
@@ -592,11 +612,14 @@ class _Renderer {
 
   Widget _code(BbTag t) {
     final text = t.plainText.replaceAll(RegExp(r'^\r?\n'), '');
+    final cBorder = ext.codeBorder(cs);
+    final cText = ext.codeText(cs);
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(6),
+        color: ext.codeBg(cs),
+        border: cBorder != null ? Border.all(color: cBorder) : null,
+        borderRadius: BorderRadius.circular(ext.resolvedCodeRadius),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -620,12 +643,12 @@ class _Renderer {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.copy, size: 14, color: cs.primary),
+                      Icon(Icons.copy, size: 14, color: ext.linkColor(cs)),
                       const SizedBox(width: 4),
                       Text(
                         'Копировать',
                         style: theme.textTheme.labelSmall?.copyWith(
-                          color: cs.primary,
+                          color: ext.linkColor(cs),
                         ),
                       ),
                     ],
@@ -639,11 +662,16 @@ class _Renderer {
             scrollDirection: Axis.horizontal,
             child: SelectableText(
               text,
-              style: const TextStyle(
-                fontFamily: 'monospace',
-                fontFamilyFallback: ['Courier New', 'Courier'],
+              style: TextStyle(
+                fontFamily: ext.monoFontFamily ?? 'monospace',
+                fontFamilyFallback: const [
+                  'monospace',
+                  'Courier New',
+                  'Courier',
+                ],
                 fontSize: 12.5,
                 height: 1.3,
+                color: cText,
               ),
             ),
           ),
@@ -870,8 +898,9 @@ class _Renderer {
       case 'mono':
       case 'kbd':
         return base.copyWith(
-          fontFamily: 'monospace',
-          backgroundColor: cs.surfaceContainerHighest,
+          fontFamily: ext.monoFontFamily ?? 'monospace',
+          backgroundColor: ext.codeBg(cs),
+          color: ext.codeText(cs) ?? base.color,
         );
       case 'mark':
         return base.copyWith(
@@ -968,7 +997,7 @@ class _Renderer {
       case 'devdb':
         final href = _href(t);
         final link = base.copyWith(
-          color: cs.primary,
+          color: ext.linkColor(cs),
           decoration: _deco(base, TextDecoration.underline),
         );
         GestureRecognizer? rec = outer;

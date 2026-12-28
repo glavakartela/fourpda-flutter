@@ -2646,6 +2646,66 @@ Future<void> main() async {
     expectEq(dartZipExtracted.pack.effect, ThemeEffect.liquidGlass);
     expectEq(dartZipExtracted.backgroundBytes?.length, fakePng.length);
 
+    // Полный пиксельный тест v2: geometry + typography + chrome + BBCode цвета + monoFontFile
+    final pixelThemeDart = '''
+      final theme = FourpdaTheme(
+        id: 'cyber_brutalist',
+        name: 'Cyber Brutalist',
+        effect: ThemeEffect.brutalist,
+        borderWidth: 2.5,
+        monoFontFile: 'mono.ttf',
+        dark: ThemePalette(
+          seedColor: Color(0xFF00E676),
+          quoteBackground: Color(0xFF102018),
+          quoteBorderColor: Color(0xFF00E676),
+          codeBackground: Color(0xFF060A08),
+          codeTextColor: Color(0xFF7CFFB2),
+          linkColor: Color(0xFF38BDF8),
+          patternColor: Color(0xFF00E676),
+          patternOpacity: 0.12,
+          gradientType: ThemeGradientType.radial,
+          gradientColors: [Color(0xFF09120E), Color(0xFF050807)],
+        ),
+        geometry: ThemeGeometry(
+          cardRadius: 4,
+          buttonRadius: 2,
+          avatarRadius: 0,
+          quoteBorderWidth: 5,
+          dockHeight: 68,
+        ),
+        typography: ThemeTypography(
+          fontScale: 1.05,
+          titleWeight: FontWeight.w800,
+          lineHeight: 1.45,
+          uppercaseLabels: true,
+        ),
+        chrome: ThemeChrome(
+          pattern: ThemePatternType.grid,
+          patternScale: 20,
+          blurCards: false,
+          shadowOffsetX: 5,
+          shadowOffsetY: 5,
+          shadowBlur: 0,
+          dockIndicator: ThemeDockIndicator.line,
+          pageTransition: ThemePageTransition.fade,
+        ),
+      );
+    ''';
+    final parsedPixel = parseFlutterThemeSource(pixelThemeDart);
+    final pixelRoundtrip = parseFlutterThemeSource(parsedPixel.toFlutterDart());
+    expectEq(pixelRoundtrip.effect, ThemeEffect.brutalist);
+    expectEq(pixelRoundtrip.geometry.avatarRadius, 0.0);
+    expectEq(pixelRoundtrip.geometry.quoteBorderWidth, 5.0);
+    expectEq(pixelRoundtrip.geometry.dockHeight, 68.0);
+    expectEq(pixelRoundtrip.typography.titleWeight, 800);
+    expectEq(pixelRoundtrip.typography.uppercaseLabels, true);
+    expectEq(pixelRoundtrip.chrome.pattern, ThemePatternType.grid);
+    expectEq(pixelRoundtrip.chrome.dockIndicator, ThemeDockIndicator.line);
+    expectEq(pixelRoundtrip.chrome.pageTransition, ThemePageTransition.fade);
+    expectEq(pixelRoundtrip.dark.quoteBorderColor, 0xFF00E676);
+    expectEq(pixelRoundtrip.dark.codeTextColor, 0xFF7CFFB2);
+    expectEq(pixelRoundtrip.dark.gradientType, ThemeGradientType.radial);
+
     final ghUrls = resolveThemeDownloadCandidates(
       'https://github.com/user/liquid-glass-theme',
     );

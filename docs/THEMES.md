@@ -1,123 +1,152 @@
-# Custom Themes Guide (`.zip` & GitHub)
+# Custom Themes Guide (Pixel-Level Schema v2)
 
-By default, the 4PDA Flutter client uses the clean **Material You** (Material 3) theme from its first release. All additional visual styles — including **Liquid Glass** (`BackdropFilter` blur + specular glass borders + floating pill dock), OLED dark palettes, custom wallpapers, and bundled `.ttf`/`.otf` fonts — are user-imported custom themes.
+By default, the 4PDA Flutter client ships with only the clean **Material You** (Material 3) theme from its first release. All additional visual designs are user-imported custom themes that can control virtually **every pixel of the UI**: colors of every widget & BBCode block, corner radii, margins, paddings, avatar shapes, dual bundled fonts (body + monospace), shadows, canvas patterns, dock indicator style, animations, and screen transitions.
 
 ## Importing a Theme
 
 Open **Settings -> Themes & Customization**:
 1. **From `.zip` / `.dart` / `.json`**: Place a `.zip` archive, Flutter `theme.dart`, or `theme.json` in your `Downloads` folder or provide its path directly.
 2. **From GitHub / URL**: Paste any of the following:
-   - A GitHub repository URL (`https://github.com/user/my-theme`) — the app automatically downloads `main.zip` / `master.zip`, `theme.json`, or `theme.dart`.
+   - A GitHub repository URL (`https://github.com/user/my-theme`) — the app automatically tries `main.zip` / `master.zip`, `theme.json`, and `theme.dart`.
    - A direct `.zip`, `.dart`, or `theme.json` link (including GitHub `blob` URLs and Release assets).
-3. **Flutter / JSON Editor**: Switch between **Flutter (`.dart`)** and **JSON** inside the app to edit, copy, or apply a theme live.
+3. **Flutter / JSON Editor**: Switch between **Flutter (`.dart`)** and **JSON** inside the app to inspect, copy, edit, or apply any theme live.
 
 ## `.zip` Archive Layout
 
 ```text
-my-liquid-glass.zip
+my-custom-theme.zip
 ├── theme.dart        # Or theme.json — required manifest (root or top-level folder)
 ├── bg.jpg            # Optional wallpaper image (.png, .jpg, .jpeg, .webp)
-└── font.ttf          # Optional custom font (.ttf or .otf)
+├── font.ttf          # Optional UI font (.ttf or .otf)
+└── mono.ttf          # Optional monospace font for [code] / [tt] blocks
 ```
 
-## Writing a Theme in Flutter / Dart (`theme.dart`)
+## Writing a Full Pixel-Level Theme in Flutter / Dart (`theme.dart`)
 
-You can write themes directly using familiar Flutter/Dart syntax (`FourpdaTheme`, `ThemeData`, `ColorScheme`, `Color(0xFF...)`, `Colors.*`, `LinearGradient`, `BorderRadius.circular(...)`) and import `theme.dart` directly, inside a `.zip`, or straight from a GitHub repository — no compilation required:
+No compilation is required — write standard Flutter/Dart syntax (`FourpdaTheme`, `ThemeData`, `ThemePalette`, `ThemeGeometry`, `ThemeTypography`, `ThemeChrome`, `Color(0xFF...)`, `Colors.*`, `BorderRadius.circular(...)`) and import `theme.dart` directly or from GitHub:
 
 ```dart
 // theme.dart
 final theme = FourpdaTheme(
-  id: 'ocean_liquid_glass',
-  name: 'Ocean Liquid Glass',
+  id: 'cyber_brutalist_glass',
+  name: 'Cyber Glass Studio',
   author: 'your_nick',
-  version: '1.0.0',
-  description: 'Translucent ocean glassmorphism theme',
-  effect: ThemeEffect.liquidGlass,
+  version: '2.0.0',
+  description: 'Pixel-custom theme with custom quotes, code blocks, grid & dock',
+  effect: ThemeEffect.liquidGlass, // none | liquidGlass | amoled | minimal | brutalist | neomorphic | retro
   preferredBrightness: 'dark',
   blurSigma: 22.0,
   surfaceOpacity: 0.26,
-  borderRadius: BorderRadius.circular(22),
-  borderWidth: 1.1,
-  borderOpacity: 0.42,
-  specularIntensity: 0.78,
+  borderRadius: BorderRadius.circular(18),
+  borderWidth: 1.2,
+  borderOpacity: 0.45,
+  specularIntensity: 0.80,
   ambientMotion: true,
   floatingDock: true,
+  fontFile: 'font.ttf',
+  monoFontFile: 'mono.ttf',
   backgroundImage: 'bg.jpg',
-  light: ThemePalette(
-    seedColor: Color(0xFF3A6DF0),
-    cardColor: Colors.white,
-    borderColor: Colors.white,
-    gradientColors: [Color(0xFFE3EEFF), Color(0xFFF3E7FF), Color(0xFFD9F3FF)],
-  ),
+  backgroundOpacity: 0.30,
   dark: ThemePalette(
     seedColor: Color(0xFF6EA8FF),
-    background: Color(0xFF0A0F1F),
-    cardColor: Color(0xFF1A2540),
-    appBarColor: Color(0xFF131D36),
-    dockColor: Color(0xFF182442),
+    background: Color(0xFF080C18),
+    surface: Color(0xFF101729),
+    cardColor: Color(0xFF15203B),
+    appBarColor: Color(0xFF0E162B),
+    appBarTextColor: Color(0xFFEAF2FF),
+    dockColor: Color(0xFF131E38),
+    dockActiveColor: Color(0xFF7DD3FC),
+    dockInactiveColor: Color(0xFF7C8FB5),
+    dockIndicatorColor: Color(0xFF38BDF8),
     borderColor: Color(0xFF9AC7FF),
-    gradientColors: [Color(0xFF090D1C), Color(0xFF132042), Color(0xFF1F163B)],
+    dividerColor: Color(0xFF243456),
+    linkColor: Color(0xFF38BDF8),
+    buttonBackground: Color(0xFF2563EB),
+    buttonTextColor: Colors.white,
+    inputBackground: Color(0xFF0C1324),
+    inputBorderColor: Color(0xFF2D4373),
+    inputFocusedBorderColor: Color(0xFF60A5FA),
+    quoteBackground: Color(0xFF111C35),
+    quoteBorderColor: Color(0xFF38BDF8),
+    quoteTextColor: Color(0xFFD6E4FF),
+    codeBackground: Color(0xFF070B14),
+    codeBorderColor: Color(0xFF1E3257),
+    codeTextColor: Color(0xFF7DD3FC),
+    spoilerBackground: Color(0xFF0F182E),
+    spoilerBorderColor: Color(0xFF2A4170),
+    spoilerHeaderColor: Color(0xFF93C5FD),
+    patternColor: Color(0xFF60A5FA),
+    patternOpacity: 0.08,
+    gradientColors: [Color(0xFF080D1B), Color(0xFF122143), Color(0xFF1D1438)],
+    gradientType: ThemeGradientType.linear, // linear | radial | sweep
+  ),
+  geometry: ThemeGeometry(
+    cardRadius: 18,
+    buttonRadius: 12,
+    inputRadius: 12,
+    chipRadius: 8,
+    dialogRadius: 22,
+    sheetRadius: 24,
+    dockRadius: 999,
+    appBarRadius: 0,
+    avatarRadius: 10,        // 0 = square, 10 = squircle, 999 = circle
+    avatarBorderWidth: 1.5,
+    quoteRadius: 10,
+    quoteBorderWidth: 4.0,
+    codeRadius: 10,
+    spoilerRadius: 10,
+    cardMarginH: 10,
+    cardMarginV: 5,
+    cardPaddingH: 14,
+    cardPaddingV: 10,
+    appBarHeight: 56,
+    dockHeight: 62,
+    dockMarginH: 14,
+    dockMarginBottom: 10,
+    dividerThickness: 1.0,
+  ),
+  typography: ThemeTypography(
+    fontScale: 1.0,
+    titleWeight: FontWeight.w700,
+    bodyWeight: FontWeight.w400,
+    titleLetterSpacing: 0.2,
+    bodyLetterSpacing: 0.0,
+    lineHeight: 1.4,
+    appBarTitleSize: 19,
+    postFontSize: 14.5,
+    metaFontSize: 11.5,
+    uppercaseLabels: false,
+  ),
+  chrome: ThemeChrome(
+    pattern: ThemePatternType.dots,        // none | dots | grid | diagonal | crosshatch | scanlines
+    patternScale: 24,
+    backgroundFit: 'cover',                // cover | contain | fill | repeat
+    blurCards: false,                      // true = BackdropFilter on every post/news card
+    shadowBlur: 20,
+    shadowOffsetX: 0,
+    shadowOffsetY: 8,
+    shadowOpacity: 0.35,
+    centerAppBarTitle: false,
+    dockIndicator: ThemeDockIndicator.pill, // pill | line | dot | glow | none
+    iconSize: 22,
+    durationScale: 1.0,
+    motionCurve: ThemeMotionCurve.spring,  // standard | spring | snappy | linear
+    pressScale: 0.94,
+    pageTransition: ThemePageTransition.fade, // system | fade | slide | zoom | none
   ),
 );
 ```
 
-Standard Flutter `ThemeData(...)` snippets (with `ColorScheme.fromSeed`, `scaffoldBackgroundColor`, `cardTheme: CardThemeData(color: ...)`, `appBarTheme: AppBarTheme(backgroundColor: ...)`, `navigationBarTheme: NavigationBarThemeData(backgroundColor: ...)`) are also parsed automatically!
-
-## `theme.json` Schema (v1)
-
-```json
-{
-  "schemaVersion": 1,
-  "id": "ocean_liquid_glass",
-  "name": "Ocean Liquid Glass",
-  "author": "your_nick",
-  "version": "1.0.0",
-  "description": "Translucent ocean glassmorphism theme",
-  "effect": "liquidGlass",
-  "preferredBrightness": "dark",
-  "blurSigma": 22,
-  "surfaceOpacity": 0.26,
-  "borderRadius": 22,
-  "borderWidth": 1.1,
-  "borderOpacity": 0.42,
-  "specularIntensity": 0.78,
-  "ambientMotion": true,
-  "cardElevation": 0,
-  "postDensity": 1.0,
-  "floatingDock": true,
-  "backgroundImage": "bg.jpg",
-  "backgroundOpacity": 0.35,
-  "fontFamily": "OceanSans",
-  "fontFile": "font.ttf",
-  "light": {
-    "seedColor": "#FF3A6DF0",
-    "cardColor": "#FFFFFFFF",
-    "borderColor": "#FFFFFFFF",
-    "gradientColors": ["#FFE3EEFF", "#FFF3E7FF", "#FFD9F3FF"],
-    "gradientAngle": 135
-  },
-  "dark": {
-    "seedColor": "#FF6EA8FF",
-    "background": "#FF0A0F1F",
-    "cardColor": "#FF1A2540",
-    "appBarColor": "#FF131D36",
-    "dockColor": "#FF182442",
-    "borderColor": "#FF9AC7FF",
-    "gradientColors": ["#FF090D1C", "#FF132042", "#FF1F163B"],
-    "gradientAngle": 140
-  }
-}
-```
-
-### Supported `effect` Values
+## Supported Surface Effects (`effect`)
 - `none`: Standard Material 3 surfaces.
-- `liquidGlass`: Translucent cards, `BackdropFilter` blur, ambient gradient/wallpaper backdrop, specular borders, and optional floating pill dock.
-- `amoled`: Pure black `#000000` OLED-friendly styling.
-- `minimal`: Flat low-elevation cards with crisp borders.
+- `liquidGlass`: Multi-layer `BackdropFilter` blur, directional specular bevel rim lighting, ambient orbs, and floating glass dock.
+- `brutalist`: Neo-Brutalist crisp borders with hard zero-blur offset shadows (`shadowOffsetX`/`shadowOffsetY`).
+- `neomorphic`: Soft embossed dual light/dark shadows.
+- `amoled`: Deep `#000000` OLED styling.
+- `minimal`: Clean flat cards with fine outlines.
+- `retro`: Crisp bordered surfaces pairing cleanly with `ThemePatternType.scanlines` and monospace fonts.
 
 ## Generating a `.zip` Theme in Rust
-
-Because themes are standard `.zip` archives with a JSON manifest, you can build or procedurally generate themes in Rust (or any language) and publish the `.zip` or repository directly on GitHub:
 
 ```rust
 use std::fs::File;
@@ -126,24 +155,39 @@ use zip::write::SimpleFileOptions;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = serde_json::json!({
-        "schemaVersion": 1,
-        "id": "rust_liquid_glass",
-        "name": "Rust Liquid Glass",
+        "schemaVersion": 2,
+        "id": "rust_brutalist",
+        "name": "Rust Neo-Brutalism",
         "author": "dev",
-        "effect": "liquidGlass",
-        "blurSigma": 22.0,
-        "surfaceOpacity": 0.26,
-        "borderRadius": 22.0,
-        "specularIntensity": 0.78,
-        "ambientMotion": true,
-        "floatingDock": true,
+        "effect": "brutalist",
+        "borderWidth": 2.4,
+        "borderOpacity": 1.0,
+        "geometry": {
+            "cardRadius": 4,
+            "buttonRadius": 4,
+            "avatarRadius": 0,
+            "quoteBorderWidth": 5
+        },
+        "chrome": {
+            "pattern": "grid",
+            "dockIndicator": "line",
+            "shadowOffsetX": 5,
+            "shadowOffsetY": 5,
+            "shadowBlur": 0,
+            "pageTransition": "none"
+        },
         "dark": {
-            "seedColor": "#FF6EA8FF",
-            "gradientColors": ["#FF080D1B", "#FF14244A", "#FF1E1338"]
+            "seedColor": "#FF00E676",
+            "background": "#FF0B0E11",
+            "cardColor": "#FF141A22",
+            "borderColor": "#FF00E676",
+            "shadowColor": "#FF00E676",
+            "quoteBackground": "#FF0E1D17",
+            "quoteBorderColor": "#FF00E676"
         }
     });
 
-    let file = File::create("rust_liquid_glass.zip")?;
+    let file = File::create("rust_brutalist.zip")?;
     let mut zip = zip::ZipWriter::new(file);
     zip.start_file("theme.json", SimpleFileOptions::default())?;
     zip.write_all(serde_json::to_string_pretty(&manifest)?.as_bytes())?;

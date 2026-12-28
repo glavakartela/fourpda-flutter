@@ -11,10 +11,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
 
+import 'package:fourpda_app/bbcode_view.dart';
 import 'package:fourpda_app/downloads.dart';
 import 'package:fourpda_app/l10n.dart';
 import 'package:fourpda_app/main.dart';
 import 'package:fourpda_app/pages/news.dart';
+import 'package:fourpda_app/pages/profile.dart';
 import 'package:fourpda_app/pages/themes.dart';
 import 'package:fourpda_app/theme_engine.dart';
 
@@ -358,6 +360,119 @@ void main() {
       await tester.tap(find.text('QMS'));
       await tester.pumpAndSettle();
       expect(active, 2);
+    },
+  );
+
+  testWidgets(
+    'пиксельные токены (Brutalist, узор сетки, квадратный аватар, BBCode цитата/код/спойлер) рендерятся без ошибок',
+    (tester) async {
+      await tester.runAsync(
+        () => ThemeManager.instance.importFromDartString('''
+          final theme = FourpdaTheme(
+            id: 'pixel_brutal',
+            name: 'Pixel Brutal',
+            effect: ThemeEffect.brutalist,
+            borderWidth: 2.5,
+            dark: ThemePalette(
+              seedColor: Color(0xFF00E676),
+              borderColor: Color(0xFF00E676),
+              quoteBackground: Color(0xFF102018),
+              quoteBorderColor: Color(0xFF00E676),
+              codeBackground: Color(0xFF060A08),
+              codeTextColor: Color(0xFF7CFFB2),
+              spoilerBorderColor: Color(0xFF00E676),
+            ),
+            geometry: ThemeGeometry(
+              cardRadius: 4,
+              buttonRadius: 2,
+              avatarRadius: 0,
+              avatarBorderWidth: 2,
+              quoteBorderWidth: 6,
+            ),
+            typography: ThemeTypography(
+              titleWeight: FontWeight.w800,
+              uppercaseLabels: true,
+            ),
+            chrome: ThemeChrome(
+              pattern: ThemePatternType.grid,
+              dockIndicator: ThemeDockIndicator.line,
+              pageTransition: ThemePageTransition.fade,
+            ),
+          );
+        '''),
+      );
+      addTearDown(
+        () => tester.runAsync(
+          () => ThemeManager.instance.deleteCustomTheme('pixel_brutal'),
+        ),
+      );
+
+      final td = ThemeManager.instance.buildTheme(
+        Brightness.dark,
+        const AppLayout(),
+      );
+      final ext = td.extension<FourpdaThemeExt>()!;
+      expect(ext.isBrutalist, isTrue);
+      expect(ext.resolvedAvatarRadius, 0.0);
+      expect(ext.resolvedQuoteBorderWidth, 6.0);
+      expect(ext.chrome.pattern, ThemePatternType.grid);
+      expect(ext.chrome.dockIndicator, ThemeDockIndicator.line);
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(412, 915),
+            disableAnimations: true,
+          ),
+          child: MaterialApp(
+            theme: td,
+            home: ThemeBackdropCanvas(
+              child: Scaffold(
+                body: ListView(
+                  padding: const EdgeInsets.all(12),
+                  children: const [
+                    LiquidGlassSurface(
+                      padding: EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ProfileAvatar(memberId: 1, nick: 'Neo', radius: 20),
+                          SizedBox(height: 8),
+                          BbcodeView(
+                            '[quote="Author"]Пиксельная цитата[/quote][code]print(42);[/code][spoiler="Детали"]Скрыто[/spoiler]',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                bottomNavigationBar: LiquidGlassNavBar(
+                  selectedIndex: 0,
+                  onSelected: (_) {},
+                  destinations: const [
+                    GlassNavDestination(
+                      icon: Icons.article_outlined,
+                      selectedIcon: Icons.article,
+                      label: 'Новости',
+                    ),
+                    GlassNavDestination(
+                      icon: Icons.forum_outlined,
+                      selectedIcon: Icons.forum,
+                      label: 'Форум',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('НОВОСТИ'), findsOneWidget);
+      expect(find.text('Пиксельная цитата'), findsOneWidget);
+      expect(find.text('print(42);'), findsOneWidget);
+      expect(find.text('Детали'), findsOneWidget);
     },
   );
 }

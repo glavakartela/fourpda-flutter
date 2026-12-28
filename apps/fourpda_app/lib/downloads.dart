@@ -571,10 +571,10 @@ class ActiveDownloadsBar extends StatelessWidget {
           ),
         );
 
-        if (ext.isGlass) {
+        if (ext.hasCustomSurface) {
           return LiquidGlassSurface(
             margin: const EdgeInsets.fromLTRB(12, 6, 12, 4),
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(ext.resolvedCardRadius),
             tintColor: isFailed ? cs.errorContainer : cs.secondaryContainer,
             opacity: (ext.surfaceOpacity + 0.14).clamp(0.28, 0.86),
             elevated: true,

@@ -811,10 +811,14 @@ class _HomeShellState extends State<HomeShell> {
                     );
                   }
 
-                  // В режиме Liquid Glass или плавающего дока используем
-                  // стеклянную капсулу с живой линзой и преломлением контента
-                  // под панелью (ориентир: Open UI 1648729689 Netflix).
-                  if (ext.isGlass || ext.floatingDock) {
+                  // В режиме Liquid Glass, кастомной поверхности или плавающего
+                  // дока используем настраиваемую панель навигации.
+                  final useCustomDock =
+                      ext.hasCustomSurface ||
+                      ext.floatingDock ||
+                      ext.chrome.dockIndicator != ThemeDockIndicator.pill ||
+                      ext.geometry.dockRadius != null;
+                  if (useCustomDock) {
                     final glassDests = [
                       for (final it in items)
                         GlassNavDestination(
@@ -838,7 +842,10 @@ class _HomeShellState extends State<HomeShell> {
                     );
                     if (ext.floatingDock && !dockAtTop) {
                       final mq = MediaQuery.of(context);
-                      final extraBottom = LiquidGlassNavBar.barHeight + 22;
+                      final extraBottom =
+                          ext.resolvedDockHeight +
+                          (ext.geometry.dockMarginBottom ?? 10) +
+                          12;
                       return Stack(
                         children: [
                           MediaQuery(

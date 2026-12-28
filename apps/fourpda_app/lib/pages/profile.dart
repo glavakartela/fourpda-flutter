@@ -6,6 +6,7 @@ import 'package:fourpda_protocol/fourpda_protocol.dart';
 import '../bbcode_view.dart';
 import '../common.dart';
 import '../l10n.dart';
+import '../theme_engine.dart';
 import '../translator.dart';
 import 'web_views.dart';
 
@@ -295,26 +296,49 @@ class ProfileAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final ext = FourpdaThemeExt.of(context);
     final web = ClientScope.webOf(context);
-    Widget letter() => CircleAvatar(
-      radius: radius,
-      backgroundColor: t.colorScheme.primaryContainer,
-      child: Text(
-        nick.isEmpty ? '?' : String.fromCharCode(nick.runes.first),
-        style: radius > 30 ? t.textTheme.headlineMedium : null,
-      ),
-    );
-    Widget photo(String url) => ClipOval(
-      child: SizedBox(
-        width: radius * 2,
-        height: radius * 2,
-        child: NetImage(
-          url,
-          width: radius * 2,
-          height: radius * 2,
-          errorWidget: letter(),
+    final size = radius * 2;
+    final avRadius = ext.resolvedAvatarRadius.clamp(0.0, radius);
+    final avBorderW = ext.resolvedAvatarBorderWidth;
+    final br = BorderRadius.circular(avRadius);
+
+    Widget wrapShape(Widget inner) {
+      Widget clipped = ClipRRect(borderRadius: br, child: inner);
+      if (avBorderW > 0.05) {
+        clipped = DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: br,
+            border: Border.all(
+              color:
+                  ext.borderColor.a > 0
+                      ? ext.borderColor
+                      : t.colorScheme.primary,
+              width: avBorderW,
+            ),
+          ),
+          child: clipped,
+        );
+      }
+      return SizedBox(width: size, height: size, child: clipped);
+    }
+
+    Widget letter() => wrapShape(
+      Container(
+        color: t.colorScheme.primaryContainer,
+        alignment: Alignment.center,
+        child: Text(
+          nick.isEmpty ? '?' : String.fromCharCode(nick.runes.first),
+          style: (radius > 30
+                  ? t.textTheme.headlineMedium
+                  : t.textTheme.titleSmall)
+              ?.copyWith(color: t.colorScheme.onPrimaryContainer),
         ),
       ),
+    );
+    Widget photo(String url) => wrapShape(
+      NetImage(url, width: size, height: size, errorWidget: letter()),
     );
 
     final direct = normalizeImageUrl(fallbackUrl);

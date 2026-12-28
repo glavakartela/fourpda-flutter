@@ -12,8 +12,9 @@ import 'package:path_provider/path_provider.dart';
 
 import 'local_store.dart';
 
-/// Расширение Material ThemeData для эффектов Liquid Glass, обводок,
-/// градиентного/картиночного фона, плавающего дока и плотности постов.
+/// Полное расширение Material [ThemeData] с пиксельными токенами темы:
+/// эффекты (Liquid Glass, Neo-Brutalism, Neomorphic, AMOLED, Retro), цвета
+/// BBCode/виджетов, геометрия, типографика, тени, текстуры холста, док и анимации.
 class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
   const FourpdaThemeExt({
     required this.effect,
@@ -34,6 +35,11 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
     this.appBarTintColor = Colors.transparent,
     this.backgroundImagePath,
     this.backgroundImageUrl,
+    this.monoFontFamily,
+    this.palette = const ThemePalette(),
+    this.geometry = const ThemeGeometry(),
+    this.typography = const ThemeTypography(),
+    this.chrome = const ThemeChrome(),
   });
 
   final ThemeEffect effect;
@@ -54,12 +60,113 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
   final Color appBarTintColor;
   final String? backgroundImagePath;
   final String? backgroundImageUrl;
+  final String? monoFontFamily;
+  final ThemePalette palette;
+  final ThemeGeometry geometry;
+  final ThemeTypography typography;
+  final ThemeChrome chrome;
 
   bool get isGlass => effect == ThemeEffect.liquidGlass && blurSigma > 0.5;
+  bool get isBrutalist => effect == ThemeEffect.brutalist;
+  bool get isNeomorphic => effect == ThemeEffect.neomorphic;
+  bool get isRetro => effect == ThemeEffect.retro;
+  bool get hasCustomSurface =>
+      isGlass ||
+      isBrutalist ||
+      isNeomorphic ||
+      isRetro ||
+      chrome.shadowOpacity != null ||
+      chrome.shadowOffsetX != null ||
+      chrome.shadowOffsetY != null ||
+      chrome.shadowBlur != null;
+
   bool get hasCustomCanvas =>
       gradientColors.length >= 2 ||
+      chrome.pattern != ThemePatternType.none ||
       (backgroundImagePath != null && backgroundImagePath!.isNotEmpty) ||
       (backgroundImageUrl != null && backgroundImageUrl!.isNotEmpty);
+
+  double get resolvedCardRadius => geometry.cardRadius ?? borderRadius;
+  double get resolvedButtonRadius =>
+      geometry.buttonRadius ?? (borderRadius * 0.85).clamp(0, 999);
+  double get resolvedInputRadius =>
+      geometry.inputRadius ?? (borderRadius * 0.7).clamp(0, 32);
+  double get resolvedChipRadius =>
+      geometry.chipRadius ?? (borderRadius * 0.65).clamp(0, 999);
+  double get resolvedDialogRadius =>
+      geometry.dialogRadius ?? (borderRadius + 4).clamp(0, 36);
+  double get resolvedSheetRadius =>
+      geometry.sheetRadius ?? (borderRadius + 4).clamp(0, 36);
+  double get resolvedDockHeight => geometry.dockHeight ?? 62.0;
+  double get resolvedAppBarHeight => geometry.appBarHeight ?? kToolbarHeight;
+  double get resolvedAvatarRadius => geometry.avatarRadius ?? 999.0;
+  double get resolvedQuoteRadius => geometry.quoteRadius ?? 6.0;
+  double get resolvedCodeRadius => geometry.codeRadius ?? 6.0;
+  double get resolvedSpoilerRadius => geometry.spoilerRadius ?? 8.0;
+  double get resolvedQuoteBorderWidth => geometry.quoteBorderWidth ?? 3.0;
+  double get resolvedAvatarBorderWidth => geometry.avatarBorderWidth ?? 0.0;
+
+  Curve get resolvedCurve => switch (chrome.motionCurve) {
+    ThemeMotionCurve.standard => Curves.easeOutCubic,
+    ThemeMotionCurve.spring => Curves.easeOutBack,
+    ThemeMotionCurve.snappy => Curves.fastOutSlowIn,
+    ThemeMotionCurve.linear => Curves.linear,
+  };
+
+  Duration scaleDuration(Duration base, {bool reducedMotion = false}) {
+    if (reducedMotion || chrome.durationScale <= 0.01) return Duration.zero;
+    return Duration(
+      milliseconds: (base.inMilliseconds * chrome.durationScale).round().clamp(
+        0,
+        2000,
+      ),
+    );
+  }
+
+  Color quoteBg(ColorScheme cs) =>
+      palette.quoteBackground != null
+          ? Color(palette.quoteBackground!)
+          : cs.surfaceContainerHighest.withValues(alpha: 0.6);
+
+  Color quoteBorder(ColorScheme cs) =>
+      palette.quoteBorderColor != null
+          ? Color(palette.quoteBorderColor!)
+          : cs.primary;
+
+  Color? quoteText(ColorScheme cs) =>
+      palette.quoteTextColor != null ? Color(palette.quoteTextColor!) : null;
+
+  Color codeBg(ColorScheme cs) =>
+      palette.codeBackground != null
+          ? Color(palette.codeBackground!)
+          : cs.surfaceContainerHighest;
+
+  Color? codeBorder(ColorScheme cs) =>
+      palette.codeBorderColor != null ? Color(palette.codeBorderColor!) : null;
+
+  Color? codeText(ColorScheme cs) =>
+      palette.codeTextColor != null ? Color(palette.codeTextColor!) : null;
+
+  Color? spoilerBg(ColorScheme cs) =>
+      palette.spoilerBackground != null
+          ? Color(palette.spoilerBackground!)
+          : null;
+
+  Color spoilerBorder(ColorScheme cs) =>
+      palette.spoilerBorderColor != null
+          ? Color(palette.spoilerBorderColor!)
+          : cs.outlineVariant;
+
+  Color? spoilerHeader(ColorScheme cs) =>
+      palette.spoilerHeaderColor != null
+          ? Color(palette.spoilerHeaderColor!)
+          : null;
+
+  Color linkColor(ColorScheme cs) =>
+      palette.linkColor != null ? Color(palette.linkColor!) : cs.primary;
+
+  String formatLabel(String text) =>
+      typography.uppercaseLabels ? text.toUpperCase() : text;
 
   static FourpdaThemeExt of(BuildContext context) =>
       Theme.of(context).extension<FourpdaThemeExt>() ??
@@ -97,6 +204,11 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
     Color? appBarTintColor,
     String? backgroundImagePath,
     String? backgroundImageUrl,
+    String? monoFontFamily,
+    ThemePalette? palette,
+    ThemeGeometry? geometry,
+    ThemeTypography? typography,
+    ThemeChrome? chrome,
   }) => FourpdaThemeExt(
     effect: effect ?? this.effect,
     blurSigma: blurSigma ?? this.blurSigma,
@@ -116,6 +228,11 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
     appBarTintColor: appBarTintColor ?? this.appBarTintColor,
     backgroundImagePath: backgroundImagePath ?? this.backgroundImagePath,
     backgroundImageUrl: backgroundImageUrl ?? this.backgroundImageUrl,
+    monoFontFamily: monoFontFamily ?? this.monoFontFamily,
+    palette: palette ?? this.palette,
+    geometry: geometry ?? this.geometry,
+    typography: typography ?? this.typography,
+    chrome: chrome ?? this.chrome,
   );
 
   @override
@@ -153,6 +270,11 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
           t < 0.5 ? backgroundImagePath : other.backgroundImagePath,
       backgroundImageUrl:
           t < 0.5 ? backgroundImageUrl : other.backgroundImageUrl,
+      monoFontFamily: t < 0.5 ? monoFontFamily : other.monoFontFamily,
+      palette: t < 0.5 ? palette : other.palette,
+      geometry: t < 0.5 ? geometry : other.geometry,
+      typography: t < 0.5 ? typography : other.typography,
+      chrome: t < 0.5 ? chrome : other.chrome,
     );
   }
 }
@@ -160,6 +282,7 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
 /// Тонкие пользовательские переопределения поверх выбранной темы.
 class ThemeOverrides {
   const ThemeOverrides({
+    this.effect,
     this.liquidGlass,
     this.blurSigma,
     this.surfaceOpacity,
@@ -170,8 +293,20 @@ class ThemeOverrides {
     this.floatingDock,
     this.postDensity,
     this.customSeedArgb,
+    this.avatarRadius,
+    this.buttonRadius,
+    this.quoteBorderWidth,
+    this.pattern,
+    this.dockIndicator,
+    this.pageTransition,
+    this.blurCards,
+    this.centerAppBarTitle,
+    this.uppercaseLabels,
+    this.fontScale,
+    this.lineHeight,
   });
 
+  final ThemeEffect? effect;
   final bool? liquidGlass;
   final double? blurSigma;
   final double? surfaceOpacity;
@@ -182,20 +317,22 @@ class ThemeOverrides {
   final bool? floatingDock;
   final double? postDensity;
   final int? customSeedArgb;
+  final double? avatarRadius;
+  final double? buttonRadius;
+  final double? quoteBorderWidth;
+  final ThemePatternType? pattern;
+  final ThemeDockIndicator? dockIndicator;
+  final ThemePageTransition? pageTransition;
+  final bool? blurCards;
+  final bool? centerAppBarTitle;
+  final bool? uppercaseLabels;
+  final double? fontScale;
+  final double? lineHeight;
 
-  bool get isEmpty =>
-      liquidGlass == null &&
-      blurSigma == null &&
-      surfaceOpacity == null &&
-      borderRadius == null &&
-      borderWidth == null &&
-      specularIntensity == null &&
-      ambientMotion == null &&
-      floatingDock == null &&
-      postDensity == null &&
-      customSeedArgb == null;
+  bool get isEmpty => toJson().isEmpty;
 
   ThemeOverrides copyWith({
+    ThemeEffect? effect,
     bool? liquidGlass,
     double? blurSigma,
     double? surfaceOpacity,
@@ -206,8 +343,20 @@ class ThemeOverrides {
     bool? floatingDock,
     double? postDensity,
     int? customSeedArgb,
+    double? avatarRadius,
+    double? buttonRadius,
+    double? quoteBorderWidth,
+    ThemePatternType? pattern,
+    ThemeDockIndicator? dockIndicator,
+    ThemePageTransition? pageTransition,
+    bool? blurCards,
+    bool? centerAppBarTitle,
+    bool? uppercaseLabels,
+    double? fontScale,
+    double? lineHeight,
     bool clearSeed = false,
   }) => ThemeOverrides(
+    effect: effect ?? this.effect,
     liquidGlass: liquidGlass ?? this.liquidGlass,
     blurSigma: blurSigma ?? this.blurSigma,
     surfaceOpacity: surfaceOpacity ?? this.surfaceOpacity,
@@ -218,9 +367,21 @@ class ThemeOverrides {
     floatingDock: floatingDock ?? this.floatingDock,
     postDensity: postDensity ?? this.postDensity,
     customSeedArgb: clearSeed ? null : (customSeedArgb ?? this.customSeedArgb),
+    avatarRadius: avatarRadius ?? this.avatarRadius,
+    buttonRadius: buttonRadius ?? this.buttonRadius,
+    quoteBorderWidth: quoteBorderWidth ?? this.quoteBorderWidth,
+    pattern: pattern ?? this.pattern,
+    dockIndicator: dockIndicator ?? this.dockIndicator,
+    pageTransition: pageTransition ?? this.pageTransition,
+    blurCards: blurCards ?? this.blurCards,
+    centerAppBarTitle: centerAppBarTitle ?? this.centerAppBarTitle,
+    uppercaseLabels: uppercaseLabels ?? this.uppercaseLabels,
+    fontScale: fontScale ?? this.fontScale,
+    lineHeight: lineHeight ?? this.lineHeight,
   );
 
   Map<String, Object> toJson() => {
+    if (effect != null) 'effect': effect!.name,
     if (liquidGlass != null) 'liquidGlass': liquidGlass!,
     if (blurSigma != null) 'blurSigma': blurSigma!,
     if (surfaceOpacity != null) 'surfaceOpacity': surfaceOpacity!,
@@ -231,25 +392,55 @@ class ThemeOverrides {
     if (floatingDock != null) 'floatingDock': floatingDock!,
     if (postDensity != null) 'postDensity': postDensity!,
     if (customSeedArgb != null) 'customSeedArgb': customSeedArgb!,
+    if (avatarRadius != null) 'avatarRadius': avatarRadius!,
+    if (buttonRadius != null) 'buttonRadius': buttonRadius!,
+    if (quoteBorderWidth != null) 'quoteBorderWidth': quoteBorderWidth!,
+    if (pattern != null) 'pattern': pattern!.name,
+    if (dockIndicator != null) 'dockIndicator': dockIndicator!.name,
+    if (pageTransition != null) 'pageTransition': pageTransition!.name,
+    if (blurCards != null) 'blurCards': blurCards!,
+    if (centerAppBarTitle != null) 'centerAppBarTitle': centerAppBarTitle!,
+    if (uppercaseLabels != null) 'uppercaseLabels': uppercaseLabels!,
+    if (fontScale != null) 'fontScale': fontScale!,
+    if (lineHeight != null) 'lineHeight': lineHeight!,
   };
 
   static ThemeOverrides fromJson(Object? j) {
     if (j is! Map) return const ThemeOverrides();
     double? d(Object? v) => v is num ? v.toDouble() : null;
+    bool? b(Object? v) => v is bool ? v : null;
+    T? en<T extends Enum>(Object? v, List<T> values) {
+      if (v is! String) return null;
+      for (final x in values) {
+        if (x.name == v) return x;
+      }
+      return null;
+    }
+
     return ThemeOverrides(
-      liquidGlass: j['liquidGlass'] is bool ? j['liquidGlass'] as bool : null,
+      effect: en(j['effect'], ThemeEffect.values),
+      liquidGlass: b(j['liquidGlass']),
       blurSigma: d(j['blurSigma']),
       surfaceOpacity: d(j['surfaceOpacity']),
       borderRadius: d(j['borderRadius']),
       borderWidth: d(j['borderWidth']),
       specularIntensity: d(j['specularIntensity']),
-      ambientMotion:
-          j['ambientMotion'] is bool ? j['ambientMotion'] as bool : null,
-      floatingDock:
-          j['floatingDock'] is bool ? j['floatingDock'] as bool : null,
+      ambientMotion: b(j['ambientMotion']),
+      floatingDock: b(j['floatingDock']),
       postDensity: d(j['postDensity']),
       customSeedArgb:
           j['customSeedArgb'] is int ? j['customSeedArgb'] as int : null,
+      avatarRadius: d(j['avatarRadius']),
+      buttonRadius: d(j['buttonRadius']),
+      quoteBorderWidth: d(j['quoteBorderWidth']),
+      pattern: en(j['pattern'], ThemePatternType.values),
+      dockIndicator: en(j['dockIndicator'], ThemeDockIndicator.values),
+      pageTransition: en(j['pageTransition'], ThemePageTransition.values),
+      blurCards: b(j['blurCards']),
+      centerAppBarTitle: b(j['centerAppBarTitle']),
+      uppercaseLabels: b(j['uppercaseLabels']),
+      fontScale: d(j['fontScale']),
+      lineHeight: d(j['lineHeight']),
     );
   }
 }
@@ -259,15 +450,18 @@ class InstalledThemeRecord {
     required this.pack,
     this.bgFilePath,
     this.fontFilePath,
+    this.monoFontFilePath,
   });
 
   final AppThemePack pack;
   final String? bgFilePath;
   final String? fontFilePath;
+  final String? monoFontFilePath;
 }
 
 /// Менеджер тем оформления: стандартная тема Material You, импорт кастомных тем
-/// из `.zip` и по URL/GitHub, динамическая загрузка шрифтов и живые переопределения.
+/// из `.zip`, Flutter (`theme.dart`), GitHub и `theme.json`, динамическая
+/// загрузка шрифтов (основного и моноширинного) и пиксельные переопределения.
 class ThemeManager extends ChangeNotifier {
   ThemeManager._();
   static final ThemeManager instance = ThemeManager._();
@@ -303,25 +497,30 @@ class ThemeManager extends ChangeNotifier {
   AppThemePack get effectivePack {
     final base = activeBasePack;
     final o = _overrides;
-    final glass = o.liquidGlass;
     final eff =
-        glass == true
+        o.effect ??
+        (o.liquidGlass == true
             ? ThemeEffect.liquidGlass
-            : (glass == false && base.effect == ThemeEffect.liquidGlass)
+            : (o.liquidGlass == false && base.effect == ThemeEffect.liquidGlass)
             ? ThemeEffect.none
-            : base.effect;
+            : base.effect);
     final isGlass = eff == ThemeEffect.liquidGlass;
+    final isBrutal = eff == ThemeEffect.brutalist;
     return base.copyWith(
       effect: eff,
       blurSigma:
-          o.blurSigma ?? (isGlass ? math.max(base.blurSigma, 16.0) : 0.0),
+          o.blurSigma ?? (isGlass ? math.max(base.blurSigma, 18.0) : 0.0),
       surfaceOpacity:
           o.surfaceOpacity ??
           (isGlass ? math.min(base.surfaceOpacity, 0.34) : base.surfaceOpacity),
       borderRadius: o.borderRadius ?? base.borderRadius,
       borderWidth:
           o.borderWidth ??
-          (isGlass ? math.max(base.borderWidth, 1.0) : base.borderWidth),
+          (isGlass
+              ? math.max(base.borderWidth, 1.0)
+              : (isBrutal
+                  ? math.max(base.borderWidth, 2.0)
+                  : base.borderWidth)),
       specularIntensity:
           o.specularIntensity ??
           (isGlass
@@ -338,6 +537,23 @@ class ThemeManager extends ChangeNotifier {
           o.customSeedArgb != null
               ? base.dark.copyWith(seedColor: o.customSeedArgb)
               : base.dark,
+      geometry: base.geometry.copyWith(
+        avatarRadius: o.avatarRadius,
+        buttonRadius: o.buttonRadius,
+        quoteBorderWidth: o.quoteBorderWidth,
+      ),
+      typography: base.typography.copyWith(
+        fontScale: o.fontScale,
+        lineHeight: o.lineHeight,
+        uppercaseLabels: o.uppercaseLabels,
+      ),
+      chrome: base.chrome.copyWith(
+        pattern: o.pattern,
+        dockIndicator: o.dockIndicator,
+        pageTransition: o.pageTransition,
+        blurCards: o.blurCards,
+        centerAppBarTitle: o.centerAppBarTitle,
+      ),
     );
   }
 
@@ -371,34 +587,30 @@ class ThemeManager extends ChangeNotifier {
               jsonDecode(await manifest.readAsString()),
               fallbackId: ent.uri.pathSegments.where((s) => s.isNotEmpty).last,
             );
-            String? bgPath;
-            for (final ext in const ['png', 'jpg', 'jpeg', 'webp']) {
-              final f = File('${ent.path}/bg.$ext');
-              if (f.existsSync()) {
-                bgPath = f.path;
-                break;
+            String? findFile(String stem, List<String> exts) {
+              for (final ext in exts) {
+                final f = File('${ent.path}/$stem.$ext');
+                if (f.existsSync()) return f.path;
               }
+              return null;
             }
-            String? fontPath;
-            for (final ext in const ['ttf', 'otf']) {
-              final f = File('${ent.path}/font.$ext');
-              if (f.existsSync()) {
-                fontPath = f.path;
-                break;
-              }
-            }
+
             _custom.add(
               InstalledThemeRecord(
                 pack: pack,
-                bgFilePath: bgPath,
-                fontFilePath: fontPath,
+                bgFilePath: findFile('bg', const [
+                  'png',
+                  'jpg',
+                  'jpeg',
+                  'webp',
+                ]),
+                fontFilePath: findFile('font', const ['ttf', 'otf']),
+                monoFontFilePath: findFile('mono', const ['ttf', 'otf']),
               ),
             );
           } catch (_) {}
         }
       }
-      // Если сохранённый идентификатор темы больше не установлен — откатываемся
-      // к стандартной теме Material You.
       final hasActive =
           builtInThemePacks.any((b) => b.id == _activeId) ||
           _custom.any((c) => c.pack.id == _activeId);
@@ -421,18 +633,30 @@ class ThemeManager extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _ensureActiveFontLoaded() async {
-    final rec = _activeCustom;
-    if (rec == null || rec.fontFilePath == null) return;
-    final family = rec.pack.fontFamily ?? 'theme_${rec.pack.id}';
-    if (_loadedFontFamilies.contains(family)) return;
+  Future<void> _loadFontFile(String? path, String family) async {
+    if (path == null || path.isEmpty || _loadedFontFamilies.contains(family)) {
+      return;
+    }
     try {
-      final bytes = await File(rec.fontFilePath!).readAsBytes();
+      final bytes = await File(path).readAsBytes();
       final loader = FontLoader(family);
       loader.addFont(Future.value(ByteData.sublistView(bytes)));
       await loader.load();
       _loadedFontFamilies.add(family);
     } catch (_) {}
+  }
+
+  Future<void> _ensureActiveFontLoaded() async {
+    final rec = _activeCustom;
+    if (rec == null) return;
+    await _loadFontFile(
+      rec.fontFilePath,
+      rec.pack.fontFamily ?? 'theme_${rec.pack.id}',
+    );
+    await _loadFontFile(
+      rec.monoFontFilePath,
+      rec.pack.typography.monoFontFamily ?? 'theme_mono_${rec.pack.id}',
+    );
   }
 
   Future<void> selectTheme(String id, {bool clearOverrides = true}) async {
@@ -472,7 +696,6 @@ class ThemeManager extends ChangeNotifier {
     await _saveState();
   }
 
-  /// Импортирует тему из байтов `.zip`-архива и сразу активирует её.
   Future<AppThemePack> importFromZipBytes(
     Uint8List bytes, {
     String? sourceUrl,
@@ -486,7 +709,6 @@ class ThemeManager extends ChangeNotifier {
     return _installExtracted(extracted);
   }
 
-  /// Импортирует тему из локального `.zip`, `.dart` (Flutter) или `.json` файла.
   Future<AppThemePack> importFromFile(String filePath) async {
     final f = File(filePath.trim());
     if (!f.existsSync()) {
@@ -509,7 +731,6 @@ class ThemeManager extends ChangeNotifier {
     );
   }
 
-  /// Импортирует тему из JSON-строки `theme.json` и сразу активирует её.
   Future<AppThemePack> importFromJsonString(
     String jsonStr, {
     String? sourceUrl,
@@ -523,7 +744,6 @@ class ThemeManager extends ChangeNotifier {
     return _installExtracted(ExtractedThemeArchive(pack: pack));
   }
 
-  /// Импортирует тему, написанную на Flutter / Dart (`theme.dart`).
   Future<AppThemePack> importFromDartString(
     String dartSource, {
     String? sourceUrl,
@@ -537,8 +757,6 @@ class ThemeManager extends ChangeNotifier {
     return _installExtracted(ExtractedThemeArchive(pack: pack));
   }
 
-  /// Импортирует текстовую тему с автоопределением формата (`theme.json` или
-  /// Flutter/Dart `theme.dart`).
   Future<AppThemePack> importFromManifestText(
     String text, {
     String? sourceUrl,
@@ -554,8 +772,6 @@ class ThemeManager extends ChangeNotifier {
     return _installExtracted(ExtractedThemeArchive(pack: pack));
   }
 
-  /// Скачивает и импортирует тему по ссылке (GitHub-репозиторий, прямой `.zip`,
-  /// `theme.dart` на Flutter/Dart или `theme.json`).
   Future<AppThemePack> importFromUrl(String rawUrl) async {
     final candidates = resolveThemeDownloadCandidates(rawUrl);
     if (candidates.isEmpty) {
@@ -575,7 +791,7 @@ class ThemeManager extends ChangeNotifier {
               .timeout(const Duration(seconds: 20));
           req.headers.set(
             HttpHeaders.userAgentHeader,
-            'FourPDA-Flutter-ThemeImporter/0.3',
+            'FourPDA-Flutter-ThemeImporter/0.4',
           );
           final res = await req.close().timeout(const Duration(seconds: 25));
           if (res.statusCode != 200) {
@@ -617,7 +833,6 @@ class ThemeManager extends ChangeNotifier {
     ExtractedThemeArchive extracted,
   ) async {
     var pack = extracted.pack;
-    // Избегаем коллизии с ID встроенных тем.
     if (builtInThemePacks.any((b) => b.id == pack.id)) {
       pack = pack.copyWith(id: '${pack.id}_custom');
     }
@@ -625,9 +840,19 @@ class ThemeManager extends ChangeNotifier {
         (pack.fontFamily == null || pack.fontFamily!.isEmpty)) {
       pack = pack.copyWith(fontFamily: 'theme_${pack.id}');
     }
+    if (extracted.monoFontBytes != null &&
+        (pack.typography.monoFontFamily == null ||
+            pack.typography.monoFontFamily!.isEmpty)) {
+      pack = pack.copyWith(
+        typography: pack.typography.copyWith(
+          monoFontFamily: 'theme_mono_${pack.id}',
+        ),
+      );
+    }
 
     String? bgPath;
     String? fontPath;
+    String? monoPath;
     final dir = _themesDir();
     if (dir != null) {
       final target = Directory('${dir.path}/${pack.id}');
@@ -645,6 +870,11 @@ class ThemeManager extends ChangeNotifier {
         await f.writeAsBytes(extracted.fontBytes!, flush: true);
         fontPath = f.path;
       }
+      if (extracted.monoFontBytes != null) {
+        final f = File('${target.path}/mono.${extracted.monoFontExt ?? 'ttf'}');
+        await f.writeAsBytes(extracted.monoFontBytes!, flush: true);
+        monoPath = f.path;
+      }
     }
 
     _custom.removeWhere((c) => c.pack.id == pack.id);
@@ -654,6 +884,7 @@ class ThemeManager extends ChangeNotifier {
         pack: pack,
         bgFilePath: bgPath,
         fontFilePath: fontPath,
+        monoFontFilePath: monoPath,
       ),
     );
     _activeId = pack.id;
@@ -664,7 +895,6 @@ class ThemeManager extends ChangeNotifier {
     return pack;
   }
 
-  /// Ищет `.zip`, `.dart` и `.json` файлы тем в стандартных папках Загрузки / Документы.
   Future<List<File>> findLocalThemeFiles() async {
     final dirs = <Directory>[];
     try {
@@ -707,11 +937,29 @@ class ThemeManager extends ChangeNotifier {
     return found.take(30).toList();
   }
 
-  /// Строит полноценную Material 3 [ThemeData] + [FourpdaThemeExt] для
-  /// светлой или тёмной темы с учётом Liquid Glass и кастомных настроек.
+  static FontWeight? _toWeight(int? w) => switch (w) {
+    100 => FontWeight.w100,
+    200 => FontWeight.w200,
+    300 => FontWeight.w300,
+    400 => FontWeight.w400,
+    500 => FontWeight.w500,
+    600 => FontWeight.w600,
+    700 => FontWeight.w700,
+    800 => FontWeight.w800,
+    900 => FontWeight.w900,
+    _ => null,
+  };
+
+  /// Строит полную Material 3 [ThemeData] + [FourpdaThemeExt], применяя все
+  /// пиксельные токены (цвета, кнопки, инпуты, чипы, диалоги, шторки, типографику,
+  /// тени, обводки, высоту AppBar, переходы экранов и кастомные эффекты).
   ThemeData buildTheme(Brightness brightness, AppLayout layout) {
     final pack = effectivePack;
     final palette = brightness == Brightness.dark ? pack.dark : pack.light;
+    final geo = pack.geometry;
+    final typo = pack.typography;
+    final chrome = pack.chrome;
+
     final seed = Color(
       _overrides.customSeedArgb ?? palette.seedColor ?? layout.seedColorArgb,
     );
@@ -721,6 +969,7 @@ class ThemeManager extends ChangeNotifier {
     );
     final isGlass =
         pack.effect == ThemeEffect.liquidGlass && pack.blurSigma > 0.5;
+    final isBrutal = pack.effect == ThemeEffect.brutalist;
     final rec = _activeCustom;
     final bgPath = rec?.bgFilePath;
     final bgUrl =
@@ -731,11 +980,10 @@ class ThemeManager extends ChangeNotifier {
     final gradColors = [for (final c in palette.gradientColors) Color(c)];
     final hasCanvas =
         gradColors.length >= 2 ||
+        chrome.pattern != ThemePatternType.none ||
         (bgPath != null && bgPath.isNotEmpty) ||
         (bgUrl != null && bgUrl.isNotEmpty);
 
-    // Если включён Liquid Glass, но у темы нет градиента — добавляем мягкий
-    // градиент от seedColor, чтобы размытие BackdropFilter было наглядно видно!
     final effectiveGrads =
         gradColors.length >= 2
             ? gradColors
@@ -758,10 +1006,18 @@ class ThemeManager extends ChangeNotifier {
           palette.surface != null
               ? Color(palette.surface!)
               : baseScheme.surface,
+      surfaceContainerHighest:
+          palette.surfaceVariant != null
+              ? Color(palette.surfaceVariant!)
+              : baseScheme.surfaceContainerHighest,
       secondary:
           palette.accentColor != null
               ? Color(palette.accentColor!)
               : baseScheme.secondary,
+      tertiary:
+          palette.tertiaryColor != null
+              ? Color(palette.tertiaryColor!)
+              : baseScheme.tertiary,
       onSurface:
           palette.textColor != null
               ? Color(palette.textColor!)
@@ -770,6 +1026,14 @@ class ThemeManager extends ChangeNotifier {
           palette.secondaryTextColor != null
               ? Color(palette.secondaryTextColor!)
               : baseScheme.onSurfaceVariant,
+      error:
+          palette.errorColor != null
+              ? Color(palette.errorColor!)
+              : baseScheme.error,
+      shadow:
+          palette.shadowColor != null
+              ? Color(palette.shadowColor!)
+              : baseScheme.shadow,
     );
 
     final baseCard =
@@ -783,11 +1047,26 @@ class ThemeManager extends ChangeNotifier {
 
     final borderCol = (palette.borderColor != null
             ? Color(palette.borderColor!)
-            : (isGlass ? Colors.white : scheme.outlineVariant))
+            : (isGlass
+                ? Colors.white
+                : isBrutal
+                ? scheme.onSurface
+                : scheme.outlineVariant))
         .withValues(alpha: pack.borderOpacity.clamp(0.0, 1.0));
 
+    final cardRadius = geo.cardRadius ?? pack.borderRadius;
+    final btnRadius =
+        geo.buttonRadius ?? (pack.borderRadius * 0.85).clamp(0, 999);
+    final inputRadius =
+        geo.inputRadius ?? (pack.borderRadius * 0.7).clamp(0, 32);
+    final chipRadius =
+        geo.chipRadius ?? (pack.borderRadius * 0.65).clamp(0, 999);
+    final dialogRadius =
+        geo.dialogRadius ?? (pack.borderRadius + 4).clamp(0, 36);
+    final sheetRadius = geo.sheetRadius ?? (pack.borderRadius + 4).clamp(0, 36);
+
     final cardShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(pack.borderRadius),
+      borderRadius: BorderRadius.circular(cardRadius),
       side:
           pack.borderWidth > 0.05
               ? BorderSide(color: borderCol, width: pack.borderWidth)
@@ -823,6 +1102,76 @@ class ThemeManager extends ChangeNotifier {
                 ? Color(palette.background!)
                 : scheme.surface);
 
+    final monoFamily =
+        typo.monoFontFamily ??
+        (rec?.monoFontFilePath != null ? 'theme_mono_${pack.id}' : null);
+
+    // Типографика
+    final baseTheme = ThemeData(
+      useMaterial3: true,
+      colorScheme: scheme,
+      fontFamily: pack.fontFamily,
+    );
+    TextStyle? tuneText(
+      TextStyle? s, {
+      bool isTitle = false,
+      double? overrideSize,
+    }) {
+      if (s == null) return null;
+      final scaledSize =
+          overrideSize ??
+          (s.fontSize != null ? s.fontSize! * typo.fontScale : null);
+      return s.copyWith(
+        fontSize: scaledSize,
+        fontWeight:
+            isTitle
+                ? (_toWeight(typo.titleWeight) ?? s.fontWeight)
+                : (_toWeight(typo.bodyWeight) ?? s.fontWeight),
+        letterSpacing:
+            isTitle
+                ? (typo.titleLetterSpacing ?? s.letterSpacing)
+                : (typo.bodyLetterSpacing ?? s.letterSpacing),
+        height: typo.lineHeight ?? s.height,
+      );
+    }
+
+    final tt = baseTheme.textTheme;
+    final tunedTextTheme = tt.copyWith(
+      headlineLarge: tuneText(tt.headlineLarge, isTitle: true),
+      headlineMedium: tuneText(tt.headlineMedium, isTitle: true),
+      headlineSmall: tuneText(tt.headlineSmall, isTitle: true),
+      titleLarge: tuneText(tt.titleLarge, isTitle: true),
+      titleMedium: tuneText(tt.titleMedium, isTitle: true),
+      titleSmall: tuneText(tt.titleSmall, isTitle: true),
+      bodyLarge: tuneText(tt.bodyLarge, overrideSize: typo.postFontSize),
+      bodyMedium: tuneText(tt.bodyMedium, overrideSize: typo.postFontSize),
+      bodySmall: tuneText(tt.bodySmall, overrideSize: typo.metaFontSize),
+      labelLarge: tuneText(tt.labelLarge, isTitle: true),
+      labelMedium: tuneText(tt.labelMedium, overrideSize: typo.metaFontSize),
+      labelSmall: tuneText(tt.labelSmall, overrideSize: typo.metaFontSize),
+    );
+
+    final btnShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(btnRadius),
+      side:
+          (geo.buttonBorderWidth ?? (isBrutal ? pack.borderWidth : 0)) > 0.05
+              ? BorderSide(
+                color: borderCol,
+                width: geo.buttonBorderWidth ?? pack.borderWidth,
+              )
+              : BorderSide.none,
+    );
+
+    final inputBorderW = geo.inputBorderWidth ?? (isBrutal ? 1.8 : 1.0);
+    final inputBorderCol =
+        palette.inputBorderColor != null
+            ? Color(palette.inputBorderColor!)
+            : (pack.borderWidth > 0.05 ? borderCol : scheme.outline);
+    final inputFocusCol =
+        palette.inputFocusedBorderColor != null
+            ? Color(palette.inputFocusedBorderColor!)
+            : scheme.primary;
+
     final ext = FourpdaThemeExt(
       effect: pack.effect,
       blurSigma: pack.blurSigma,
@@ -842,40 +1191,152 @@ class ThemeManager extends ChangeNotifier {
       appBarTintColor: appBarBase,
       backgroundImagePath: bgPath,
       backgroundImageUrl: bgUrl,
+      monoFontFamily: monoFamily,
+      palette: palette,
+      geometry: geo,
+      typography: typo,
+      chrome: chrome,
     );
+
+    final dividerCol =
+        palette.dividerColor != null
+            ? Color(palette.dividerColor!)
+            : scheme.outlineVariant;
 
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
       fontFamily: pack.fontFamily,
+      textTheme: tunedTextTheme,
       scaffoldBackgroundColor: scaffoldBg,
+      dividerColor: dividerCol,
+      dividerTheme: DividerThemeData(
+        color: dividerCol,
+        thickness: geo.dividerThickness,
+      ),
+      iconTheme:
+          chrome.iconSize != null
+              ? IconThemeData(size: chrome.iconSize, color: scheme.onSurface)
+              : null,
       cardTheme: CardThemeData(
         color: cardBg,
-        elevation: isGlass ? 0 : pack.cardElevation,
+        elevation: (isGlass || isBrutal) ? 0 : pack.cardElevation,
         shape: cardShape,
-        surfaceTintColor: isGlass ? Colors.transparent : null,
+        surfaceTintColor: (isGlass || isBrutal) ? Colors.transparent : null,
       ),
       appBarTheme: AppBarTheme(
         backgroundColor: appBarBg,
+        foregroundColor:
+            palette.appBarTextColor != null
+                ? Color(palette.appBarTextColor!)
+                : null,
+        centerTitle: chrome.centerAppBarTitle ? true : null,
+        toolbarHeight: geo.appBarHeight,
         elevation: 0,
-        scrolledUnderElevation: isGlass ? 0 : 2,
-        surfaceTintColor: isGlass ? Colors.transparent : null,
+        scrolledUnderElevation: (isGlass || isBrutal) ? 0 : 2,
+        surfaceTintColor: (isGlass || isBrutal) ? Colors.transparent : null,
+        titleTextStyle:
+            typo.appBarTitleSize != null ||
+                    palette.appBarTextColor != null ||
+                    typo.titleWeight != null
+                ? tunedTextTheme.titleLarge?.copyWith(
+                  fontSize: typo.appBarTitleSize,
+                  color:
+                      palette.appBarTextColor != null
+                          ? Color(palette.appBarTextColor!)
+                          : scheme.onSurface,
+                )
+                : null,
+        shape:
+            geo.appBarRadius != null
+                ? RoundedRectangleBorder(
+                  borderRadius: BorderRadius.vertical(
+                    bottom: Radius.circular(geo.appBarRadius!),
+                  ),
+                )
+                : null,
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          shape: btnShape,
+          backgroundColor:
+              palette.buttonBackground != null
+                  ? Color(palette.buttonBackground!)
+                  : null,
+          foregroundColor:
+              palette.buttonTextColor != null
+                  ? Color(palette.buttonTextColor!)
+                  : null,
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(btnRadius),
+          ),
+          side:
+              (geo.buttonBorderWidth ?? (isBrutal ? pack.borderWidth : 0)) >
+                      0.05
+                  ? BorderSide(
+                    color: borderCol,
+                    width: geo.buttonBorderWidth ?? pack.borderWidth,
+                  )
+                  : null,
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(btnRadius),
+          ),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor:
+            palette.chipBackground != null
+                ? Color(palette.chipBackground!)
+                : null,
+        labelStyle:
+            palette.chipTextColor != null
+                ? TextStyle(color: Color(palette.chipTextColor!))
+                : null,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(chipRadius),
+        ),
+        side:
+            palette.chipBorderColor != null
+                ? BorderSide(
+                  color: Color(palette.chipBorderColor!),
+                  width: math.max(pack.borderWidth, 0.8),
+                )
+                : null,
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: dockBg,
+        height: geo.dockHeight,
+        indicatorColor:
+            palette.dockIndicatorColor != null
+                ? Color(palette.dockIndicatorColor!)
+                : null,
         surfaceTintColor: isGlass ? Colors.transparent : null,
         elevation: isGlass ? 0 : null,
       ),
-      navigationRailTheme: NavigationRailThemeData(backgroundColor: dockBg),
+      navigationRailTheme: NavigationRailThemeData(
+        backgroundColor: dockBg,
+        indicatorColor:
+            palette.dockIndicatorColor != null
+                ? Color(palette.dockIndicatorColor!)
+                : null,
+      ),
       dialogTheme: DialogThemeData(
         backgroundColor:
-            isGlass
-                ? scheme.surface.withValues(alpha: 0.92)
-                : scheme.surfaceContainerHigh,
+            palette.dialogBackground != null
+                ? Color(palette.dialogBackground!)
+                : (isGlass
+                    ? scheme.surface.withValues(alpha: 0.92)
+                    : scheme.surfaceContainerHigh),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(
-            (pack.borderRadius + 4).clamp(8, 32),
-          ),
+          borderRadius: BorderRadius.circular(dialogRadius),
           side:
               pack.borderWidth > 0.05
                   ? BorderSide(color: borderCol, width: pack.borderWidth)
@@ -884,29 +1345,127 @@ class ThemeManager extends ChangeNotifier {
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor:
-            isGlass
-                ? scheme.surface.withValues(alpha: 0.92)
-                : scheme.surfaceContainerLow,
+            palette.sheetBackground != null
+                ? Color(palette.sheetBackground!)
+                : (isGlass
+                    ? scheme.surface.withValues(alpha: 0.92)
+                    : scheme.surfaceContainerLow),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
-            top: Radius.circular((pack.borderRadius + 4).clamp(12, 32)),
+            top: Radius.circular(sheetRadius),
           ),
         ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor:
+            palette.snackBarBackground != null
+                ? Color(palette.snackBarBackground!)
+                : null,
+        contentTextStyle:
+            palette.snackBarTextColor != null
+                ? TextStyle(color: Color(palette.snackBarTextColor!))
+                : null,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(cardRadius.clamp(4, 24)),
+        ),
+      ),
+      badgeTheme: BadgeThemeData(
+        backgroundColor:
+            palette.badgeBackground != null
+                ? Color(palette.badgeBackground!)
+                : null,
+        textColor:
+            palette.badgeTextColor != null
+                ? Color(palette.badgeTextColor!)
+                : null,
       ),
       inputDecorationTheme: InputDecorationTheme(
+        filled: palette.inputBackground != null,
+        fillColor:
+            palette.inputBackground != null
+                ? Color(palette.inputBackground!)
+                : null,
+        hintStyle:
+            palette.hintColor != null
+                ? TextStyle(color: Color(palette.hintColor!))
+                : null,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(
-            (pack.borderRadius * 0.7).clamp(4, 20),
+          borderRadius: BorderRadius.circular(inputRadius),
+          borderSide: BorderSide(color: inputBorderCol, width: inputBorderW),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(inputRadius),
+          borderSide: BorderSide(color: inputBorderCol, width: inputBorderW),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(inputRadius),
+          borderSide: BorderSide(
+            color: inputFocusCol,
+            width: math.max(inputBorderW, 1.8),
           ),
         ),
       ),
+      pageTransitionsTheme:
+          chrome.pageTransition == ThemePageTransition.system
+              ? null
+              : PageTransitionsTheme(
+                builders: {
+                  for (final platform in TargetPlatform.values)
+                    platform: _ThemedPageTransitionsBuilder(
+                      chrome.pageTransition,
+                    ),
+                },
+              ),
       extensions: [ext],
     );
   }
 }
 
-/// Подложка-холст приложения: рисует градиент Liquid Glass, мягкие живые
-/// световые пятна (отключаемые при reduced motion) и/или обои из `.zip` архива.
+/// Кастомный переход между экранами, управляемый токеном `chrome.pageTransition`.
+class _ThemedPageTransitionsBuilder extends PageTransitionsBuilder {
+  const _ThemedPageTransitionsBuilder(this.kind);
+  final ThemePageTransition kind;
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (kind == ThemePageTransition.none ||
+        MediaQuery.disableAnimationsOf(context)) {
+      return child;
+    }
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+    );
+    return switch (kind) {
+      ThemePageTransition.fade => FadeTransition(opacity: curved, child: child),
+      ThemePageTransition.zoom => FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+          child: child,
+        ),
+      ),
+      ThemePageTransition.slide => SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0.18, 0),
+          end: Offset.zero,
+        ).animate(curved),
+        child: FadeTransition(opacity: curved, child: child),
+      ),
+      _ => child,
+    };
+  }
+}
+
+/// Подложка-холст приложения: градиенты (`linear`/`radial`/`sweep`), живые
+/// световые пятна Liquid Glass, процедурные текстуры (`dots`/`grid`/`diagonal`/
+/// `crosshatch`/`scanlines`) и обои из `.zip` / URL.
 class ThemeBackdropCanvas extends StatefulWidget {
   const ThemeBackdropCanvas({super.key, required this.child});
   final Widget child;
@@ -959,22 +1518,46 @@ class _ThemeBackdropCanvasState extends State<ThemeBackdropCanvas>
     final hasFile =
         ext.backgroundImagePath != null &&
         File(ext.backgroundImagePath!).existsSync();
+    final fit = switch (ext.chrome.backgroundFit) {
+      'contain' => BoxFit.contain,
+      'fill' => BoxFit.fill,
+      _ => BoxFit.cover,
+    };
+    final repeat =
+        ext.chrome.backgroundFit == 'repeat'
+            ? ImageRepeat.repeat
+            : ImageRepeat.noRepeat;
+
+    Gradient? buildGradient() {
+      if (ext.gradientColors.length < 2) return null;
+      return switch (ext.palette.gradientType) {
+        ThemeGradientType.radial => RadialGradient(
+          radius: 1.15,
+          colors: ext.gradientColors,
+        ),
+        ThemeGradientType.sweep => SweepGradient(colors: ext.gradientColors),
+        ThemeGradientType.linear => LinearGradient(
+          begin: begin,
+          end: end,
+          colors: ext.gradientColors,
+        ),
+      };
+    }
+
+    final grad = buildGradient();
 
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (ext.gradientColors.length >= 2)
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: begin,
-                end: end,
-                colors: ext.gradientColors,
-              ),
-            ),
-          )
+        if (grad != null)
+          DecoratedBox(decoration: BoxDecoration(gradient: grad))
         else
-          ColoredBox(color: cs.surface),
+          ColoredBox(
+            color:
+                ext.palette.background != null
+                    ? Color(ext.palette.background!)
+                    : cs.surface,
+          ),
         if (ext.isGlass)
           RepaintBoundary(
             child: AnimatedBuilder(
@@ -990,12 +1573,28 @@ class _ThemeBackdropCanvasState extends State<ThemeBackdropCanvas>
                   ),
             ),
           ),
+        if (ext.chrome.pattern != ThemePatternType.none)
+          RepaintBoundary(
+            child: CustomPaint(
+              painter: _ThemePatternPainter(
+                pattern: ext.chrome.pattern,
+                scale: ext.chrome.patternScale,
+                color: (ext.palette.patternColor != null
+                        ? Color(ext.palette.patternColor!)
+                        : cs.onSurface)
+                    .withValues(
+                      alpha: ext.palette.patternOpacity.clamp(0.01, 0.8),
+                    ),
+              ),
+            ),
+          ),
         if (hasFile)
           Opacity(
             opacity: ext.backgroundOpacity.clamp(0.05, 1.0),
             child: Image.file(
               File(ext.backgroundImagePath!),
-              fit: BoxFit.cover,
+              fit: repeat == ImageRepeat.repeat ? null : fit,
+              repeat: repeat,
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),
           )
@@ -1005,7 +1604,8 @@ class _ThemeBackdropCanvasState extends State<ThemeBackdropCanvas>
             opacity: ext.backgroundOpacity.clamp(0.05, 1.0),
             child: Image.network(
               ext.backgroundImageUrl!,
-              fit: BoxFit.cover,
+              fit: repeat == ImageRepeat.repeat ? null : fit,
+              repeat: repeat,
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),
           ),
@@ -1015,8 +1615,80 @@ class _ThemeBackdropCanvasState extends State<ThemeBackdropCanvas>
   }
 }
 
-/// Мягкие радиальные световые сферы под стеклом (ориентир: Open UI 1579871032
-/// Mirror и 1883681828 Wabi), создающие живое преломление цвета в BackdropFilter.
+/// Процедурный рисовальщик текстур фона: точки, сетка, диагонали, штриховка и
+/// CRT-линии (scanlines) — пиксельная кастомизация холста без внешних ассетов.
+class _ThemePatternPainter extends CustomPainter {
+  const _ThemePatternPainter({
+    required this.pattern,
+    required this.scale,
+    required this.color,
+  });
+
+  final ThemePatternType pattern;
+  final double scale;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final step = scale.clamp(6.0, 80.0);
+    final paint =
+        Paint()
+          ..color = color
+          ..strokeWidth = 1.0
+          ..style = PaintingStyle.stroke;
+
+    switch (pattern) {
+      case ThemePatternType.dots:
+        paint.style = PaintingStyle.fill;
+        final r = (step * 0.08).clamp(1.0, 3.0);
+        for (var y = step * 0.5; y < size.height; y += step) {
+          for (var x = step * 0.5; x < size.width; x += step) {
+            canvas.drawCircle(Offset(x, y), r, paint);
+          }
+        }
+      case ThemePatternType.grid:
+        for (var x = 0.0; x < size.width; x += step) {
+          canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+        }
+        for (var y = 0.0; y < size.height; y += step) {
+          canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+        }
+      case ThemePatternType.diagonal:
+        for (var x = -size.height; x < size.width + size.height; x += step) {
+          canvas.drawLine(
+            Offset(x, 0),
+            Offset(x + size.height, size.height),
+            paint,
+          );
+        }
+      case ThemePatternType.crosshatch:
+        for (var x = -size.height; x < size.width + size.height; x += step) {
+          canvas.drawLine(
+            Offset(x, 0),
+            Offset(x + size.height, size.height),
+            paint,
+          );
+          canvas.drawLine(
+            Offset(x + size.height, 0),
+            Offset(x, size.height),
+            paint,
+          );
+        }
+      case ThemePatternType.scanlines:
+        final lineStep = (step * 0.25).clamp(3.0, 10.0);
+        for (var y = 0.0; y < size.height; y += lineStep) {
+          canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+        }
+      case ThemePatternType.none:
+        break;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ThemePatternPainter old) =>
+      old.pattern != pattern || old.scale != scale || old.color != color;
+}
+
 class _LiquidAmbientOrbsPainter extends CustomPainter {
   const _LiquidAmbientOrbsPainter({
     required this.phase,
@@ -1082,9 +1754,6 @@ class _LiquidAmbientOrbsPainter extends CustomPainter {
       old.dark != dark;
 }
 
-/// Рисует оптическую грань Liquid Glass: яркий верхне-левый блик преломления,
-/// мягкое затухание по бокам и деликатное отражение снизу (ориентир: Open UI
-/// 1648729689 Netflix и 1883681828 Wabi).
 class _LiquidGlassRimPainter extends CustomPainter {
   const _LiquidGlassRimPainter({
     required this.radius,
@@ -1103,7 +1772,7 @@ class _LiquidGlassRimPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    final strokeW = borderWidth.clamp(0.6, 2.5);
+    final strokeW = borderWidth.clamp(0.6, 3.0);
     final rrect = radius.toRRect(rect).deflate(strokeW * 0.5);
 
     final spec = specularIntensity.clamp(0.0, 1.0);
@@ -1137,7 +1806,6 @@ class _LiquidGlassRimPainter extends CustomPainter {
           ).createShader(rect);
     canvas.drawRRect(rrect, rimPaint);
 
-    // Внутренний тонкий верхний световой блик («фаска» стекла).
     if (spec > 0.08) {
       final innerRect = rrect.deflate(strokeW * 0.9);
       final innerPaint =
@@ -1166,12 +1834,12 @@ class _LiquidGlassRimPainter extends CustomPainter {
       old.dark != dark;
 }
 
-/// Многослойная стеклянная поверхность Liquid Glass:
-/// - мягкая внешняя тень для глубины (если `elevated`);
-/// - настоящее размытие фона `BackdropFilter` (если `enableBlur`);
-/// - полупрозрачная заливка с деликатным вертикальным световым переливом;
-/// - направленный блик грани `_LiquidGlassRimPainter`.
-/// Когда Liquid Glass выключен, возвращает лёгкий контейнер без накладных расходов.
+/// Универсальная тематическая поверхность:
+/// - в `liquidGlass`: настоящее размытие `BackdropFilter` + перелив + фаска;
+/// - в `brutalist`: жёсткая смещённая 0-blur тень и контрастная обводка;
+/// - в `neomorphic`: мягкая двойная объёмная тень (свет + тень);
+/// - в `retro`: чёткая пиксельная рамка;
+/// - в любой теме: поддерживает кастомные тени (`chrome.shadow*`).
 class LiquidGlassSurface extends StatelessWidget {
   const LiquidGlassSurface({
     super.key,
@@ -1196,30 +1864,142 @@ class LiquidGlassSurface extends StatelessWidget {
   final bool enableBlur;
   final bool elevated;
 
+  List<BoxShadow>? _buildShadows(FourpdaThemeExt ext, ThemeData t, bool dark) {
+    final c = ext.chrome;
+    final shadowBase =
+        ext.palette.shadowColor != null
+            ? Color(ext.palette.shadowColor!)
+            : Colors.black;
+
+    if (ext.isBrutalist) {
+      return [
+        BoxShadow(
+          color: shadowBase.withValues(alpha: c.shadowOpacity ?? 0.92),
+          blurRadius: c.shadowBlur ?? 0,
+          spreadRadius: c.shadowSpread ?? 0,
+          offset: Offset(c.shadowOffsetX ?? 4, c.shadowOffsetY ?? 4),
+        ),
+      ];
+    }
+    if (ext.isNeomorphic) {
+      final blur = c.shadowBlur ?? 14;
+      final d = c.shadowOffsetY ?? 5;
+      return [
+        BoxShadow(
+          color: Colors.white.withValues(alpha: dark ? 0.08 : 0.85),
+          blurRadius: blur,
+          offset: Offset(-d, -d),
+        ),
+        BoxShadow(
+          color: shadowBase.withValues(alpha: dark ? 0.55 : 0.16),
+          blurRadius: blur,
+          offset: Offset(d, d),
+        ),
+      ];
+    }
+    if (c.shadowOpacity != null ||
+        c.shadowBlur != null ||
+        c.shadowOffsetX != null ||
+        c.shadowOffsetY != null) {
+      return [
+        BoxShadow(
+          color: shadowBase.withValues(
+            alpha: (c.shadowOpacity ?? (dark ? 0.42 : 0.14)).clamp(0, 1),
+          ),
+          blurRadius: c.shadowBlur ?? 16,
+          spreadRadius: c.shadowSpread ?? -2,
+          offset: Offset(c.shadowOffsetX ?? 0, c.shadowOffsetY ?? 6),
+        ),
+      ];
+    }
+    if (ext.isGlass && elevated) {
+      final spec = ext.specularIntensity.clamp(0.0, 1.0);
+      return [
+        BoxShadow(
+          color: shadowBase.withValues(alpha: dark ? 0.42 : 0.12),
+          blurRadius: dark ? 26 : 20,
+          offset: const Offset(0, 10),
+          spreadRadius: -4,
+        ),
+        if (spec > 0.2)
+          BoxShadow(
+            color: t.colorScheme.primary.withValues(
+              alpha: (dark ? 0.12 : 0.06) * spec,
+            ),
+            blurRadius: 18,
+            offset: const Offset(0, 4),
+            spreadRadius: -6,
+          ),
+      ];
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final ext = FourpdaThemeExt.of(context);
     final t = Theme.of(context);
     final dark = t.brightness == Brightness.dark;
-    final radius = borderRadius ?? BorderRadius.circular(ext.borderRadius);
+    final radius =
+        borderRadius ?? BorderRadius.circular(ext.resolvedCardRadius);
 
-    if (!ext.isGlass) {
+    if (!ext.hasCustomSurface) {
       Widget content = child;
       if (padding != null) content = Padding(padding: padding!, child: content);
       if (margin != null) content = Padding(padding: margin!, child: content);
       return content;
     }
 
-    final sigma = (blurSigma ?? ext.blurSigma).clamp(0.0, 32.0);
     final baseTint =
         tintColor ??
         (ext.glassTintColor.a > 0
             ? ext.glassTintColor
             : t.colorScheme.surfaceContainerLow);
+    final shadows = _buildShadows(ext, t, dark);
+
+    // Не-стеклянные кастомные эффекты (Neo-Brutalism, Neomorphic, Retro, кастомные тени)
+    if (!ext.isGlass) {
+      final bw =
+          ext.borderWidth > 0.05
+              ? ext.borderWidth
+              : (ext.isBrutalist ? 2.0 : (ext.isRetro ? 1.5 : 0.0));
+      Widget box = Container(
+        decoration: BoxDecoration(
+          color: baseTint.withValues(alpha: ext.surfaceOpacity.clamp(0.25, 1)),
+          borderRadius: radius,
+          border:
+              bw > 0.05
+                  ? Border.all(
+                    color:
+                        ext.borderColor.a > 0
+                            ? ext.borderColor
+                            : t.colorScheme.onSurface,
+                    width: bw,
+                  )
+                  : null,
+          boxShadow: shadows,
+        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: Material(
+            type: MaterialType.transparency,
+            child:
+                padding != null
+                    ? Padding(padding: padding!, child: child)
+                    : child,
+          ),
+        ),
+      );
+      if (margin != null) box = Padding(padding: margin!, child: box);
+      return box;
+    }
+
+    final sigma = (blurSigma ?? ext.blurSigma).clamp(0.0, 32.0);
     final alpha = (opacity ?? ext.surfaceOpacity).clamp(0.12, 0.92);
     final topAlpha = (alpha + (dark ? 0.08 : 0.14)).clamp(0.14, 0.94);
     final botAlpha = (alpha - 0.04).clamp(0.10, 0.88);
     final spec = ext.specularIntensity.clamp(0.0, 1.0);
+    final shouldBlur = (enableBlur || ext.chrome.blurCards) && sigma > 0.5;
 
     Widget inner = DecoratedBox(
       decoration: BoxDecoration(
@@ -1243,10 +2023,14 @@ class LiquidGlassSurface extends StatelessWidget {
           stops: const [0.0, 0.55, 1.0],
         ),
       ),
-      child: padding != null ? Padding(padding: padding!, child: child) : child,
+      child: Material(
+        type: MaterialType.transparency,
+        child:
+            padding != null ? Padding(padding: padding!, child: child) : child,
+      ),
     );
 
-    if (enableBlur && sigma > 0.5) {
+    if (shouldBlur) {
       inner = BackdropFilter(
         filter: ImageFilter.blur(
           sigmaX: sigma,
@@ -1274,41 +2058,19 @@ class LiquidGlassSurface extends StatelessWidget {
       ),
     );
 
-    if (elevated) {
+    if (shadows != null && shadows.isNotEmpty) {
       inner = DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: dark ? 0.42 : 0.12),
-              blurRadius: dark ? 26 : 20,
-              offset: const Offset(0, 10),
-              spreadRadius: -4,
-            ),
-            if (spec > 0.2)
-              BoxShadow(
-                color: t.colorScheme.primary.withValues(
-                  alpha: (dark ? 0.12 : 0.06) * spec,
-                ),
-                blurRadius: 18,
-                offset: const Offset(0, 4),
-                spreadRadius: -6,
-              ),
-          ],
-        ),
+        decoration: BoxDecoration(borderRadius: radius, boxShadow: shadows),
         child: inner,
       );
     }
 
-    if (margin != null) {
-      return Padding(padding: margin!, child: inner);
-    }
+    if (margin != null) return Padding(padding: margin!, child: inner);
     return inner;
   }
 }
 
-/// Полупрозрачная матовая подложка `flexibleSpace` для AppBar с настоящим
-/// `BackdropFilter` и тонким световым нижним кантом в режиме Liquid Glass.
+/// Полупрозрачная матовая подложка `flexibleSpace` для AppBar в режиме Liquid Glass.
 class GlassAppBarBackdrop extends StatelessWidget {
   const GlassAppBarBackdrop({super.key});
 
@@ -1322,8 +2084,15 @@ class GlassAppBarBackdrop extends StatelessWidget {
         ext.appBarTintColor.a > 0 ? ext.appBarTintColor : t.colorScheme.surface;
     final alpha = (ext.surfaceOpacity + 0.10).clamp(0.20, 0.86);
     final spec = ext.specularIntensity.clamp(0.0, 1.0);
+    final r =
+        ext.geometry.appBarRadius != null
+            ? BorderRadius.vertical(
+              bottom: Radius.circular(ext.geometry.appBarRadius!),
+            )
+            : BorderRadius.zero;
 
-    return ClipRect(
+    return ClipRRect(
+      borderRadius: r,
       child: BackdropFilter(
         filter: ImageFilter.blur(
           sigmaX: (ext.blurSigma * 0.9).clamp(6, 28),
@@ -1332,6 +2101,7 @@ class GlassAppBarBackdrop extends StatelessWidget {
         ),
         child: DecoratedBox(
           decoration: BoxDecoration(
+            borderRadius: r,
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
@@ -1355,16 +2125,15 @@ class GlassAppBarBackdrop extends StatelessWidget {
   }
 }
 
-/// Тактильный отклик нажатия с пружинным возвратом (ориентир: Open UI
-/// 1455614462 Quartr и 1382587954 Airbnb). Автоматически отключается при
-/// reduced motion.
+/// Тактильный отклик нажатия с управляемой силой сжатия (`chrome.pressScale`),
+/// кривой (`chrome.motionCurve`) и скоростью (`chrome.durationScale`).
 class TactileGlassPress extends StatefulWidget {
   const TactileGlassPress({
     super.key,
     required this.child,
     required this.onTap,
     this.borderRadius,
-    this.scaleDown = 0.96,
+    this.scaleDown,
     this.semanticLabel,
     this.selected,
     this.tooltip,
@@ -1373,7 +2142,7 @@ class TactileGlassPress extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
   final BorderRadius? borderRadius;
-  final double scaleDown;
+  final double? scaleDown;
   final String? semanticLabel;
   final bool? selected;
   final String? tooltip;
@@ -1392,17 +2161,20 @@ class _TactileGlassPressState extends State<TactileGlassPress> {
 
   @override
   Widget build(BuildContext context) {
+    final ext = FourpdaThemeExt.of(context);
     final reduced = MediaQuery.disableAnimationsOf(context);
     final radius = widget.borderRadius ?? BorderRadius.circular(16);
+    final targetScale = widget.scaleDown ?? ext.chrome.pressScale;
+
     Widget inner = AnimatedScale(
-      scale: (_pressed && !reduced) ? widget.scaleDown : 1.0,
-      duration:
-          reduced
-              ? Duration.zero
-              : (_pressed
-                  ? const Duration(milliseconds: 95)
-                  : const Duration(milliseconds: 280)),
-      curve: _pressed ? Curves.easeOutCubic : Curves.easeOutBack,
+      scale: (_pressed && !reduced) ? targetScale : 1.0,
+      duration: ext.scaleDuration(
+        _pressed
+            ? const Duration(milliseconds: 95)
+            : const Duration(milliseconds: 280),
+        reducedMotion: reduced,
+      ),
+      curve: _pressed ? Curves.easeOutCubic : ext.resolvedCurve,
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
@@ -1432,7 +2204,6 @@ class _TactileGlassPressState extends State<TactileGlassPress> {
   }
 }
 
-/// Описание вкладки для стеклянного дока (`LiquidGlassNavBar` / `LiquidGlassNavRail`).
 class GlassNavDestination {
   const GlassNavDestination({
     required this.icon,
@@ -1449,13 +2220,9 @@ class GlassNavDestination {
   final Color? accentColor;
 }
 
-/// Плавающая капсула навигации в стиле Liquid Glass с:
-/// - настоящим размытием фона `BackdropFilter` и направленным бликом граней
-///   (ориентир: Open UI 1648729689 Netflix);
-/// - скользящей стеклянной линзой активной вкладки с пружинной физикой
-///   (ориентир: Open UI 1304148941 Apple & 1455614462 Quartr);
-/// - тактильным масштабированием при нажатии (ориентир: Open UI 1382587954 Airbnb);
-/// - полной поддержкой клавиатуры, семантики и reduced motion.
+/// Полностью кастомизируемый док (поддерживает 5 стилей индикатора: `pill`,
+/// `line`, `dot`, `glow`, `none`, высоту, радиусы, цвета активных/неактивных
+/// элементов, отступы, Liquid Glass, Neo-Brutalism, Neomorphic и reduced motion).
 class LiquidGlassNavBar extends StatelessWidget {
   const LiquidGlassNavBar({
     super.key,
@@ -1489,88 +2256,161 @@ class LiquidGlassNavBar extends StatelessWidget {
     if (count == 0) return const SizedBox.shrink();
 
     final idx = selectedIndex.clamp(0, count - 1);
+    final height = ext.resolvedDockHeight;
     final capsuleRadius = BorderRadius.circular(
-      (floating || pillShape)
-          ? (ext.isGlass ? 999 : (ext.borderRadius + 10).clamp(16, 32))
-          : 0,
+      ext.geometry.dockRadius ??
+          ((floating || pillShape)
+              ? (ext.isGlass ? 999 : (ext.resolvedCardRadius + 10).clamp(0, 36))
+              : 0),
     );
-    final pillRadius = BorderRadius.circular(999);
+    final pillRadius = BorderRadius.circular(
+      ext.geometry.dockRadius?.clamp(0, 999) ?? 999,
+    );
     final spec = ext.specularIntensity.clamp(0.0, 1.0);
-    final activeAccent = destinations[idx].accentColor ?? cs.primary;
+    final activeAccent =
+        destinations[idx].accentColor ??
+        (ext.palette.dockActiveColor != null
+            ? Color(ext.palette.dockActiveColor!)
+            : cs.primary);
+    final indicatorBase =
+        ext.palette.dockIndicatorColor != null
+            ? Color(ext.palette.dockIndicatorColor!)
+            : activeAccent;
+    final indStyle = ext.chrome.dockIndicator;
+
+    Widget buildIndicator(double slotW) {
+      if (indStyle == ThemeDockIndicator.none) return const SizedBox.shrink();
+      final dur = ext.scaleDuration(
+        const Duration(milliseconds: 340),
+        reducedMotion: reduced,
+      );
+      if (indStyle == ThemeDockIndicator.line) {
+        return AnimatedPositioned(
+          duration: dur,
+          curve: ext.resolvedCurve,
+          left: idx * slotW + slotW * 0.24,
+          bottom: 2,
+          width: slotW * 0.52,
+          height: 3.2,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: indicatorBase,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ),
+        );
+      }
+      if (indStyle == ThemeDockIndicator.dot) {
+        return AnimatedPositioned(
+          duration: dur,
+          curve: ext.resolvedCurve,
+          left: idx * slotW + slotW * 0.5 - 3,
+          bottom: 3,
+          width: 6,
+          height: 6,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: indicatorBase,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: indicatorBase.withValues(alpha: 0.6),
+                    blurRadius: 8,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+      if (indStyle == ThemeDockIndicator.glow) {
+        return AnimatedPositioned(
+          duration: dur,
+          curve: ext.resolvedCurve,
+          left: idx * slotW,
+          top: 0,
+          bottom: 0,
+          width: slotW,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: pillRadius,
+                gradient: RadialGradient(
+                  colors: [
+                    indicatorBase.withValues(alpha: dark ? 0.34 : 0.24),
+                    indicatorBase.withValues(alpha: 0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+      // ThemeDockIndicator.pill (по умолчанию)
+      return AnimatedPositioned(
+        duration: dur,
+        curve: ext.resolvedCurve,
+        left: idx * slotW,
+        top: 0,
+        bottom: 0,
+        width: slotW,
+        child: IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: pillRadius,
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors:
+                    dark
+                        ? [
+                          Colors.white.withValues(
+                            alpha: (0.14 + 0.08 * spec).clamp(0, 0.28),
+                          ),
+                          indicatorBase.withValues(alpha: 0.18),
+                        ]
+                        : [
+                          Colors.white.withValues(
+                            alpha: (0.68 + 0.20 * spec).clamp(0, 0.92),
+                          ),
+                          indicatorBase.withValues(alpha: 0.16),
+                        ],
+              ),
+              border: Border.all(
+                color: Colors.white.withValues(
+                  alpha:
+                      dark
+                          ? (0.16 + 0.18 * spec).clamp(0, 0.42)
+                          : (0.55 + 0.30 * spec).clamp(0, 0.90),
+                ),
+                width: 0.85,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: indicatorBase.withValues(alpha: dark ? 0.20 : 0.12),
+                  blurRadius: 12,
+                  spreadRadius: -3,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     final innerContent = SizedBox(
-      height: barHeight,
+      height: height,
       child: Padding(
         padding: const EdgeInsets.all(4),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final slotW = constraints.maxWidth / count;
-            final indicatorLeft = idx * slotW;
             return Stack(
               children: [
-                // Скользящая внутренняя стеклянная линза активной вкладки
-                AnimatedPositioned(
-                  duration:
-                      reduced
-                          ? Duration.zero
-                          : const Duration(milliseconds: 340),
-                  curve: Curves.easeOutBack,
-                  left: indicatorLeft,
-                  top: 0,
-                  bottom: 0,
-                  width: slotW,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: pillRadius,
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors:
-                              dark
-                                  ? [
-                                    Colors.white.withValues(
-                                      alpha: (0.14 + 0.08 * spec).clamp(
-                                        0,
-                                        0.28,
-                                      ),
-                                    ),
-                                    activeAccent.withValues(alpha: 0.16),
-                                  ]
-                                  : [
-                                    Colors.white.withValues(
-                                      alpha: (0.68 + 0.20 * spec).clamp(
-                                        0,
-                                        0.92,
-                                      ),
-                                    ),
-                                    activeAccent.withValues(alpha: 0.14),
-                                  ],
-                        ),
-                        border: Border.all(
-                          color: (dark ? Colors.white : Colors.white)
-                              .withValues(
-                                alpha:
-                                    dark
-                                        ? (0.16 + 0.18 * spec).clamp(0, 0.42)
-                                        : (0.55 + 0.30 * spec).clamp(0, 0.90),
-                              ),
-                          width: 0.85,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: activeAccent.withValues(
-                              alpha: dark ? 0.20 : 0.12,
-                            ),
-                            blurRadius: 12,
-                            spreadRadius: -3,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                // Кнопки вкладок
+                buildIndicator(slotW),
                 Row(
                   children: [
                     for (var i = 0; i < count; i++)
@@ -1593,14 +2433,14 @@ class LiquidGlassNavBar extends StatelessWidget {
     );
 
     final surface =
-        ext.isGlass
+        ext.hasCustomSurface
             ? LiquidGlassSurface(
               borderRadius: capsuleRadius,
               tintColor:
                   ext.dockTintColor.a > 0
                       ? ext.dockTintColor
                       : cs.surfaceContainer,
-              opacity: (ext.surfaceOpacity + 0.12).clamp(0.24, 0.86),
+              opacity: (ext.surfaceOpacity + 0.12).clamp(0.24, 0.88),
               blurSigma: (ext.blurSigma + 2).clamp(12, 30),
               elevated: floating,
               child: innerContent,
@@ -1643,18 +2483,22 @@ class LiquidGlassNavBar extends StatelessWidget {
 
     if (!floating) return surface;
 
+    final mH = ext.geometry.dockMarginH ?? 14.0;
+    final mB = ext.geometry.dockMarginBottom ?? 10.0;
+    final maxW = ext.geometry.dockMaxWidth ?? 540.0;
+
     return SafeArea(
       top: atTop,
       bottom: !atTop,
       child: Padding(
         padding:
             atTop
-                ? const EdgeInsets.fromLTRB(14, 8, 14, 6)
-                : const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                ? EdgeInsets.fromLTRB(mH, 8, mH, 6)
+                : EdgeInsets.fromLTRB(mH, 0, mH, mB),
         child: Center(
           heightFactor: 1.0,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 540),
+            constraints: BoxConstraints(maxWidth: maxW),
             child: surface,
           ),
         ),
@@ -1680,18 +2524,26 @@ class _LiquidNavTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ext = FourpdaThemeExt.of(context);
     final t = Theme.of(context);
     final cs = t.colorScheme;
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final fg =
-        selected
-            ? (dest.accentColor ?? cs.primary)
-            : (dest.accentColor?.withValues(alpha: 0.72) ??
-                cs.onSurfaceVariant);
+    final activeCol =
+        dest.accentColor ??
+        (ext.palette.dockActiveColor != null
+            ? Color(ext.palette.dockActiveColor!)
+            : cs.primary);
+    final inactiveCol =
+        dest.accentColor?.withValues(alpha: 0.72) ??
+        (ext.palette.dockInactiveColor != null
+            ? Color(ext.palette.dockInactiveColor!)
+            : cs.onSurfaceVariant);
+    final fg = selected ? activeCol : inactiveCol;
+    final baseIcon = ext.chrome.iconSize ?? 22.0;
 
     Widget iconWidget = Icon(
       selected ? dest.selectedIcon : dest.icon,
-      size: selected ? 23 : 21,
+      size: selected ? (baseIcon + 1) : (baseIcon - 1),
       color: fg,
     );
     if (dest.badgeCount > 0) {
@@ -1703,7 +2555,6 @@ class _LiquidNavTab extends StatelessWidget {
 
     return TactileGlassPress(
       borderRadius: pillRadius,
-      scaleDown: 0.92,
       semanticLabel: dest.label,
       selected: selected,
       tooltip: dest.label,
@@ -1717,15 +2568,17 @@ class _LiquidNavTab extends StatelessWidget {
             children: [
               AnimatedScale(
                 scale: selected ? 1.06 : 1.0,
-                duration:
-                    reduced ? Duration.zero : const Duration(milliseconds: 220),
-                curve: Curves.easeOutBack,
+                duration: ext.scaleDuration(
+                  const Duration(milliseconds: 220),
+                  reducedMotion: reduced,
+                ),
+                curve: ext.resolvedCurve,
                 child: iconWidget,
               ),
               if (showLabel) ...[
                 const SizedBox(height: 2),
                 Text(
-                  dest.label,
+                  ext.formatLabel(dest.label),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: t.textTheme.labelSmall?.copyWith(
@@ -1744,8 +2597,6 @@ class _LiquidNavTab extends StatelessWidget {
   }
 }
 
-/// Оборачивает боковой или произвольный док в настоящее матовое стекло
-/// (`BackdropFilter` + плавающая капсула + направленный блик граней).
 class GlassDockFrame extends StatelessWidget {
   const GlassDockFrame({super.key, required this.child, this.vertical = false});
 
@@ -1755,14 +2606,15 @@ class GlassDockFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ext = FourpdaThemeExt.of(context);
-    if (!ext.isGlass && !ext.floatingDock) return child;
+    if (!ext.hasCustomSurface && !ext.floatingDock) return child;
 
     final radius = BorderRadius.circular(
-      ext.floatingDock ? (ext.borderRadius + 6).clamp(16, 30) : 0,
+      ext.geometry.dockRadius ??
+          (ext.floatingDock ? (ext.resolvedCardRadius + 6).clamp(0, 32) : 0),
     );
 
     Widget inner =
-        ext.isGlass
+        ext.hasCustomSurface
             ? LiquidGlassSurface(
               borderRadius: radius,
               tintColor:

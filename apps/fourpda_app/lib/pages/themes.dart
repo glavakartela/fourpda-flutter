@@ -472,7 +472,7 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
               const _LiquidGlassLivePreview(),
               const SizedBox(height: 20),
 
-              // 5. Тонкая настройка визуальных эффектов (Liquid Glass, углы, обводки, цвета)
+              // 5. Полная пиксельная настройка (эффекты, текстуры, формы, типографика, док)
               Text('Тонкая настройка', style: t.textTheme.titleMedium),
               const SizedBox(height: 8),
               Card(
@@ -482,34 +482,125 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        secondary: const Icon(Icons.blur_on),
-                        title: const Text('Эффект Liquid Glass'),
-                        subtitle: const Text(
-                          'Матовое стекло BackdropFilter, направленные блики граней и стеклянная капсула дока',
-                        ),
-                        value: isGlass,
-                        onChanged:
-                            (v) => tm.updateOverrides(
-                              ov.copyWith(
-                                liquidGlass: v,
-                                blurSigma: v ? (ov.blurSigma ?? 22.0) : 0.0,
-                                surfaceOpacity:
-                                    v ? (ov.surfaceOpacity ?? 0.26) : 1.0,
-                                specularIntensity:
-                                    v ? (ov.specularIntensity ?? 0.78) : 0.0,
-                                ambientMotion: v,
-                                floatingDock: v,
-                              ),
+                      Text('Стиль поверхностей', style: t.textTheme.titleSmall),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final (effOpt, label) in const [
+                            (ThemeEffect.none, 'Material 3'),
+                            (ThemeEffect.liquidGlass, 'Liquid Glass'),
+                            (ThemeEffect.brutalist, 'Brutalist'),
+                            (ThemeEffect.neomorphic, 'Neomorphic'),
+                            (ThemeEffect.amoled, 'AMOLED'),
+                            (ThemeEffect.retro, 'Retro'),
+                          ])
+                            ChoiceChip(
+                              label: Text(label),
+                              selected: eff.effect == effOpt,
+                              onSelected: (_) {
+                                final glass = effOpt == ThemeEffect.liquidGlass;
+                                final brutal = effOpt == ThemeEffect.brutalist;
+                                tm.updateOverrides(
+                                  ov.copyWith(
+                                    effect: effOpt,
+                                    liquidGlass: glass,
+                                    blurSigma: glass ? 22.0 : 0.0,
+                                    surfaceOpacity: glass ? 0.26 : 1.0,
+                                    specularIntensity: glass ? 0.78 : 0.0,
+                                    ambientMotion: glass,
+                                    floatingDock: glass,
+                                    borderWidth:
+                                        brutal ? 2.2 : (glass ? 1.1 : 0.0),
+                                    borderRadius:
+                                        brutal ? 4.0 : (glass ? 22.0 : 14.0),
+                                  ),
+                                );
+                              },
                             ),
+                        ],
                       ),
+                      const SizedBox(height: 12),
+                      Text('Текстура холста', style: t.textTheme.titleSmall),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final (pat, label) in const [
+                            (ThemePatternType.none, 'Нет'),
+                            (ThemePatternType.dots, 'Точки'),
+                            (ThemePatternType.grid, 'Сетка'),
+                            (ThemePatternType.diagonal, 'Диагонали'),
+                            (ThemePatternType.crosshatch, 'Штриховка'),
+                            (ThemePatternType.scanlines, 'Scanlines'),
+                          ])
+                            ChoiceChip(
+                              label: Text(label),
+                              selected: eff.chrome.pattern == pat,
+                              onSelected:
+                                  (_) => tm.updateOverrides(
+                                    ov.copyWith(pattern: pat),
+                                  ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text('Индикатор дока', style: t.textTheme.titleSmall),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final (ind, label) in const [
+                            (ThemeDockIndicator.pill, 'Линза'),
+                            (ThemeDockIndicator.line, 'Линия'),
+                            (ThemeDockIndicator.dot, 'Точка'),
+                            (ThemeDockIndicator.glow, 'Свечение'),
+                            (ThemeDockIndicator.none, 'Нет'),
+                          ])
+                            ChoiceChip(
+                              label: Text(label),
+                              selected: eff.chrome.dockIndicator == ind,
+                              onSelected:
+                                  (_) => tm.updateOverrides(
+                                    ov.copyWith(dockIndicator: ind),
+                                  ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text('Переходы экранов', style: t.textTheme.titleSmall),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final (trOpt, label) in const [
+                            (ThemePageTransition.system, 'Система'),
+                            (ThemePageTransition.fade, 'Fade'),
+                            (ThemePageTransition.slide, 'Slide'),
+                            (ThemePageTransition.zoom, 'Zoom'),
+                            (ThemePageTransition.none, 'Без анимации'),
+                          ])
+                            ChoiceChip(
+                              label: Text(label),
+                              selected: eff.chrome.pageTransition == trOpt,
+                              onSelected:
+                                  (_) => tm.updateOverrides(
+                                    ov.copyWith(pageTransition: trOpt),
+                                  ),
+                            ),
+                        ],
+                      ),
+                      const Divider(),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         secondary: const Icon(Icons.dock_outlined),
                         title: const Text('Плавающая панель навигации'),
                         subtitle: const Text(
-                          'Закруглённая капсула дока с живой линзой и отступами от краёв',
+                          'Закруглённая капсула дока поверх контента',
                         ),
                         value: eff.floatingDock,
                         onChanged:
@@ -517,13 +608,13 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                               ov.copyWith(floatingDock: v),
                             ),
                       ),
-                      if (isGlass)
+                      if (isGlass) ...[
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
                           secondary: const Icon(Icons.auto_awesome_outlined),
                           title: const Text('Живой световой фон'),
                           subtitle: const Text(
-                            'Медленное движение световых пятен под стеклом (отключается при reduced motion)',
+                            'Медленное движение световых сфер под стеклом',
                           ),
                           value: eff.ambientMotion,
                           onChanged:
@@ -531,6 +622,39 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                                 ov.copyWith(ambientMotion: v),
                               ),
                         ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          secondary: const Icon(Icons.blur_circular),
+                          title: const Text('Размытие на каждой карточке'),
+                          subtitle: const Text(
+                            'Настоящий BackdropFilter на всех постах и новостях (выше нагрузка GPU)',
+                          ),
+                          value: eff.chrome.blurCards,
+                          onChanged:
+                              (v) =>
+                                  tm.updateOverrides(ov.copyWith(blurCards: v)),
+                        ),
+                      ],
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        secondary: const Icon(Icons.format_align_center),
+                        title: const Text('Заголовок AppBar по центру'),
+                        value: eff.chrome.centerAppBarTitle,
+                        onChanged:
+                            (v) => tm.updateOverrides(
+                              ov.copyWith(centerAppBarTitle: v),
+                            ),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        secondary: const Icon(Icons.text_fields),
+                        title: const Text('CAPS-подписи в навигации'),
+                        value: eff.typography.uppercaseLabels,
+                        onChanged:
+                            (v) => tm.updateOverrides(
+                              ov.copyWith(uppercaseLabels: v),
+                            ),
+                      ),
                       const Divider(),
                       if (isGlass) ...[
                         _SliderRow(
@@ -571,27 +695,87 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                             ),
                       ),
                       _SliderRow(
-                        label: 'Скругление углов',
+                        label: 'Скругление карточек',
                         valueLabel: '${eff.borderRadius.round()} px',
-                        value: eff.borderRadius.clamp(0, 28),
+                        value: eff.borderRadius.clamp(0, 32),
                         min: 0,
-                        max: 28,
-                        divisions: 14,
+                        max: 32,
+                        divisions: 16,
                         onChanged:
                             (v) => tm.updateOverrides(
                               ov.copyWith(borderRadius: v),
                             ),
                       ),
                       _SliderRow(
+                        label: 'Скругление кнопок',
+                        valueLabel:
+                            '${(eff.geometry.buttonRadius ?? eff.borderRadius * 0.85).round()} px',
+                        value: (eff.geometry.buttonRadius ??
+                                eff.borderRadius * 0.85)
+                            .clamp(0, 28),
+                        min: 0,
+                        max: 28,
+                        divisions: 14,
+                        onChanged:
+                            (v) => tm.updateOverrides(
+                              ov.copyWith(buttonRadius: v),
+                            ),
+                      ),
+                      _SliderRow(
+                        label: 'Форма аватаров',
+                        valueLabel:
+                            (eff.geometry.avatarRadius ?? 24) >= 22
+                                ? 'Круг'
+                                : (eff.geometry.avatarRadius ?? 24) <= 1
+                                ? 'Квадрат'
+                                : '${(eff.geometry.avatarRadius ?? 24).round()} px',
+                        value: (eff.geometry.avatarRadius ?? 24).clamp(0, 24),
+                        min: 0,
+                        max: 24,
+                        divisions: 12,
+                        onChanged:
+                            (v) => tm.updateOverrides(
+                              ov.copyWith(avatarRadius: v >= 23 ? 999.0 : v),
+                            ),
+                      ),
+                      _SliderRow(
                         label: 'Толщина обводки',
                         valueLabel: eff.borderWidth.toStringAsFixed(1),
-                        value: eff.borderWidth.clamp(0, 2.5),
+                        value: eff.borderWidth.clamp(0, 3.5),
                         min: 0,
-                        max: 2.5,
-                        divisions: 10,
+                        max: 3.5,
+                        divisions: 14,
                         onChanged:
                             (v) =>
                                 tm.updateOverrides(ov.copyWith(borderWidth: v)),
+                      ),
+                      _SliderRow(
+                        label: 'Полоска цитаты (BBCode)',
+                        valueLabel:
+                            '${(eff.geometry.quoteBorderWidth ?? 3.0).toStringAsFixed(1)} px',
+                        value: (eff.geometry.quoteBorderWidth ?? 3.0).clamp(
+                          1,
+                          8,
+                        ),
+                        min: 1,
+                        max: 8,
+                        divisions: 14,
+                        onChanged:
+                            (v) => tm.updateOverrides(
+                              ov.copyWith(quoteBorderWidth: v),
+                            ),
+                      ),
+                      _SliderRow(
+                        label: 'Масштаб шрифта темы',
+                        valueLabel:
+                            '${(eff.typography.fontScale * 100).round()}%',
+                        value: eff.typography.fontScale.clamp(0.85, 1.3),
+                        min: 0.85,
+                        max: 1.3,
+                        divisions: 9,
+                        onChanged:
+                            (v) =>
+                                tm.updateOverrides(ov.copyWith(fontScale: v)),
                       ),
                       _SliderRow(
                         label: 'Плотность постов',
@@ -952,9 +1136,9 @@ class _LiquidGlassLivePreviewState extends State<_LiquidGlassLivePreview> {
             ];
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: BorderRadius.circular(ext.resolvedCardRadius.clamp(6, 26)),
       child: SizedBox(
-        height: 174,
+        height: 214,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -967,7 +1151,6 @@ class _LiquidGlassLivePreviewState extends State<_LiquidGlassLivePreview> {
                 ),
               ),
             ),
-            // Яркие цветные акценты под стеклом для наглядного преломления
             Positioned(
               left: -18,
               top: -22,
@@ -999,47 +1182,94 @@ class _LiquidGlassLivePreviewState extends State<_LiquidGlassLivePreview> {
                 children: [
                   LiquidGlassSurface(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
+                      horizontal: 12,
                       vertical: 10,
                     ),
                     elevated: true,
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        CircleAvatar(
-                          radius: 14,
-                          backgroundColor: cs.primary.withValues(alpha: 0.22),
-                          child: Icon(
-                            Icons.auto_awesome,
-                            size: 16,
-                            color: cs.primary,
-                          ),
+                        Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(
+                                ext.resolvedAvatarRadius.clamp(0, 14),
+                              ),
+                              child: Container(
+                                width: 28,
+                                height: 28,
+                                color: cs.primary.withValues(alpha: 0.25),
+                                alignment: Alignment.center,
+                                child: Icon(
+                                  Icons.auto_awesome,
+                                  size: 16,
+                                  color: cs.primary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Стиль: ${ext.effect.name}',
+                                    style: t.textTheme.labelLarge?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  Text(
+                                    'Угол ${ext.resolvedCardRadius.round()}px · Контур ${ext.borderWidth.toStringAsFixed(1)} · Узор ${ext.chrome.pattern.name}',
+                                    style: t.textTheme.labelSmall?.copyWith(
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                              ),
+                              onPressed: () {},
+                              child: Text(ext.formatLabel('OK')),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                ext.isGlass
-                                    ? 'Liquid Glass активен'
-                                    : 'Стандартная поверхность',
-                                style: t.textTheme.labelLarge?.copyWith(
-                                  fontWeight: FontWeight.w700,
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(
+                            ext.resolvedQuoteRadius,
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: ext.quoteBg(cs),
+                              border: Border(
+                                left: BorderSide(
+                                  color: ext.quoteBorder(cs),
+                                  width: ext.resolvedQuoteBorderWidth,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                               ),
-                              Text(
-                                ext.isGlass
-                                    ? 'Blur ${ext.blurSigma.round()} px · Блик ${(ext.specularIntensity * 100).round()}%'
-                                    : 'Включите Liquid Glass ниже для размытия и бликов',
-                                style: t.textTheme.labelSmall?.copyWith(
-                                  color: cs.onSurfaceVariant,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                            ),
+                            child: Text(
+                              'Пример цитаты с кастомной рамкой и радиусом',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.textTheme.labelSmall?.copyWith(
+                                color: ext.quoteText(cs),
                               ),
-                            ],
+                            ),
                           ),
                         ),
                       ],

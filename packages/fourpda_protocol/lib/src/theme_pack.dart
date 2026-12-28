@@ -2,90 +2,333 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-/// Система пользовательских тем оформления для клиента 4PDA:
-/// - JSON-манифест `theme.json` (палитры для светлой/тёмной темы, радиусы,
-///   эффект Liquid Glass / размытие, прозрачность, плавающий док, шрифт, обои);
-/// - стандартная тема по умолчанию Material You (`default_indigo`); все
-///   остальные темы (включая Liquid Glass) импортируются пользователем;
-/// - чистый Dart-распаковщик `.zip`-архивов (поддержка Store и Deflate + Central
-///   Directory, работает с GitHub-архивами и архивами из Rust/CLI без внешних библиотек);
-/// - резолвер ссылок на GitHub-репозитории, прямые `.zip` и `theme.json`.
+/// Система пользовательских тем оформления для клиента 4PDA (пиксельный уровень):
+/// - JSON (`theme.json`) и Flutter / Dart (`theme.dart`) манифесты;
+/// - 37+ семантических цветовых токенов (`ThemePalette`) на светлую и тёмную
+///   тему (включая цитаты, код, спойлеры, кнопки, инпуты, чипы, бейджи, тени);
+/// - геометрия каждого элемента (`ThemeGeometry`: радиусы карточек/кнопок/
+///   инпутов/чипов/диалогов/шторок/дока/AppBar/аватаров/цитат/кода/спойлеров,
+///   отступы, высоты, толщины рамок);
+/// - типографика (`ThemeTypography`: основной и моноширинный шрифты, веса,
+///   межбуквенные интервалы, межстрочный интервал, размеры текста и CAPS-метки);
+/// - хром, тени, узоры и анимации (`ThemeChrome`: эффекты Liquid Glass /
+///   Neo-Brutalism / Neomorphic / AMOLED / Retro, паттерны холста, тени,
+///   стиль индикатора дока, плавающий AppBar, переходы экранов и кривые);
+/// - стандартная тема по умолчанию — Material You (`default_indigo`);
+/// - чистый Dart-распаковщик `.zip` (Store/Deflate + Central Directory) и
+///   резолвер ссылок на GitHub-репозитории, `.zip`, `theme.dart` и `theme.json`.
 
-enum ThemeEffect { none, liquidGlass, amoled, minimal }
+enum ThemeEffect {
+  none,
+  liquidGlass,
+  amoled,
+  minimal,
+  brutalist,
+  neomorphic,
+  retro,
+}
 
-/// Палитра цветов (все значения опциональны; ARGB int, либо `#RRGGBB`/`#AARRGGBB` в JSON).
+enum ThemePatternType { none, dots, grid, diagonal, crosshatch, scanlines }
+
+enum ThemeGradientType { linear, radial, sweep }
+
+enum ThemeDockIndicator { pill, line, dot, glow, none }
+
+enum ThemePageTransition { system, fade, slide, zoom, none }
+
+enum ThemeMotionCurve { standard, spring, snappy, linear }
+
+/// Полная цветовая палитра (все значения опциональны; ARGB int или `#RRGGBB`/`#AARRGGBB`).
 class ThemePalette {
   const ThemePalette({
     this.seedColor,
     this.background,
     this.surface,
+    this.surfaceVariant,
     this.cardColor,
     this.appBarColor,
+    this.appBarTextColor,
     this.dockColor,
+    this.dockActiveColor,
+    this.dockInactiveColor,
+    this.dockIndicatorColor,
     this.accentColor,
+    this.tertiaryColor,
     this.borderColor,
+    this.dividerColor,
     this.textColor,
     this.secondaryTextColor,
+    this.hintColor,
+    this.linkColor,
+    this.errorColor,
+    this.successColor,
+    this.warningColor,
+    this.shadowColor,
+    this.buttonBackground,
+    this.buttonTextColor,
+    this.inputBackground,
+    this.inputBorderColor,
+    this.inputFocusedBorderColor,
+    this.chipBackground,
+    this.chipTextColor,
+    this.chipBorderColor,
+    this.dialogBackground,
+    this.sheetBackground,
+    this.snackBarBackground,
+    this.snackBarTextColor,
+    this.quoteBackground,
+    this.quoteBorderColor,
+    this.quoteTextColor,
+    this.codeBackground,
+    this.codeBorderColor,
+    this.codeTextColor,
+    this.spoilerBackground,
+    this.spoilerBorderColor,
+    this.spoilerHeaderColor,
+    this.badgeBackground,
+    this.badgeTextColor,
+    this.patternColor,
+    this.patternOpacity = 0.08,
     this.gradientColors = const [],
     this.gradientAngle = 135.0,
+    this.gradientType = ThemeGradientType.linear,
   });
 
   final int? seedColor;
   final int? background;
   final int? surface;
+  final int? surfaceVariant;
   final int? cardColor;
   final int? appBarColor;
+  final int? appBarTextColor;
   final int? dockColor;
+  final int? dockActiveColor;
+  final int? dockInactiveColor;
+  final int? dockIndicatorColor;
   final int? accentColor;
+  final int? tertiaryColor;
   final int? borderColor;
+  final int? dividerColor;
   final int? textColor;
   final int? secondaryTextColor;
+  final int? hintColor;
+  final int? linkColor;
+  final int? errorColor;
+  final int? successColor;
+  final int? warningColor;
+  final int? shadowColor;
+  final int? buttonBackground;
+  final int? buttonTextColor;
+  final int? inputBackground;
+  final int? inputBorderColor;
+  final int? inputFocusedBorderColor;
+  final int? chipBackground;
+  final int? chipTextColor;
+  final int? chipBorderColor;
+  final int? dialogBackground;
+  final int? sheetBackground;
+  final int? snackBarBackground;
+  final int? snackBarTextColor;
+  final int? quoteBackground;
+  final int? quoteBorderColor;
+  final int? quoteTextColor;
+  final int? codeBackground;
+  final int? codeBorderColor;
+  final int? codeTextColor;
+  final int? spoilerBackground;
+  final int? spoilerBorderColor;
+  final int? spoilerHeaderColor;
+  final int? badgeBackground;
+  final int? badgeTextColor;
+  final int? patternColor;
+  final double patternOpacity;
   final List<int> gradientColors;
   final double gradientAngle;
+  final ThemeGradientType gradientType;
 
   ThemePalette copyWith({
     int? seedColor,
     int? background,
     int? surface,
+    int? surfaceVariant,
     int? cardColor,
     int? appBarColor,
+    int? appBarTextColor,
     int? dockColor,
+    int? dockActiveColor,
+    int? dockInactiveColor,
+    int? dockIndicatorColor,
     int? accentColor,
+    int? tertiaryColor,
     int? borderColor,
+    int? dividerColor,
     int? textColor,
     int? secondaryTextColor,
+    int? hintColor,
+    int? linkColor,
+    int? errorColor,
+    int? successColor,
+    int? warningColor,
+    int? shadowColor,
+    int? buttonBackground,
+    int? buttonTextColor,
+    int? inputBackground,
+    int? inputBorderColor,
+    int? inputFocusedBorderColor,
+    int? chipBackground,
+    int? chipTextColor,
+    int? chipBorderColor,
+    int? dialogBackground,
+    int? sheetBackground,
+    int? snackBarBackground,
+    int? snackBarTextColor,
+    int? quoteBackground,
+    int? quoteBorderColor,
+    int? quoteTextColor,
+    int? codeBackground,
+    int? codeBorderColor,
+    int? codeTextColor,
+    int? spoilerBackground,
+    int? spoilerBorderColor,
+    int? spoilerHeaderColor,
+    int? badgeBackground,
+    int? badgeTextColor,
+    int? patternColor,
+    double? patternOpacity,
     List<int>? gradientColors,
     double? gradientAngle,
+    ThemeGradientType? gradientType,
   }) => ThemePalette(
     seedColor: seedColor ?? this.seedColor,
     background: background ?? this.background,
     surface: surface ?? this.surface,
+    surfaceVariant: surfaceVariant ?? this.surfaceVariant,
     cardColor: cardColor ?? this.cardColor,
     appBarColor: appBarColor ?? this.appBarColor,
+    appBarTextColor: appBarTextColor ?? this.appBarTextColor,
     dockColor: dockColor ?? this.dockColor,
+    dockActiveColor: dockActiveColor ?? this.dockActiveColor,
+    dockInactiveColor: dockInactiveColor ?? this.dockInactiveColor,
+    dockIndicatorColor: dockIndicatorColor ?? this.dockIndicatorColor,
     accentColor: accentColor ?? this.accentColor,
+    tertiaryColor: tertiaryColor ?? this.tertiaryColor,
     borderColor: borderColor ?? this.borderColor,
+    dividerColor: dividerColor ?? this.dividerColor,
     textColor: textColor ?? this.textColor,
     secondaryTextColor: secondaryTextColor ?? this.secondaryTextColor,
+    hintColor: hintColor ?? this.hintColor,
+    linkColor: linkColor ?? this.linkColor,
+    errorColor: errorColor ?? this.errorColor,
+    successColor: successColor ?? this.successColor,
+    warningColor: warningColor ?? this.warningColor,
+    shadowColor: shadowColor ?? this.shadowColor,
+    buttonBackground: buttonBackground ?? this.buttonBackground,
+    buttonTextColor: buttonTextColor ?? this.buttonTextColor,
+    inputBackground: inputBackground ?? this.inputBackground,
+    inputBorderColor: inputBorderColor ?? this.inputBorderColor,
+    inputFocusedBorderColor:
+        inputFocusedBorderColor ?? this.inputFocusedBorderColor,
+    chipBackground: chipBackground ?? this.chipBackground,
+    chipTextColor: chipTextColor ?? this.chipTextColor,
+    chipBorderColor: chipBorderColor ?? this.chipBorderColor,
+    dialogBackground: dialogBackground ?? this.dialogBackground,
+    sheetBackground: sheetBackground ?? this.sheetBackground,
+    snackBarBackground: snackBarBackground ?? this.snackBarBackground,
+    snackBarTextColor: snackBarTextColor ?? this.snackBarTextColor,
+    quoteBackground: quoteBackground ?? this.quoteBackground,
+    quoteBorderColor: quoteBorderColor ?? this.quoteBorderColor,
+    quoteTextColor: quoteTextColor ?? this.quoteTextColor,
+    codeBackground: codeBackground ?? this.codeBackground,
+    codeBorderColor: codeBorderColor ?? this.codeBorderColor,
+    codeTextColor: codeTextColor ?? this.codeTextColor,
+    spoilerBackground: spoilerBackground ?? this.spoilerBackground,
+    spoilerBorderColor: spoilerBorderColor ?? this.spoilerBorderColor,
+    spoilerHeaderColor: spoilerHeaderColor ?? this.spoilerHeaderColor,
+    badgeBackground: badgeBackground ?? this.badgeBackground,
+    badgeTextColor: badgeTextColor ?? this.badgeTextColor,
+    patternColor: patternColor ?? this.patternColor,
+    patternOpacity: patternOpacity ?? this.patternOpacity,
     gradientColors: gradientColors ?? this.gradientColors,
     gradientAngle: gradientAngle ?? this.gradientAngle,
+    gradientType: gradientType ?? this.gradientType,
   );
 
   Map<String, Object> toJson() => {
     if (seedColor != null) 'seedColor': _argbToHex(seedColor!),
     if (background != null) 'background': _argbToHex(background!),
     if (surface != null) 'surface': _argbToHex(surface!),
+    if (surfaceVariant != null) 'surfaceVariant': _argbToHex(surfaceVariant!),
     if (cardColor != null) 'cardColor': _argbToHex(cardColor!),
     if (appBarColor != null) 'appBarColor': _argbToHex(appBarColor!),
+    if (appBarTextColor != null)
+      'appBarTextColor': _argbToHex(appBarTextColor!),
     if (dockColor != null) 'dockColor': _argbToHex(dockColor!),
+    if (dockActiveColor != null)
+      'dockActiveColor': _argbToHex(dockActiveColor!),
+    if (dockInactiveColor != null)
+      'dockInactiveColor': _argbToHex(dockInactiveColor!),
+    if (dockIndicatorColor != null)
+      'dockIndicatorColor': _argbToHex(dockIndicatorColor!),
     if (accentColor != null) 'accentColor': _argbToHex(accentColor!),
+    if (tertiaryColor != null) 'tertiaryColor': _argbToHex(tertiaryColor!),
     if (borderColor != null) 'borderColor': _argbToHex(borderColor!),
+    if (dividerColor != null) 'dividerColor': _argbToHex(dividerColor!),
     if (textColor != null) 'textColor': _argbToHex(textColor!),
     if (secondaryTextColor != null)
       'secondaryTextColor': _argbToHex(secondaryTextColor!),
+    if (hintColor != null) 'hintColor': _argbToHex(hintColor!),
+    if (linkColor != null) 'linkColor': _argbToHex(linkColor!),
+    if (errorColor != null) 'errorColor': _argbToHex(errorColor!),
+    if (successColor != null) 'successColor': _argbToHex(successColor!),
+    if (warningColor != null) 'warningColor': _argbToHex(warningColor!),
+    if (shadowColor != null) 'shadowColor': _argbToHex(shadowColor!),
+    if (buttonBackground != null)
+      'buttonBackground': _argbToHex(buttonBackground!),
+    if (buttonTextColor != null)
+      'buttonTextColor': _argbToHex(buttonTextColor!),
+    if (inputBackground != null)
+      'inputBackground': _argbToHex(inputBackground!),
+    if (inputBorderColor != null)
+      'inputBorderColor': _argbToHex(inputBorderColor!),
+    if (inputFocusedBorderColor != null)
+      'inputFocusedBorderColor': _argbToHex(inputFocusedBorderColor!),
+    if (chipBackground != null) 'chipBackground': _argbToHex(chipBackground!),
+    if (chipTextColor != null) 'chipTextColor': _argbToHex(chipTextColor!),
+    if (chipBorderColor != null)
+      'chipBorderColor': _argbToHex(chipBorderColor!),
+    if (dialogBackground != null)
+      'dialogBackground': _argbToHex(dialogBackground!),
+    if (sheetBackground != null)
+      'sheetBackground': _argbToHex(sheetBackground!),
+    if (snackBarBackground != null)
+      'snackBarBackground': _argbToHex(snackBarBackground!),
+    if (snackBarTextColor != null)
+      'snackBarTextColor': _argbToHex(snackBarTextColor!),
+    if (quoteBackground != null)
+      'quoteBackground': _argbToHex(quoteBackground!),
+    if (quoteBorderColor != null)
+      'quoteBorderColor': _argbToHex(quoteBorderColor!),
+    if (quoteTextColor != null) 'quoteTextColor': _argbToHex(quoteTextColor!),
+    if (codeBackground != null) 'codeBackground': _argbToHex(codeBackground!),
+    if (codeBorderColor != null)
+      'codeBorderColor': _argbToHex(codeBorderColor!),
+    if (codeTextColor != null) 'codeTextColor': _argbToHex(codeTextColor!),
+    if (spoilerBackground != null)
+      'spoilerBackground': _argbToHex(spoilerBackground!),
+    if (spoilerBorderColor != null)
+      'spoilerBorderColor': _argbToHex(spoilerBorderColor!),
+    if (spoilerHeaderColor != null)
+      'spoilerHeaderColor': _argbToHex(spoilerHeaderColor!),
+    if (badgeBackground != null)
+      'badgeBackground': _argbToHex(badgeBackground!),
+    if (badgeTextColor != null) 'badgeTextColor': _argbToHex(badgeTextColor!),
+    if (patternColor != null) 'patternColor': _argbToHex(patternColor!),
+    if (patternOpacity != 0.08) 'patternOpacity': patternOpacity,
     if (gradientColors.isNotEmpty)
       'gradientColors': [for (final c in gradientColors) _argbToHex(c)],
     if (gradientAngle != 135.0) 'gradientAngle': gradientAngle,
+    if (gradientType != ThemeGradientType.linear)
+      'gradientType': gradientType.name,
   };
 
   static ThemePalette fromJson(Object? j) {
@@ -102,22 +345,479 @@ class ThemePalette {
       seedColor: parseThemeColor(j['seedColor'] ?? j['primary']),
       background: parseThemeColor(j['background']),
       surface: parseThemeColor(j['surface']),
+      surfaceVariant: parseThemeColor(j['surfaceVariant']),
       cardColor: parseThemeColor(j['cardColor'] ?? j['card']),
       appBarColor: parseThemeColor(j['appBarColor'] ?? j['appBar']),
+      appBarTextColor: parseThemeColor(j['appBarTextColor']),
       dockColor: parseThemeColor(j['dockColor'] ?? j['dock']),
+      dockActiveColor: parseThemeColor(j['dockActiveColor']),
+      dockInactiveColor: parseThemeColor(j['dockInactiveColor']),
+      dockIndicatorColor: parseThemeColor(j['dockIndicatorColor']),
       accentColor: parseThemeColor(j['accentColor'] ?? j['accent']),
+      tertiaryColor: parseThemeColor(j['tertiaryColor'] ?? j['tertiary']),
       borderColor: parseThemeColor(j['borderColor'] ?? j['border']),
+      dividerColor: parseThemeColor(j['dividerColor'] ?? j['divider']),
       textColor: parseThemeColor(j['textColor'] ?? j['text']),
       secondaryTextColor: parseThemeColor(
         j['secondaryTextColor'] ?? j['secondaryText'],
       ),
+      hintColor: parseThemeColor(j['hintColor'] ?? j['hint']),
+      linkColor: parseThemeColor(j['linkColor'] ?? j['link']),
+      errorColor: parseThemeColor(j['errorColor'] ?? j['error']),
+      successColor: parseThemeColor(j['successColor'] ?? j['success']),
+      warningColor: parseThemeColor(j['warningColor'] ?? j['warning']),
+      shadowColor: parseThemeColor(j['shadowColor'] ?? j['shadow']),
+      buttonBackground: parseThemeColor(j['buttonBackground']),
+      buttonTextColor: parseThemeColor(j['buttonTextColor']),
+      inputBackground: parseThemeColor(j['inputBackground']),
+      inputBorderColor: parseThemeColor(j['inputBorderColor']),
+      inputFocusedBorderColor: parseThemeColor(j['inputFocusedBorderColor']),
+      chipBackground: parseThemeColor(j['chipBackground']),
+      chipTextColor: parseThemeColor(j['chipTextColor']),
+      chipBorderColor: parseThemeColor(j['chipBorderColor']),
+      dialogBackground: parseThemeColor(j['dialogBackground']),
+      sheetBackground: parseThemeColor(j['sheetBackground']),
+      snackBarBackground: parseThemeColor(j['snackBarBackground']),
+      snackBarTextColor: parseThemeColor(j['snackBarTextColor']),
+      quoteBackground: parseThemeColor(j['quoteBackground']),
+      quoteBorderColor: parseThemeColor(j['quoteBorderColor']),
+      quoteTextColor: parseThemeColor(j['quoteTextColor']),
+      codeBackground: parseThemeColor(j['codeBackground']),
+      codeBorderColor: parseThemeColor(j['codeBorderColor']),
+      codeTextColor: parseThemeColor(j['codeTextColor']),
+      spoilerBackground: parseThemeColor(j['spoilerBackground']),
+      spoilerBorderColor: parseThemeColor(j['spoilerBorderColor']),
+      spoilerHeaderColor: parseThemeColor(j['spoilerHeaderColor']),
+      badgeBackground: parseThemeColor(j['badgeBackground']),
+      badgeTextColor: parseThemeColor(j['badgeTextColor']),
+      patternColor: parseThemeColor(j['patternColor']),
+      patternOpacity: _dbl(j['patternOpacity'], 0.08, 0.0, 1.0),
       gradientColors: grads,
       gradientAngle: _dbl(j['gradientAngle'], 135.0, 0, 360),
+      gradientType: _parseGradientType(_str(j['gradientType'])),
     );
   }
 }
 
-/// Полное описание темы оформления (`theme.json` внутри `.zip` или по URL).
+/// Пиксельная геометрия каждого элемента интерфейса (радиусы, отступы, высоты,
+/// толщины обводок). Все значения опциональны — `null` означает наследовать
+/// базовый `borderRadius` или системный дефолт Material 3.
+class ThemeGeometry {
+  const ThemeGeometry({
+    this.cardRadius,
+    this.buttonRadius,
+    this.inputRadius,
+    this.chipRadius,
+    this.dialogRadius,
+    this.sheetRadius,
+    this.dockRadius,
+    this.appBarRadius,
+    this.avatarRadius,
+    this.quoteRadius,
+    this.codeRadius,
+    this.spoilerRadius,
+    this.badgeRadius,
+    this.cardMarginH,
+    this.cardMarginV,
+    this.cardPaddingH,
+    this.cardPaddingV,
+    this.appBarHeight,
+    this.dockHeight,
+    this.dockMarginH,
+    this.dockMarginBottom,
+    this.dockMaxWidth,
+    this.dividerThickness,
+    this.buttonBorderWidth,
+    this.inputBorderWidth,
+    this.quoteBorderWidth,
+    this.avatarBorderWidth,
+  });
+
+  final double? cardRadius;
+  final double? buttonRadius;
+  final double? inputRadius;
+  final double? chipRadius;
+  final double? dialogRadius;
+  final double? sheetRadius;
+  final double? dockRadius;
+  final double? appBarRadius;
+  final double? avatarRadius;
+  final double? quoteRadius;
+  final double? codeRadius;
+  final double? spoilerRadius;
+  final double? badgeRadius;
+  final double? cardMarginH;
+  final double? cardMarginV;
+  final double? cardPaddingH;
+  final double? cardPaddingV;
+  final double? appBarHeight;
+  final double? dockHeight;
+  final double? dockMarginH;
+  final double? dockMarginBottom;
+  final double? dockMaxWidth;
+  final double? dividerThickness;
+  final double? buttonBorderWidth;
+  final double? inputBorderWidth;
+  final double? quoteBorderWidth;
+  final double? avatarBorderWidth;
+
+  bool get isEmpty => toJson().isEmpty;
+
+  ThemeGeometry copyWith({
+    double? cardRadius,
+    double? buttonRadius,
+    double? inputRadius,
+    double? chipRadius,
+    double? dialogRadius,
+    double? sheetRadius,
+    double? dockRadius,
+    double? appBarRadius,
+    double? avatarRadius,
+    double? quoteRadius,
+    double? codeRadius,
+    double? spoilerRadius,
+    double? badgeRadius,
+    double? cardMarginH,
+    double? cardMarginV,
+    double? cardPaddingH,
+    double? cardPaddingV,
+    double? appBarHeight,
+    double? dockHeight,
+    double? dockMarginH,
+    double? dockMarginBottom,
+    double? dockMaxWidth,
+    double? dividerThickness,
+    double? buttonBorderWidth,
+    double? inputBorderWidth,
+    double? quoteBorderWidth,
+    double? avatarBorderWidth,
+  }) => ThemeGeometry(
+    cardRadius: cardRadius ?? this.cardRadius,
+    buttonRadius: buttonRadius ?? this.buttonRadius,
+    inputRadius: inputRadius ?? this.inputRadius,
+    chipRadius: chipRadius ?? this.chipRadius,
+    dialogRadius: dialogRadius ?? this.dialogRadius,
+    sheetRadius: sheetRadius ?? this.sheetRadius,
+    dockRadius: dockRadius ?? this.dockRadius,
+    appBarRadius: appBarRadius ?? this.appBarRadius,
+    avatarRadius: avatarRadius ?? this.avatarRadius,
+    quoteRadius: quoteRadius ?? this.quoteRadius,
+    codeRadius: codeRadius ?? this.codeRadius,
+    spoilerRadius: spoilerRadius ?? this.spoilerRadius,
+    badgeRadius: badgeRadius ?? this.badgeRadius,
+    cardMarginH: cardMarginH ?? this.cardMarginH,
+    cardMarginV: cardMarginV ?? this.cardMarginV,
+    cardPaddingH: cardPaddingH ?? this.cardPaddingH,
+    cardPaddingV: cardPaddingV ?? this.cardPaddingV,
+    appBarHeight: appBarHeight ?? this.appBarHeight,
+    dockHeight: dockHeight ?? this.dockHeight,
+    dockMarginH: dockMarginH ?? this.dockMarginH,
+    dockMarginBottom: dockMarginBottom ?? this.dockMarginBottom,
+    dockMaxWidth: dockMaxWidth ?? this.dockMaxWidth,
+    dividerThickness: dividerThickness ?? this.dividerThickness,
+    buttonBorderWidth: buttonBorderWidth ?? this.buttonBorderWidth,
+    inputBorderWidth: inputBorderWidth ?? this.inputBorderWidth,
+    quoteBorderWidth: quoteBorderWidth ?? this.quoteBorderWidth,
+    avatarBorderWidth: avatarBorderWidth ?? this.avatarBorderWidth,
+  );
+
+  Map<String, Object> toJson() => {
+    if (cardRadius != null) 'cardRadius': cardRadius!,
+    if (buttonRadius != null) 'buttonRadius': buttonRadius!,
+    if (inputRadius != null) 'inputRadius': inputRadius!,
+    if (chipRadius != null) 'chipRadius': chipRadius!,
+    if (dialogRadius != null) 'dialogRadius': dialogRadius!,
+    if (sheetRadius != null) 'sheetRadius': sheetRadius!,
+    if (dockRadius != null) 'dockRadius': dockRadius!,
+    if (appBarRadius != null) 'appBarRadius': appBarRadius!,
+    if (avatarRadius != null) 'avatarRadius': avatarRadius!,
+    if (quoteRadius != null) 'quoteRadius': quoteRadius!,
+    if (codeRadius != null) 'codeRadius': codeRadius!,
+    if (spoilerRadius != null) 'spoilerRadius': spoilerRadius!,
+    if (badgeRadius != null) 'badgeRadius': badgeRadius!,
+    if (cardMarginH != null) 'cardMarginH': cardMarginH!,
+    if (cardMarginV != null) 'cardMarginV': cardMarginV!,
+    if (cardPaddingH != null) 'cardPaddingH': cardPaddingH!,
+    if (cardPaddingV != null) 'cardPaddingV': cardPaddingV!,
+    if (appBarHeight != null) 'appBarHeight': appBarHeight!,
+    if (dockHeight != null) 'dockHeight': dockHeight!,
+    if (dockMarginH != null) 'dockMarginH': dockMarginH!,
+    if (dockMarginBottom != null) 'dockMarginBottom': dockMarginBottom!,
+    if (dockMaxWidth != null) 'dockMaxWidth': dockMaxWidth!,
+    if (dividerThickness != null) 'dividerThickness': dividerThickness!,
+    if (buttonBorderWidth != null) 'buttonBorderWidth': buttonBorderWidth!,
+    if (inputBorderWidth != null) 'inputBorderWidth': inputBorderWidth!,
+    if (quoteBorderWidth != null) 'quoteBorderWidth': quoteBorderWidth!,
+    if (avatarBorderWidth != null) 'avatarBorderWidth': avatarBorderWidth!,
+  };
+
+  static ThemeGeometry fromJson(Object? j) {
+    if (j is! Map) return const ThemeGeometry();
+    return ThemeGeometry(
+      cardRadius: _optDbl(j['cardRadius'], 0, 48),
+      buttonRadius: _optDbl(j['buttonRadius'], 0, 999),
+      inputRadius: _optDbl(j['inputRadius'], 0, 48),
+      chipRadius: _optDbl(j['chipRadius'], 0, 999),
+      dialogRadius: _optDbl(j['dialogRadius'], 0, 48),
+      sheetRadius: _optDbl(j['sheetRadius'], 0, 48),
+      dockRadius: _optDbl(j['dockRadius'], 0, 999),
+      appBarRadius: _optDbl(j['appBarRadius'], 0, 48),
+      avatarRadius: _optDbl(j['avatarRadius'], 0, 999),
+      quoteRadius: _optDbl(j['quoteRadius'], 0, 32),
+      codeRadius: _optDbl(j['codeRadius'], 0, 32),
+      spoilerRadius: _optDbl(j['spoilerRadius'], 0, 32),
+      badgeRadius: _optDbl(j['badgeRadius'], 0, 999),
+      cardMarginH: _optDbl(j['cardMarginH'], 0, 32),
+      cardMarginV: _optDbl(j['cardMarginV'], 0, 24),
+      cardPaddingH: _optDbl(j['cardPaddingH'], 4, 32),
+      cardPaddingV: _optDbl(j['cardPaddingV'], 4, 32),
+      appBarHeight: _optDbl(j['appBarHeight'], 44, 88),
+      dockHeight: _optDbl(j['dockHeight'], 48, 84),
+      dockMarginH: _optDbl(j['dockMarginH'], 0, 48),
+      dockMarginBottom: _optDbl(j['dockMarginBottom'], 0, 36),
+      dockMaxWidth: _optDbl(j['dockMaxWidth'], 240, 1200),
+      dividerThickness: _optDbl(j['dividerThickness'], 0, 4),
+      buttonBorderWidth: _optDbl(j['buttonBorderWidth'], 0, 4),
+      inputBorderWidth: _optDbl(j['inputBorderWidth'], 0, 4),
+      quoteBorderWidth: _optDbl(j['quoteBorderWidth'], 0, 10),
+      avatarBorderWidth: _optDbl(j['avatarBorderWidth'], 0, 4),
+    );
+  }
+}
+
+/// Тонкие настройки типографики (шрифты, веса, интервалы, размеры).
+class ThemeTypography {
+  const ThemeTypography({
+    this.monoFontFamily,
+    this.fontScale = 1.0,
+    this.titleWeight,
+    this.bodyWeight,
+    this.titleLetterSpacing,
+    this.bodyLetterSpacing,
+    this.lineHeight,
+    this.appBarTitleSize,
+    this.postFontSize,
+    this.metaFontSize,
+    this.uppercaseLabels = false,
+  });
+
+  final String? monoFontFamily;
+  final double fontScale;
+  final int? titleWeight;
+  final int? bodyWeight;
+  final double? titleLetterSpacing;
+  final double? bodyLetterSpacing;
+  final double? lineHeight;
+  final double? appBarTitleSize;
+  final double? postFontSize;
+  final double? metaFontSize;
+  final bool uppercaseLabels;
+
+  bool get isEmpty => toJson().isEmpty;
+
+  ThemeTypography copyWith({
+    String? monoFontFamily,
+    double? fontScale,
+    int? titleWeight,
+    int? bodyWeight,
+    double? titleLetterSpacing,
+    double? bodyLetterSpacing,
+    double? lineHeight,
+    double? appBarTitleSize,
+    double? postFontSize,
+    double? metaFontSize,
+    bool? uppercaseLabels,
+  }) => ThemeTypography(
+    monoFontFamily: monoFontFamily ?? this.monoFontFamily,
+    fontScale: fontScale ?? this.fontScale,
+    titleWeight: titleWeight ?? this.titleWeight,
+    bodyWeight: bodyWeight ?? this.bodyWeight,
+    titleLetterSpacing: titleLetterSpacing ?? this.titleLetterSpacing,
+    bodyLetterSpacing: bodyLetterSpacing ?? this.bodyLetterSpacing,
+    lineHeight: lineHeight ?? this.lineHeight,
+    appBarTitleSize: appBarTitleSize ?? this.appBarTitleSize,
+    postFontSize: postFontSize ?? this.postFontSize,
+    metaFontSize: metaFontSize ?? this.metaFontSize,
+    uppercaseLabels: uppercaseLabels ?? this.uppercaseLabels,
+  );
+
+  Map<String, Object> toJson() => {
+    if (monoFontFamily != null && monoFontFamily!.isNotEmpty)
+      'monoFontFamily': monoFontFamily!,
+    if (fontScale != 1.0) 'fontScale': fontScale,
+    if (titleWeight != null) 'titleWeight': titleWeight!,
+    if (bodyWeight != null) 'bodyWeight': bodyWeight!,
+    if (titleLetterSpacing != null) 'titleLetterSpacing': titleLetterSpacing!,
+    if (bodyLetterSpacing != null) 'bodyLetterSpacing': bodyLetterSpacing!,
+    if (lineHeight != null) 'lineHeight': lineHeight!,
+    if (appBarTitleSize != null) 'appBarTitleSize': appBarTitleSize!,
+    if (postFontSize != null) 'postFontSize': postFontSize!,
+    if (metaFontSize != null) 'metaFontSize': metaFontSize!,
+    if (uppercaseLabels) 'uppercaseLabels': uppercaseLabels,
+  };
+
+  static ThemeTypography fromJson(Object? j) {
+    if (j is! Map) return const ThemeTypography();
+    int? weight(Object? v) {
+      if (v is num) return (v.round() ~/ 100 * 100).clamp(100, 900);
+      if (v is String) {
+        final n = int.tryParse(v.replaceAll(RegExp(r'[^0-9]'), ''));
+        if (n != null) return (n ~/ 100 * 100).clamp(100, 900);
+      }
+      return null;
+    }
+
+    return ThemeTypography(
+      monoFontFamily: _nonEmpty(j['monoFontFamily']),
+      fontScale: _dbl(j['fontScale'], 1.0, 0.8, 1.4),
+      titleWeight: weight(j['titleWeight']),
+      bodyWeight: weight(j['bodyWeight']),
+      titleLetterSpacing: _optDbl(j['titleLetterSpacing'], -2.0, 6.0),
+      bodyLetterSpacing: _optDbl(j['bodyLetterSpacing'], -1.0, 4.0),
+      lineHeight: _optDbl(j['lineHeight'], 1.0, 2.2),
+      appBarTitleSize: _optDbl(j['appBarTitleSize'], 13, 30),
+      postFontSize: _optDbl(j['postFontSize'], 11, 24),
+      metaFontSize: _optDbl(j['metaFontSize'], 9, 18),
+      uppercaseLabels:
+          j['uppercaseLabels'] is bool && j['uppercaseLabels'] as bool,
+    );
+  }
+}
+
+/// Текстуры фона, тени, стиль навигации, плавающий AppBar, анимации и переходы.
+class ThemeChrome {
+  const ThemeChrome({
+    this.pattern = ThemePatternType.none,
+    this.patternScale = 24.0,
+    this.backgroundFit = 'cover',
+    this.blurCards = false,
+    this.shadowBlur,
+    this.shadowSpread,
+    this.shadowOffsetX,
+    this.shadowOffsetY,
+    this.shadowOpacity,
+    this.floatingAppBar = false,
+    this.centerAppBarTitle = false,
+    this.dockIndicator = ThemeDockIndicator.pill,
+    this.iconSize,
+    this.durationScale = 1.0,
+    this.motionCurve = ThemeMotionCurve.spring,
+    this.pressScale = 0.94,
+    this.pageTransition = ThemePageTransition.system,
+  });
+
+  final ThemePatternType pattern;
+  final double patternScale;
+  final String backgroundFit;
+  final bool blurCards;
+  final double? shadowBlur;
+  final double? shadowSpread;
+  final double? shadowOffsetX;
+  final double? shadowOffsetY;
+  final double? shadowOpacity;
+  final bool floatingAppBar;
+  final bool centerAppBarTitle;
+  final ThemeDockIndicator dockIndicator;
+  final double? iconSize;
+  final double durationScale;
+  final ThemeMotionCurve motionCurve;
+  final double pressScale;
+  final ThemePageTransition pageTransition;
+
+  bool get isEmpty => toJson().isEmpty;
+
+  ThemeChrome copyWith({
+    ThemePatternType? pattern,
+    double? patternScale,
+    String? backgroundFit,
+    bool? blurCards,
+    double? shadowBlur,
+    double? shadowSpread,
+    double? shadowOffsetX,
+    double? shadowOffsetY,
+    double? shadowOpacity,
+    bool? floatingAppBar,
+    bool? centerAppBarTitle,
+    ThemeDockIndicator? dockIndicator,
+    double? iconSize,
+    double? durationScale,
+    ThemeMotionCurve? motionCurve,
+    double? pressScale,
+    ThemePageTransition? pageTransition,
+  }) => ThemeChrome(
+    pattern: pattern ?? this.pattern,
+    patternScale: patternScale ?? this.patternScale,
+    backgroundFit: backgroundFit ?? this.backgroundFit,
+    blurCards: blurCards ?? this.blurCards,
+    shadowBlur: shadowBlur ?? this.shadowBlur,
+    shadowSpread: shadowSpread ?? this.shadowSpread,
+    shadowOffsetX: shadowOffsetX ?? this.shadowOffsetX,
+    shadowOffsetY: shadowOffsetY ?? this.shadowOffsetY,
+    shadowOpacity: shadowOpacity ?? this.shadowOpacity,
+    floatingAppBar: floatingAppBar ?? this.floatingAppBar,
+    centerAppBarTitle: centerAppBarTitle ?? this.centerAppBarTitle,
+    dockIndicator: dockIndicator ?? this.dockIndicator,
+    iconSize: iconSize ?? this.iconSize,
+    durationScale: durationScale ?? this.durationScale,
+    motionCurve: motionCurve ?? this.motionCurve,
+    pressScale: pressScale ?? this.pressScale,
+    pageTransition: pageTransition ?? this.pageTransition,
+  );
+
+  Map<String, Object> toJson() => {
+    if (pattern != ThemePatternType.none) 'pattern': pattern.name,
+    if (patternScale != 24.0) 'patternScale': patternScale,
+    if (backgroundFit != 'cover') 'backgroundFit': backgroundFit,
+    if (blurCards) 'blurCards': blurCards,
+    if (shadowBlur != null) 'shadowBlur': shadowBlur!,
+    if (shadowSpread != null) 'shadowSpread': shadowSpread!,
+    if (shadowOffsetX != null) 'shadowOffsetX': shadowOffsetX!,
+    if (shadowOffsetY != null) 'shadowOffsetY': shadowOffsetY!,
+    if (shadowOpacity != null) 'shadowOpacity': shadowOpacity!,
+    if (floatingAppBar) 'floatingAppBar': floatingAppBar,
+    if (centerAppBarTitle) 'centerAppBarTitle': centerAppBarTitle,
+    if (dockIndicator != ThemeDockIndicator.pill)
+      'dockIndicator': dockIndicator.name,
+    if (iconSize != null) 'iconSize': iconSize!,
+    if (durationScale != 1.0) 'durationScale': durationScale,
+    if (motionCurve != ThemeMotionCurve.spring) 'motionCurve': motionCurve.name,
+    if (pressScale != 0.94) 'pressScale': pressScale,
+    if (pageTransition != ThemePageTransition.system)
+      'pageTransition': pageTransition.name,
+  };
+
+  static ThemeChrome fromJson(Object? j) {
+    if (j is! Map) return const ThemeChrome();
+    final fitRaw = _str(j['backgroundFit']).toLowerCase();
+    final fit = switch (fitRaw) {
+      'contain' || 'repeat' || 'fill' => fitRaw,
+      _ => 'cover',
+    };
+    return ThemeChrome(
+      pattern: _parsePatternType(_str(j['pattern'])),
+      patternScale: _dbl(j['patternScale'], 24.0, 6.0, 80.0),
+      backgroundFit: fit,
+      blurCards: j['blurCards'] is bool && j['blurCards'] as bool,
+      shadowBlur: _optDbl(j['shadowBlur'], 0, 48),
+      shadowSpread: _optDbl(j['shadowSpread'], -16, 16),
+      shadowOffsetX: _optDbl(j['shadowOffsetX'], -20, 20),
+      shadowOffsetY: _optDbl(j['shadowOffsetY'], -20, 28),
+      shadowOpacity: _optDbl(j['shadowOpacity'], 0, 1),
+      floatingAppBar:
+          j['floatingAppBar'] is bool && j['floatingAppBar'] as bool,
+      centerAppBarTitle:
+          j['centerAppBarTitle'] is bool && j['centerAppBarTitle'] as bool,
+      dockIndicator: _parseDockIndicator(_str(j['dockIndicator'])),
+      iconSize: _optDbl(j['iconSize'], 16, 32),
+      durationScale: _dbl(j['durationScale'], 1.0, 0.0, 2.5),
+      motionCurve: _parseMotionCurve(_str(j['motionCurve'])),
+      pressScale: _dbl(j['pressScale'], 0.94, 0.84, 1.0),
+      pageTransition: _parsePageTransition(_str(j['pageTransition'])),
+    );
+  }
+}
+
+/// Полное описание темы оформления (`theme.json` или `theme.dart` внутри `.zip` или по URL).
 class AppThemePack {
   const AppThemePack({
     required this.id,
@@ -141,13 +841,17 @@ class AppThemePack {
     this.floatingDock = false,
     this.fontFamily,
     this.fontFile,
+    this.monoFontFile,
     this.backgroundImage,
     this.backgroundOpacity = 0.35,
     this.light = const ThemePalette(),
     this.dark = const ThemePalette(),
+    this.geometry = const ThemeGeometry(),
+    this.typography = const ThemeTypography(),
+    this.chrome = const ThemeChrome(),
   });
 
-  static const int schemaVersion = 1;
+  static const int schemaVersion = 2;
 
   final String id, name, author, version, description, sourceUrl;
   final bool builtIn;
@@ -162,10 +866,10 @@ class AppThemePack {
   /// Прозрачность карточек и поверхностей (`0.12..1.0`).
   final double surfaceOpacity;
 
-  /// Скругление углов карточек и панелей (`0..28`).
+  /// Базовое скругление углов карточек и панелей (`0..32`).
   final double borderRadius;
 
-  /// Толщина обводки карточек (`0..3`).
+  /// Толщина обводки карточек (`0..4`).
   final double borderWidth;
 
   /// Непрозрачность обводки (`0..1`).
@@ -174,8 +878,7 @@ class AppThemePack {
   /// Интенсивность направленного блика граней Liquid Glass (`0..1`).
   final double specularIntensity;
 
-  /// Мягкое движение световых пятен под матовым стеклом (отключается при
-  /// reduced motion).
+  /// Мягкое движение световых пятен под матовым стеклом.
   final bool ambientMotion;
 
   /// Тень карточек (`0..12`).
@@ -184,15 +887,19 @@ class AppThemePack {
   /// Плотность интерфейса (`0.75..1.35`).
   final double postDensity;
 
-  /// Плавающая закруглённая панель навигации (особенно эффектна с Liquid Glass).
+  /// Плавающая закруглённая панель навигации.
   final bool floatingDock;
 
   final String? fontFamily;
   final String? fontFile;
+  final String? monoFontFile;
   final String? backgroundImage;
   final double backgroundOpacity;
   final ThemePalette light;
   final ThemePalette dark;
+  final ThemeGeometry geometry;
+  final ThemeTypography typography;
+  final ThemeChrome chrome;
 
   AppThemePack copyWith({
     String? id,
@@ -216,10 +923,14 @@ class AppThemePack {
     bool? floatingDock,
     String? fontFamily,
     String? fontFile,
+    String? monoFontFile,
     String? backgroundImage,
     double? backgroundOpacity,
     ThemePalette? light,
     ThemePalette? dark,
+    ThemeGeometry? geometry,
+    ThemeTypography? typography,
+    ThemeChrome? chrome,
   }) => AppThemePack(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -242,10 +953,14 @@ class AppThemePack {
     floatingDock: floatingDock ?? this.floatingDock,
     fontFamily: fontFamily ?? this.fontFamily,
     fontFile: fontFile ?? this.fontFile,
+    monoFontFile: monoFontFile ?? this.monoFontFile,
     backgroundImage: backgroundImage ?? this.backgroundImage,
     backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
     light: light ?? this.light,
     dark: dark ?? this.dark,
+    geometry: geometry ?? this.geometry,
+    typography: typography ?? this.typography,
+    chrome: chrome ?? this.chrome,
   );
 
   Map<String, Object> toJson() => {
@@ -270,18 +985,21 @@ class AppThemePack {
     'floatingDock': floatingDock,
     if (fontFamily != null && fontFamily!.isNotEmpty) 'fontFamily': fontFamily!,
     if (fontFile != null && fontFile!.isNotEmpty) 'fontFile': fontFile!,
+    if (monoFontFile != null && monoFontFile!.isNotEmpty)
+      'monoFontFile': monoFontFile!,
     if (backgroundImage != null && backgroundImage!.isNotEmpty)
       'backgroundImage': backgroundImage!,
     'backgroundOpacity': backgroundOpacity,
     'light': light.toJson(),
     'dark': dark.toJson(),
+    if (!geometry.isEmpty) 'geometry': geometry.toJson(),
+    if (!typography.isEmpty) 'typography': typography.toJson(),
+    if (!chrome.isEmpty) 'chrome': chrome.toJson(),
   };
 
   String toPrettyJson() => const JsonEncoder.withIndent('  ').convert(toJson());
 
-  /// Экспортирует тему в виде читаемого Flutter/Dart-файла (`theme.dart`),
-  /// который можно редактировать как обычный Flutter-код и импортировать обратно
-  /// в клиент напрямую, через `.zip` или по ссылке на GitHub.
+  /// Экспортирует тему в виде читаемого Flutter/Dart-файла (`theme.dart`).
   String toFlutterDart() {
     String q(String s) =>
         "'${s.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replaceAll('\n', '\\n')}'";
@@ -289,24 +1007,47 @@ class AppThemePack {
         'Color(0x${(argb & 0xFFFFFFFF).toRadixString(16).toUpperCase().padLeft(8, '0')})';
 
     String fmtPalette(ThemePalette p) {
-      final lines = <String>[
-        if (p.seedColor != null) '    seedColor: ${c(p.seedColor!)},',
-        if (p.background != null) '    background: ${c(p.background!)},',
-        if (p.surface != null) '    surface: ${c(p.surface!)},',
-        if (p.cardColor != null) '    cardColor: ${c(p.cardColor!)},',
-        if (p.appBarColor != null) '    appBarColor: ${c(p.appBarColor!)},',
-        if (p.dockColor != null) '    dockColor: ${c(p.dockColor!)},',
-        if (p.accentColor != null) '    accentColor: ${c(p.accentColor!)},',
-        if (p.borderColor != null) '    borderColor: ${c(p.borderColor!)},',
-        if (p.textColor != null) '    textColor: ${c(p.textColor!)},',
-        if (p.secondaryTextColor != null)
-          '    secondaryTextColor: ${c(p.secondaryTextColor!)},',
-        if (p.gradientColors.isNotEmpty)
-          '    gradientColors: [${p.gradientColors.map(c).join(', ')}],',
-        if (p.gradientAngle != 135.0) '    gradientAngle: ${p.gradientAngle},',
-      ];
-      if (lines.isEmpty) return 'ThemePalette()';
+      final map = p.toJson();
+      if (map.isEmpty) return 'ThemePalette()';
+      final lines = <String>[];
+      for (final e in map.entries) {
+        if (e.key == 'gradientColors' && e.value is List) {
+          final cols = [
+            for (final v in e.value as List)
+              if (parseThemeColor(v) != null) c(parseThemeColor(v)!),
+          ];
+          lines.add('    gradientColors: [${cols.join(', ')}],');
+        } else if (e.key == 'gradientType') {
+          lines.add('    gradientType: ThemeGradientType.${e.value},');
+        } else if (e.value is String && (e.value as String).startsWith('#')) {
+          final col = parseThemeColor(e.value);
+          if (col != null) lines.add('    ${e.key}: ${c(col)},');
+        } else {
+          lines.add('    ${e.key}: ${e.value},');
+        }
+      }
       return 'ThemePalette(\n${lines.join('\n')}\n  )';
+    }
+
+    String fmtObj(String typeName, Map<String, Object> m) {
+      final lines = <String>[];
+      for (final e in m.entries) {
+        final v = e.value;
+        if (e.key == 'pattern') {
+          lines.add('    pattern: ThemePatternType.$v,');
+        } else if (e.key == 'dockIndicator') {
+          lines.add('    dockIndicator: ThemeDockIndicator.$v,');
+        } else if (e.key == 'motionCurve') {
+          lines.add('    motionCurve: ThemeMotionCurve.$v,');
+        } else if (e.key == 'pageTransition') {
+          lines.add('    pageTransition: ThemePageTransition.$v,');
+        } else if (v is String) {
+          lines.add('    ${e.key}: ${q(v)},');
+        } else {
+          lines.add('    ${e.key}: $v,');
+        }
+      }
+      return '$typeName(\n${lines.join('\n')}\n  )';
     }
 
     final b =
@@ -338,14 +1079,28 @@ class AppThemePack {
     if (fontFile != null && fontFile!.isNotEmpty) {
       b.writeln('  fontFile: ${q(fontFile!)},');
     }
+    if (monoFontFile != null && monoFontFile!.isNotEmpty) {
+      b.writeln('  monoFontFile: ${q(monoFontFile!)},');
+    }
     if (backgroundImage != null && backgroundImage!.isNotEmpty) {
       b.writeln('  backgroundImage: ${q(backgroundImage!)},');
       b.writeln('  backgroundOpacity: $backgroundOpacity,');
     }
     b
       ..writeln('  light: ${fmtPalette(light)},')
-      ..writeln('  dark: ${fmtPalette(dark)},')
-      ..writeln(');');
+      ..writeln('  dark: ${fmtPalette(dark)},');
+    if (!geometry.isEmpty) {
+      b.writeln('  geometry: ${fmtObj('ThemeGeometry', geometry.toJson())},');
+    }
+    if (!typography.isEmpty) {
+      b.writeln(
+        '  typography: ${fmtObj('ThemeTypography', typography.toJson())},',
+      );
+    }
+    if (!chrome.isEmpty) {
+      b.writeln('  chrome: ${fmtObj('ThemeChrome', chrome.toJson())},');
+    }
+    b.writeln(');');
     return b.toString();
   }
 
@@ -367,13 +1122,7 @@ class AppThemePack {
       rawId.isNotEmpty ? rawId : (fallbackId ?? name),
     );
 
-    final effectRaw = _str(raw['effect']).toLowerCase().replaceAll('_', '');
-    final effect = switch (effectRaw) {
-      'liquidglass' || 'glass' || 'glassmorphism' => ThemeEffect.liquidGlass,
-      'amoled' || 'oled' => ThemeEffect.amoled,
-      'minimal' || 'flat' => ThemeEffect.minimal,
-      _ => ThemeEffect.none,
-    };
+    final effect = _parseEffect(_str(raw['effect']));
 
     // Если автор указал цвета прямо в корне (без разделения на light/dark),
     // подхватываем их как базу для обеих палитр.
@@ -383,7 +1132,24 @@ class AppThemePack {
     final dark =
         raw['dark'] is Map ? ThemePalette.fromJson(raw['dark']) : rootPalette;
 
+    final geoMap = <Object?, Object?>{
+      ...raw,
+      if (raw['geometry'] is Map) ...(raw['geometry'] as Map),
+      if (raw['shapes'] is Map) ...(raw['shapes'] as Map),
+    };
+    final typoMap = <Object?, Object?>{
+      ...raw,
+      if (raw['typography'] is Map) ...(raw['typography'] as Map),
+    };
+    final chromeMap = <Object?, Object?>{
+      ...raw,
+      if (raw['chrome'] is Map) ...(raw['chrome'] as Map),
+      if (raw['effects'] is Map) ...(raw['effects'] as Map),
+      if (raw['motion'] is Map) ...(raw['motion'] as Map),
+    };
+
     final isGlass = effect == ThemeEffect.liquidGlass;
+    final isBrutal = effect == ThemeEffect.brutalist;
     return AppThemePack(
       id: safeId,
       name: name,
@@ -418,12 +1184,22 @@ class AppThemePack {
       ),
       borderRadius: _dbl(
         raw['borderRadius'] ?? raw['radius'],
-        isGlass ? 20.0 : 14.0,
+        isGlass ? 20.0 : (isBrutal ? 2.0 : 14.0),
         0,
-        28,
+        36,
       ),
-      borderWidth: _dbl(raw['borderWidth'], isGlass ? 1.1 : 0.0, 0, 3),
-      borderOpacity: _dbl(raw['borderOpacity'], isGlass ? 0.35 : 0.25, 0, 1),
+      borderWidth: _dbl(
+        raw['borderWidth'],
+        isGlass ? 1.1 : (isBrutal ? 2.2 : 0.0),
+        0,
+        4,
+      ),
+      borderOpacity: _dbl(
+        raw['borderOpacity'],
+        isGlass ? 0.35 : (isBrutal ? 1.0 : 0.25),
+        0,
+        1,
+      ),
       specularIntensity: _dbl(
         raw['specularIntensity'] ?? raw['specular'],
         isGlass ? 0.72 : 0.0,
@@ -434,7 +1210,7 @@ class AppThemePack {
           raw['ambientMotion'] is bool ? raw['ambientMotion'] as bool : isGlass,
       cardElevation: _dbl(
         raw['cardElevation'] ?? raw['elevation'],
-        isGlass ? 0.0 : 1.0,
+        (isGlass || isBrutal) ? 0.0 : 1.0,
         0,
         12,
       ),
@@ -443,17 +1219,21 @@ class AppThemePack {
           raw['floatingDock'] is bool ? raw['floatingDock'] as bool : isGlass,
       fontFamily: _nonEmpty(raw['fontFamily']),
       fontFile: _nonEmpty(raw['fontFile']),
+      monoFontFile: _nonEmpty(raw['monoFontFile']),
       backgroundImage: _nonEmpty(raw['backgroundImage'] ?? raw['wallpaper']),
       backgroundOpacity: _dbl(raw['backgroundOpacity'], 0.35, 0.05, 1.0),
       light: light,
       dark: dark,
+      geometry: ThemeGeometry.fromJson(geoMap),
+      typography: ThemeTypography.fromJson(typoMap),
+      chrome: ThemeChrome.fromJson(chromeMap),
     );
   }
 }
 
 /// Базовая тема по умолчанию (стандартный Material You из первых версий).
-/// Все остальные темы (Liquid Glass, AMOLED и т.д.) являются пользовательскими
-/// и импортируются из `.zip`, GitHub или `theme.json`.
+/// Все остальные темы (Liquid Glass, Neo-Brutalism, AMOLED и т.д.) являются
+/// пользовательскими и импортируются из `.zip`, `theme.dart`, GitHub или `theme.json`.
 const List<AppThemePack> builtInThemePacks = [
   AppThemePack(
     id: 'default_indigo',
@@ -475,6 +1255,8 @@ class ExtractedThemeArchive {
     this.backgroundExt,
     this.fontBytes,
     this.fontExt,
+    this.monoFontBytes,
+    this.monoFontExt,
   });
 
   final AppThemePack pack;
@@ -482,6 +1264,8 @@ class ExtractedThemeArchive {
   final String? backgroundExt;
   final Uint8List? fontBytes;
   final String? fontExt;
+  final Uint8List? monoFontBytes;
+  final String? monoFontExt;
 }
 
 /// Чистый Dart-распаковщик стандартных `.zip`-архивов (Store и Deflate),
@@ -496,7 +1280,6 @@ Map<String, Uint8List> extractZipEntries(
     throw const FormatException('Файл слишком мал для ZIP-архива');
   }
   final bd = ByteData.sublistView(bytes);
-  // Ищем End of Central Directory (`PK\x05\x06`) с конца файла.
   var eocd = -1;
   final minSearch = (bytes.length - 65557).clamp(0, bytes.length - 22);
   for (var i = bytes.length - 22; i >= minSearch; i--) {
@@ -541,7 +1324,6 @@ Map<String, Uint8List> extractZipEntries(
     );
     pos += 46 + nameLen + extraLen + commentLen;
 
-    // Пропускаем директории, скрытые метаданные macOS и пути с traversal (`../`).
     final name = rawName.replaceAll('\\', '/');
     if (name.endsWith('/') ||
         name.startsWith('/') ||
@@ -581,8 +1363,9 @@ Map<String, Uint8List> extractZipEntries(
   return out;
 }
 
-/// Разбирает `.zip`-архив темы: находит `theme.json` (в корне или во вложенной
-/// папке, как у GitHub), опциональные обои (`backgroundImage`) и шрифт (`fontFile`).
+/// Разбирает `.zip`-архив темы: находит `theme.json` или `theme.dart`,
+/// опциональные обои (`backgroundImage`), основной шрифт (`fontFile`) и
+/// моноширинный шрифт (`monoFontFile`).
 ExtractedThemeArchive parseThemeZip(
   Uint8List zipBytes, {
   String? sourceUrl,
@@ -593,7 +1376,6 @@ ExtractedThemeArchive parseThemeZip(
     throw const FormatException('ZIP-архив пуст');
   }
 
-  // Находим `theme.json` или `theme.dart` (либо любой `.json` / `.dart` манифест темы).
   String? manifestPath;
   for (final targetName in const ['theme.json', 'theme.dart']) {
     for (final k in files.keys) {
@@ -625,62 +1407,63 @@ ExtractedThemeArchive parseThemeZip(
     preferDart: manifestPath.toLowerCase().endsWith('.dart'),
   );
 
-  Uint8List? findAsset(String? relPath, List<String> exts) {
+  String? findAssetKey(
+    String? relPath,
+    List<String> exts, {
+    bool fallbackFirst = true,
+    String? excludeKey,
+  }) {
     if (relPath != null && relPath.isNotEmpty && !relPath.startsWith('http')) {
       final norm = relPath
           .replaceAll('\\', '/')
           .replaceFirst(RegExp(r'^/+'), '');
       for (final candidate in ['$prefix$norm', norm]) {
-        if (files.containsKey(candidate)) return files[candidate];
+        if (files.containsKey(candidate)) return candidate;
       }
       final lowTarget = norm.toLowerCase();
-      for (final e in files.entries) {
-        if (e.key.toLowerCase().endsWith(lowTarget)) return e.value;
+      for (final k in files.keys) {
+        if (k.toLowerCase().endsWith(lowTarget)) return k;
       }
     }
-    for (final e in files.entries) {
-      final low = e.key.toLowerCase();
-      if (exts.any(low.endsWith)) return e.value;
+    if (!fallbackFirst) return null;
+    for (final k in files.keys) {
+      if (k == excludeKey) continue;
+      final low = k.toLowerCase();
+      if (exts.any(low.endsWith)) return k;
     }
     return null;
   }
 
-  String? findExt(String? relPath, List<String> exts) {
-    if (relPath != null && relPath.contains('.')) {
-      return relPath.split('.').last.toLowerCase();
-    }
-    for (final k in files.keys) {
-      final low = k.toLowerCase();
-      for (final ext in exts) {
-        if (low.endsWith(ext)) return ext.substring(1);
-      }
-    }
-    return null;
-  }
+  String extOf(String key, String def) =>
+      key.contains('.') ? key.split('.').last.toLowerCase() : def;
 
   const imgExts = ['.png', '.jpg', '.jpeg', '.webp'];
   const fontExts = ['.ttf', '.otf'];
-  final bgBytes =
+  final bgKey =
       (pack.backgroundImage != null && pack.backgroundImage!.startsWith('http'))
           ? null
-          : findAsset(pack.backgroundImage, imgExts);
-  final fontBytes = findAsset(pack.fontFile, fontExts);
+          : findAssetKey(pack.backgroundImage, imgExts);
+  final fontKey = findAssetKey(pack.fontFile, fontExts);
+  final monoKey = findAssetKey(
+    pack.monoFontFile,
+    fontExts,
+    fallbackFirst: false,
+    excludeKey: fontKey,
+  );
 
   return ExtractedThemeArchive(
     pack: pack,
-    backgroundBytes: bgBytes,
-    backgroundExt:
-        bgBytes != null
-            ? (findExt(pack.backgroundImage, imgExts) ?? 'png')
-            : null,
-    fontBytes: fontBytes,
-    fontExt:
-        fontBytes != null ? (findExt(pack.fontFile, fontExts) ?? 'ttf') : null,
+    backgroundBytes: bgKey != null ? files[bgKey] : null,
+    backgroundExt: bgKey != null ? extOf(bgKey, 'png') : null,
+    fontBytes: fontKey != null ? files[fontKey] : null,
+    fontExt: fontKey != null ? extOf(fontKey, 'ttf') : null,
+    monoFontBytes: monoKey != null ? files[monoKey] : null,
+    monoFontExt: monoKey != null ? extOf(monoKey, 'ttf') : null,
   );
 }
 
-/// Превращает ссылку пользователя (GitHub-репозиторий, blob-файл, прямой `.zip`
-/// или `theme.json`) в упорядоченный список URL-кандидатов для скачивания.
+/// Превращает ссылку пользователя (GitHub-репозиторий, blob-файл, прямой `.zip`,
+/// `theme.dart` или `theme.json`) в упорядоченный список URL-кандидатов.
 List<String> resolveThemeDownloadCandidates(String rawUrl) {
   final trimmed = rawUrl.trim();
   if (trimmed.isEmpty) return const [];
@@ -694,14 +1477,12 @@ List<String> resolveThemeDownloadCandidates(String rawUrl) {
   final host = uri.host.toLowerCase();
   final segs = uri.pathSegments.where((s) => s.isNotEmpty).toList();
 
-  // 1. GitHub blob URL: `https://github.com/user/repo/blob/branch/path/to/file`
   if (host == 'github.com' && segs.length >= 5 && segs[2] == 'blob') {
     final raw =
         'https://raw.githubusercontent.com/${segs[0]}/${segs[1]}/${segs.sublist(3).join('/')}';
     return [raw];
   }
 
-  // 2. GitHub repo URL: `https://github.com/user/repo` (или `/tree/branch`)
   if (host == 'github.com' &&
       (segs.length == 2 || (segs.length >= 4 && segs[2] == 'tree'))) {
     final user = segs[0];
@@ -724,7 +1505,6 @@ List<String> resolveThemeDownloadCandidates(String rawUrl) {
     ];
   }
 
-  // 3. Прямая ссылка на `.zip`, `.json` или произвольный URL сайта
   return [uri.toString()];
 }
 
@@ -765,12 +1545,10 @@ AppThemePack parseThemeManifestText(
   );
 }
 
-/// Разбирает тему, написанную на Flutter / Dart (`theme.dart`):
-/// поддерживает `FourpdaTheme(...)`, `AppThemePack(...)`, `ThemeData(...)`,
-/// `ColorScheme(...)`, `CardThemeData(...)`, `AppBarTheme(...)`,
-/// `NavigationBarThemeData(...)`, `Color(0xFF...)`, `Color.fromARGB(...)`,
-/// `Color.fromRGBO(...)`, `Colors.*`, `LinearGradient(colors: [...])`,
-/// `BorderRadius.circular(...)` и `ThemeEffect.*`.
+/// Разбирает тему, написанную на Flutter / Dart (`theme.dart`), включая
+/// вложенные блоки `ThemeGeometry`, `ThemeTypography`, `ThemeChrome`,
+/// `ThemePalette`, `ThemeData`, `ColorScheme`, `CardThemeData`, `AppBarTheme`,
+/// `NavigationBarThemeData`, `Color(0xFF...)`, `Colors.*`, `BorderRadius.circular`.
 AppThemePack parseFlutterThemeSource(
   String source, {
   String? fallbackId,
@@ -778,7 +1556,7 @@ AppThemePack parseFlutterThemeSource(
 }) {
   final clean = _stripDartComments(source);
   final looksLikeDart = RegExp(
-    r'\b(?:FourpdaTheme|AppThemePack|ThemeData|ColorScheme|ThemePalette|Color\s*\(|Colors\.)',
+    r'\b(?:FourpdaTheme|AppThemePack|ThemeData|ColorScheme|ThemePalette|ThemeGeometry|ThemeTypography|ThemeChrome|Color\s*\(|Colors\.)',
   ).hasMatch(clean);
   if (!looksLikeDart) {
     throw const FormatException(
@@ -792,11 +1570,19 @@ AppThemePack parseFlutterThemeSource(
   final darkBlock =
       _extractDartCallBlock(clean, 'dark') ??
       _extractDartVarBlock(clean, 'darkTheme');
+  final geoBlock =
+      _extractDartCallBlock(clean, 'geometry') ??
+      _extractDartCallBlock(clean, 'shapes');
+  final typoBlock = _extractDartCallBlock(clean, 'typography');
+  final chromeBlock =
+      _extractDartCallBlock(clean, 'chrome') ??
+      _extractDartCallBlock(clean, 'effects') ??
+      _extractDartCallBlock(clean, 'motion');
 
-  // Корневой фрагмент без вложенных `light:`/`dark:`, чтобы не путать общие поля.
   var rootOnly = clean;
-  if (lightBlock != null) rootOnly = rootOnly.replaceFirst(lightBlock, '');
-  if (darkBlock != null) rootOnly = rootOnly.replaceFirst(darkBlock, '');
+  for (final b in [lightBlock, darkBlock, geoBlock, typoBlock, chromeBlock]) {
+    if (b != null) rootOnly = rootOnly.replaceFirst(b, '');
+  }
 
   String? strProp(String src, List<String> names) {
     for (final n in names) {
@@ -821,8 +1607,8 @@ AppThemePack parseFlutterThemeSource(
     for (final n in names) {
       final m = RegExp(
         '(?:^|[^A-Za-z0-9_])$n\\s*:\\s*'
-        r'(?:(?:const\s+)?BorderRadius\.circular\s*\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)|'
-        r'([0-9]+(?:\.[0-9]+)?))',
+        r'(?:(?:const\s+)?BorderRadius\.circular\s*\(\s*(-?[0-9]+(?:\.[0-9]+)?)\s*\)|'
+        r'(-?[0-9]+(?:\.[0-9]+)?))',
       ).firstMatch(src);
       if (m != null) {
         final raw = m.group(1) ?? m.group(2);
@@ -842,15 +1628,14 @@ AppThemePack parseFlutterThemeSource(
     return null;
   }
 
-  // Эффект: `effect: ThemeEffect.liquidGlass` или `effect: 'liquidGlass'`
-  final effectEnum =
-      RegExp(
-        r'\beffect\s*:\s*ThemeEffect\.([A-Za-z_][A-Za-z0-9_]*)',
-      ).firstMatch(rootOnly)?.group(1) ??
-      strProp(rootOnly, ['effect']) ??
-      '';
+  String? enumProp(String src, String field, String enumName) {
+    final m = RegExp(
+      '(?:^|[^A-Za-z0-9_])$field\\s*:\\s*$enumName\\.([A-Za-z_][A-Za-z0-9_]*)',
+    ).firstMatch(src);
+    return m?.group(1) ?? strProp(src, [field]);
+  }
 
-  // Яркость: `preferredBrightness: 'dark'` или `brightness: Brightness.dark`
+  final effectEnum = enumProp(rootOnly, 'effect', 'ThemeEffect') ?? '';
   final brightRaw =
       strProp(rootOnly, ['preferredBrightness']) ??
       RegExp(
@@ -861,6 +1646,103 @@ AppThemePack parseFlutterThemeSource(
   final rootPal = _parseDartPalette(rootOnly);
   final lightPal = lightBlock != null ? _parseDartPalette(lightBlock) : rootPal;
   final darkPal = darkBlock != null ? _parseDartPalette(darkBlock) : rootPal;
+
+  // Разбираем геометрию, типографику и хром (из своих блоков + fallback из корня)
+  final geoSrc = geoBlock != null ? '$geoBlock\n$rootOnly' : rootOnly;
+  final typoSrc = typoBlock != null ? '$typoBlock\n$rootOnly' : rootOnly;
+  final chromeSrc = chromeBlock != null ? '$chromeBlock\n$rootOnly' : rootOnly;
+
+  final geoJson = <String, Object>{};
+  for (final k in const [
+    'cardRadius',
+    'buttonRadius',
+    'inputRadius',
+    'chipRadius',
+    'dialogRadius',
+    'sheetRadius',
+    'dockRadius',
+    'appBarRadius',
+    'avatarRadius',
+    'quoteRadius',
+    'codeRadius',
+    'spoilerRadius',
+    'badgeRadius',
+    'cardMarginH',
+    'cardMarginV',
+    'cardPaddingH',
+    'cardPaddingV',
+    'appBarHeight',
+    'dockHeight',
+    'dockMarginH',
+    'dockMarginBottom',
+    'dockMaxWidth',
+    'dividerThickness',
+    'buttonBorderWidth',
+    'inputBorderWidth',
+    'quoteBorderWidth',
+    'avatarBorderWidth',
+  ]) {
+    final v = numProp(geoSrc, [k]);
+    if (v != null) geoJson[k] = v;
+  }
+
+  final typoJson = <String, Object>{};
+  final monoFam = strProp(typoSrc, ['monoFontFamily']);
+  if (monoFam != null && monoFam.isNotEmpty) {
+    typoJson['monoFontFamily'] = monoFam;
+  }
+  for (final k in const [
+    'fontScale',
+    'titleLetterSpacing',
+    'bodyLetterSpacing',
+    'lineHeight',
+    'appBarTitleSize',
+    'postFontSize',
+    'metaFontSize',
+  ]) {
+    final v = numProp(typoSrc, [k]);
+    if (v != null) typoJson[k] = v;
+  }
+  for (final wk in const ['titleWeight', 'bodyWeight']) {
+    final fw = RegExp(
+      '(?:^|[^A-Za-z0-9_])$wk\\s*:\\s*(?:FontWeight\\.w([1-9]00)|([1-9]00))',
+    ).firstMatch(typoSrc);
+    if (fw != null) {
+      typoJson[wk] = int.parse(fw.group(1) ?? fw.group(2)!);
+    }
+  }
+  final upper = boolProp(typoSrc, ['uppercaseLabels']);
+  if (upper != null) typoJson['uppercaseLabels'] = upper;
+
+  final chromeJson = <String, Object>{};
+  final pat = enumProp(chromeSrc, 'pattern', 'ThemePatternType');
+  if (pat != null && pat.isNotEmpty) chromeJson['pattern'] = pat;
+  final ind = enumProp(chromeSrc, 'dockIndicator', 'ThemeDockIndicator');
+  if (ind != null && ind.isNotEmpty) chromeJson['dockIndicator'] = ind;
+  final cur = enumProp(chromeSrc, 'motionCurve', 'ThemeMotionCurve');
+  if (cur != null && cur.isNotEmpty) chromeJson['motionCurve'] = cur;
+  final tr = enumProp(chromeSrc, 'pageTransition', 'ThemePageTransition');
+  if (tr != null && tr.isNotEmpty) chromeJson['pageTransition'] = tr;
+  final bgFit = strProp(chromeSrc, ['backgroundFit']);
+  if (bgFit != null && bgFit.isNotEmpty) chromeJson['backgroundFit'] = bgFit;
+  for (final k in const [
+    'patternScale',
+    'shadowBlur',
+    'shadowSpread',
+    'shadowOffsetX',
+    'shadowOffsetY',
+    'shadowOpacity',
+    'iconSize',
+    'durationScale',
+    'pressScale',
+  ]) {
+    final v = numProp(chromeSrc, [k]);
+    if (v != null) chromeJson[k] = v;
+  }
+  for (final bk in const ['blurCards', 'floatingAppBar', 'centerAppBarTitle']) {
+    final v = boolProp(chromeSrc, [bk]);
+    if (v != null) chromeJson[bk] = v;
+  }
 
   final name =
       strProp(rootOnly, ['name'])?.trim() ??
@@ -886,6 +1768,7 @@ AppThemePack parseFlutterThemeSource(
   final floatingDock = boolProp(rootOnly, ['floatingDock']);
   final fontFamily = strProp(rootOnly, ['fontFamily']);
   final fontFile = strProp(rootOnly, ['fontFile']);
+  final monoFontFile = strProp(rootOnly, ['monoFontFile']);
   final backgroundImage = strProp(rootOnly, ['backgroundImage', 'wallpaper']);
   final backgroundOpacity = numProp(rootOnly, ['backgroundOpacity']);
 
@@ -909,11 +1792,16 @@ AppThemePack parseFlutterThemeSource(
     if (floatingDock != null) 'floatingDock': floatingDock,
     if (fontFamily != null && fontFamily.isNotEmpty) 'fontFamily': fontFamily,
     if (fontFile != null && fontFile.isNotEmpty) 'fontFile': fontFile,
+    if (monoFontFile != null && monoFontFile.isNotEmpty)
+      'monoFontFile': monoFontFile,
     if (backgroundImage != null && backgroundImage.isNotEmpty)
       'backgroundImage': backgroundImage,
     if (backgroundOpacity != null) 'backgroundOpacity': backgroundOpacity,
     'light': lightPal.toJson(),
     'dark': darkPal.toJson(),
+    if (geoJson.isNotEmpty) 'geometry': geoJson,
+    if (typoJson.isNotEmpty) 'typography': typoJson,
+    if (chromeJson.isNotEmpty) 'chrome': chromeJson,
   };
 
   return AppThemePack.fromJson(
@@ -948,7 +1836,6 @@ ThemePalette _parseDartPalette(String src) {
   final navBlock = _extractDartCallBlock(src, 'navigationBarTheme');
   final schemeBlock = _extractDartCallBlock(src, 'colorScheme');
 
-  // Градиент из `gradientColors: [...]` или `LinearGradient(colors: [...])`
   final grads = <int>[];
   final gradListMatch = RegExp(
     r'(?:gradientColors|colors)\s*:\s*(?:const\s*)?\[([^\]]+)\]',
@@ -968,6 +1855,24 @@ ThemePalette _parseDartPalette(String src) {
       angleMatch != null
           ? (double.tryParse(angleMatch.group(1)!) ?? 135.0).clamp(0.0, 360.0)
           : 135.0;
+  final gradTypeMatch = RegExp(
+    r'\bgradientType\s*:\s*(?:ThemeGradientType\.([A-Za-z_]+)|'
+    "'([^']+)'|"
+    '"([^"]+)")',
+  ).firstMatch(src);
+  final gradType = _parseGradientType(
+    gradTypeMatch?.group(1) ??
+        gradTypeMatch?.group(2) ??
+        gradTypeMatch?.group(3) ??
+        '',
+  );
+  final patOpMatch = RegExp(
+    r'\bpatternOpacity\s*:\s*([0-9]+(?:\.[0-9]+)?)',
+  ).firstMatch(src);
+  final patOp =
+      patOpMatch != null
+          ? (double.tryParse(patOpMatch.group(1)!) ?? 0.08).clamp(0.0, 1.0)
+          : 0.08;
 
   return ThemePalette(
     seedColor:
@@ -979,6 +1884,7 @@ ThemePalette _parseDartPalette(String src) {
     surface:
         colorProp(src, ['surface']) ??
         (schemeBlock != null ? colorProp(schemeBlock, ['surface']) : null),
+    surfaceVariant: colorProp(src, ['surfaceVariant']),
     cardColor:
         colorProp(src, ['cardColor']) ??
         (cardBlock != null ? colorProp(cardBlock, ['color']) : null),
@@ -987,13 +1893,27 @@ ThemePalette _parseDartPalette(String src) {
         (appBarBlock != null
             ? colorProp(appBarBlock, ['backgroundColor'])
             : null),
+    appBarTextColor:
+        colorProp(src, ['appBarTextColor']) ??
+        (appBarBlock != null
+            ? colorProp(appBarBlock, ['foregroundColor'])
+            : null),
     dockColor:
         colorProp(src, ['dockColor']) ??
         (navBlock != null ? colorProp(navBlock, ['backgroundColor']) : null),
+    dockActiveColor: colorProp(src, ['dockActiveColor']),
+    dockInactiveColor: colorProp(src, ['dockInactiveColor']),
+    dockIndicatorColor:
+        colorProp(src, ['dockIndicatorColor']) ??
+        (navBlock != null ? colorProp(navBlock, ['indicatorColor']) : null),
     accentColor:
         colorProp(src, ['accentColor', 'secondary']) ??
         (schemeBlock != null ? colorProp(schemeBlock, ['secondary']) : null),
+    tertiaryColor:
+        colorProp(src, ['tertiaryColor', 'tertiary']) ??
+        (schemeBlock != null ? colorProp(schemeBlock, ['tertiary']) : null),
     borderColor: colorProp(src, ['borderColor']),
+    dividerColor: colorProp(src, ['dividerColor']),
     textColor:
         colorProp(src, ['textColor', 'onSurface']) ??
         (schemeBlock != null ? colorProp(schemeBlock, ['onSurface']) : null),
@@ -1002,8 +1922,42 @@ ThemePalette _parseDartPalette(String src) {
         (schemeBlock != null
             ? colorProp(schemeBlock, ['onSurfaceVariant'])
             : null),
+    hintColor: colorProp(src, ['hintColor']),
+    linkColor: colorProp(src, ['linkColor']),
+    errorColor:
+        colorProp(src, ['errorColor', 'error']) ??
+        (schemeBlock != null ? colorProp(schemeBlock, ['error']) : null),
+    successColor: colorProp(src, ['successColor']),
+    warningColor: colorProp(src, ['warningColor']),
+    shadowColor: colorProp(src, ['shadowColor']),
+    buttonBackground: colorProp(src, ['buttonBackground']),
+    buttonTextColor: colorProp(src, ['buttonTextColor']),
+    inputBackground: colorProp(src, ['inputBackground']),
+    inputBorderColor: colorProp(src, ['inputBorderColor']),
+    inputFocusedBorderColor: colorProp(src, ['inputFocusedBorderColor']),
+    chipBackground: colorProp(src, ['chipBackground']),
+    chipTextColor: colorProp(src, ['chipTextColor']),
+    chipBorderColor: colorProp(src, ['chipBorderColor']),
+    dialogBackground: colorProp(src, ['dialogBackground']),
+    sheetBackground: colorProp(src, ['sheetBackground']),
+    snackBarBackground: colorProp(src, ['snackBarBackground']),
+    snackBarTextColor: colorProp(src, ['snackBarTextColor']),
+    quoteBackground: colorProp(src, ['quoteBackground']),
+    quoteBorderColor: colorProp(src, ['quoteBorderColor']),
+    quoteTextColor: colorProp(src, ['quoteTextColor']),
+    codeBackground: colorProp(src, ['codeBackground']),
+    codeBorderColor: colorProp(src, ['codeBorderColor']),
+    codeTextColor: colorProp(src, ['codeTextColor']),
+    spoilerBackground: colorProp(src, ['spoilerBackground']),
+    spoilerBorderColor: colorProp(src, ['spoilerBorderColor']),
+    spoilerHeaderColor: colorProp(src, ['spoilerHeaderColor']),
+    badgeBackground: colorProp(src, ['badgeBackground']),
+    badgeTextColor: colorProp(src, ['badgeTextColor']),
+    patternColor: colorProp(src, ['patternColor']),
+    patternOpacity: patOp,
     gradientColors: grads,
     gradientAngle: angle,
+    gradientType: gradType,
   );
 }
 
@@ -1011,15 +1965,11 @@ int? _parseDartColorExpr(String raw) {
   final s = raw.trim();
   if (s.isEmpty) return null;
 
-  // `const Color(0xFF1A2540)` / `Color(0xff1a2540)`
   final hexCall = RegExp(
     r'Color\s*\(\s*0[xX]([0-9A-Fa-f]{6,8})\s*\)',
   ).firstMatch(s);
-  if (hexCall != null) {
-    return parseThemeColor(hexCall.group(1));
-  }
+  if (hexCall != null) return parseThemeColor(hexCall.group(1));
 
-  // `Color.fromARGB(255, 26, 37, 64)`
   final argb = RegExp(
     r'Color\.fromARGB\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)',
   ).firstMatch(s);
@@ -1031,7 +1981,6 @@ int? _parseDartColorExpr(String raw) {
     return (a << 24) | (r << 16) | (g << 8) | b;
   }
 
-  // `Color.fromRGBO(26, 37, 64, 0.8)`
   final rgbo = RegExp(
     r'Color\.fromRGBO\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)',
   ).firstMatch(s);
@@ -1044,14 +1993,12 @@ int? _parseDartColorExpr(String raw) {
     return (a << 24) | (r << 16) | (g << 8) | b;
   }
 
-  // `Colors.indigo`, `Colors.black`, `Colors.white` и т.д.
   final named = RegExp(r'Colors\.([a-zA-Z0-9_]+)').firstMatch(s);
   if (named != null) {
     final c = _flutterNamedColors[named.group(1)!];
     if (c != null) return c;
   }
 
-  // Строковый `#RRGGBB` / `0xAARRGGBB`
   final unquoted = s.replaceAll("'", '').replaceAll('"', '');
   return parseThemeColor(unquoted);
 }
@@ -1122,9 +2069,7 @@ String? _sliceBalancedParens(String src, int openIdx) {
       depth++;
     } else if (ch == ')') {
       depth--;
-      if (depth == 0) {
-        return src.substring(openIdx, i + 1);
-      }
+      if (depth == 0) return src.substring(openIdx, i + 1);
     }
   }
   return null;
@@ -1168,6 +2113,61 @@ String _stripDartComments(String src) {
 
 // ------------------------------------------------------------------ утилиты
 
+ThemeEffect _parseEffect(String raw) => switch (raw
+    .toLowerCase()
+    .replaceAll('_', '')
+    .replaceAll('-', '')) {
+  'liquidglass' || 'glass' || 'glassmorphism' => ThemeEffect.liquidGlass,
+  'amoled' || 'oled' => ThemeEffect.amoled,
+  'minimal' || 'flat' => ThemeEffect.minimal,
+  'brutalist' || 'neobrutalism' || 'neobrutalist' => ThemeEffect.brutalist,
+  'neomorphic' || 'neumorphic' || 'softui' => ThemeEffect.neomorphic,
+  'retro' || 'crt' || 'pixel' => ThemeEffect.retro,
+  _ => ThemeEffect.none,
+};
+
+ThemePatternType _parsePatternType(String raw) => switch (raw
+    .toLowerCase()
+    .replaceAll('_', '')) {
+  'dots' || 'dot' => ThemePatternType.dots,
+  'grid' => ThemePatternType.grid,
+  'diagonal' || 'stripes' => ThemePatternType.diagonal,
+  'crosshatch' || 'cross' => ThemePatternType.crosshatch,
+  'scanlines' || 'crt' => ThemePatternType.scanlines,
+  _ => ThemePatternType.none,
+};
+
+ThemeGradientType _parseGradientType(String raw) => switch (raw.toLowerCase()) {
+  'radial' => ThemeGradientType.radial,
+  'sweep' || 'conic' => ThemeGradientType.sweep,
+  _ => ThemeGradientType.linear,
+};
+
+ThemeDockIndicator _parseDockIndicator(String raw) => switch (raw
+    .toLowerCase()) {
+  'line' || 'bar' => ThemeDockIndicator.line,
+  'dot' => ThemeDockIndicator.dot,
+  'glow' => ThemeDockIndicator.glow,
+  'none' => ThemeDockIndicator.none,
+  _ => ThemeDockIndicator.pill,
+};
+
+ThemePageTransition _parsePageTransition(String raw) => switch (raw
+    .toLowerCase()) {
+  'fade' => ThemePageTransition.fade,
+  'slide' => ThemePageTransition.slide,
+  'zoom' => ThemePageTransition.zoom,
+  'none' || 'instant' => ThemePageTransition.none,
+  _ => ThemePageTransition.system,
+};
+
+ThemeMotionCurve _parseMotionCurve(String raw) => switch (raw.toLowerCase()) {
+  'standard' || 'smooth' => ThemeMotionCurve.standard,
+  'snappy' || 'fast' => ThemeMotionCurve.snappy,
+  'linear' => ThemeMotionCurve.linear,
+  _ => ThemeMotionCurve.spring,
+};
+
 /// Разбирает цвет из `int` (ARGB) или строки `#RGB` / `#RRGGBB` / `#AARRGGBB`.
 int? parseThemeColor(Object? v) {
   if (v is int) {
@@ -1210,6 +2210,15 @@ double _dbl(Object? v, double def, double min, double max) {
     if (p != null) return p.clamp(min, max);
   }
   return def;
+}
+
+double? _optDbl(Object? v, double min, double max) {
+  if (v is num) return v.toDouble().clamp(min, max);
+  if (v is String) {
+    final p = double.tryParse(v);
+    if (p != null) return p.clamp(min, max);
+  }
+  return null;
 }
 
 String _sanitizeThemeId(String raw) {

@@ -244,16 +244,20 @@ class NewsCard extends StatelessWidget {
       ),
     );
 
-    if (ext.isGlass) {
+    final cardMargin = EdgeInsets.symmetric(
+      horizontal: ext.geometry.cardMarginH ?? 12,
+      vertical: ext.geometry.cardMarginV ?? 6,
+    );
+    if (ext.hasCustomSurface) {
       return LiquidGlassSurface(
-        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        margin: cardMargin,
         enableBlur: false,
         child: Material(type: MaterialType.transparency, child: content),
       );
     }
 
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      margin: cardMargin,
       clipBehavior: Clip.antiAlias,
       child: content,
     );

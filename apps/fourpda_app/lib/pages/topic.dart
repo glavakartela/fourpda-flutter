@@ -850,10 +850,12 @@ class _TopicPageState extends State<TopicPage> {
       ],
     );
 
-    if (ext.isGlass) {
+    if (ext.hasCustomSurface) {
       return LiquidGlassSurface(
         margin: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-        borderRadius: BorderRadius.circular(ext.borderRadius.clamp(14, 24)),
+        borderRadius: BorderRadius.circular(
+          ext.resolvedCardRadius.clamp(0, 28),
+        ),
         tintColor:
             ext.dockTintColor.a > 0
                 ? ext.dockTintColor
@@ -906,12 +908,15 @@ class _TopicPageState extends State<TopicPage> {
         ],
       ),
     );
-    if (ext.isGlass) {
+    if (ext.hasCustomSurface) {
       return SafeArea(
         top: false,
         child: LiquidGlassSurface(
           margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(
+            ext.geometry.dockRadius ??
+                (ext.isGlass ? 999 : ext.resolvedCardRadius),
+          ),
           tintColor:
               ext.dockTintColor.a > 0 ? ext.dockTintColor : cs.surfaceContainer,
           opacity: (ext.surfaceOpacity + 0.12).clamp(0.26, 0.88),
@@ -984,9 +989,16 @@ class _PostCardState extends State<PostCard> {
     }
 
     final ext = FourpdaThemeExt.of(context);
-    final vPad = (8.0 * ext.postDensity).clamp(5.0, 14.0);
+    final vPad =
+        ext.geometry.cardPaddingV ?? (8.0 * ext.postDensity).clamp(5.0, 14.0);
+    final hPad = ext.geometry.cardPaddingH ?? 12.0;
     final cardInner = Padding(
-      padding: EdgeInsets.fromLTRB(12, vPad, 4, vPad),
+      padding: EdgeInsets.fromLTRB(
+        hPad,
+        vPad,
+        (hPad - 8).clamp(4.0, 16.0),
+        vPad,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1198,21 +1210,18 @@ class _PostCardState extends State<PostCard> {
       ),
     );
 
-    if (ext.isGlass) {
+    final cardMargin = EdgeInsets.symmetric(
+      horizontal: ext.geometry.cardMarginH ?? 0,
+      vertical: ext.geometry.cardMarginV ?? (4.0 * ext.postDensity).clamp(3, 7),
+    );
+    if (ext.hasCustomSurface) {
       return LiquidGlassSurface(
-        margin: EdgeInsets.symmetric(
-          vertical: (4.0 * ext.postDensity).clamp(3, 7),
-        ),
+        margin: cardMargin,
         enableBlur: false,
         child: Material(type: MaterialType.transparency, child: cardInner),
       );
     }
 
-    return Card(
-      margin: EdgeInsets.symmetric(
-        vertical: (4.0 * ext.postDensity).clamp(3, 7),
-      ),
-      child: cardInner,
-    );
+    return Card(margin: cardMargin, child: cardInner);
   }
 }
