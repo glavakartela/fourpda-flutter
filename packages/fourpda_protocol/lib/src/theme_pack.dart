@@ -133,6 +133,8 @@ class AppThemePack {
     this.borderRadius = 14.0,
     this.borderWidth = 0.0,
     this.borderOpacity = 0.25,
+    this.specularIntensity = 0.0,
+    this.ambientMotion = false,
     this.cardElevation = 1.0,
     this.postDensity = 1.0,
     this.floatingDock = false,
@@ -168,6 +170,13 @@ class AppThemePack {
   /// Непрозрачность обводки (`0..1`).
   final double borderOpacity;
 
+  /// Интенсивность направленного блика граней Liquid Glass (`0..1`).
+  final double specularIntensity;
+
+  /// Мягкое движение световых пятен под матовым стеклом (отключается при
+  /// reduced motion).
+  final bool ambientMotion;
+
   /// Тень карточек (`0..12`).
   final double cardElevation;
 
@@ -199,6 +208,8 @@ class AppThemePack {
     double? borderRadius,
     double? borderWidth,
     double? borderOpacity,
+    double? specularIntensity,
+    bool? ambientMotion,
     double? cardElevation,
     double? postDensity,
     bool? floatingDock,
@@ -223,6 +234,8 @@ class AppThemePack {
     borderRadius: borderRadius ?? this.borderRadius,
     borderWidth: borderWidth ?? this.borderWidth,
     borderOpacity: borderOpacity ?? this.borderOpacity,
+    specularIntensity: specularIntensity ?? this.specularIntensity,
+    ambientMotion: ambientMotion ?? this.ambientMotion,
     cardElevation: cardElevation ?? this.cardElevation,
     postDensity: postDensity ?? this.postDensity,
     floatingDock: floatingDock ?? this.floatingDock,
@@ -249,6 +262,8 @@ class AppThemePack {
     'borderRadius': borderRadius,
     'borderWidth': borderWidth,
     'borderOpacity': borderOpacity,
+    'specularIntensity': specularIntensity,
+    'ambientMotion': ambientMotion,
     'cardElevation': cardElevation,
     'postDensity': postDensity,
     'floatingDock': floatingDock,
@@ -338,6 +353,14 @@ class AppThemePack {
       ),
       borderWidth: _dbl(raw['borderWidth'], isGlass ? 1.1 : 0.0, 0, 3),
       borderOpacity: _dbl(raw['borderOpacity'], isGlass ? 0.35 : 0.25, 0, 1),
+      specularIntensity: _dbl(
+        raw['specularIntensity'] ?? raw['specular'],
+        isGlass ? 0.72 : 0.0,
+        0,
+        1,
+      ),
+      ambientMotion:
+          raw['ambientMotion'] is bool ? raw['ambientMotion'] as bool : isGlass,
       cardElevation: _dbl(
         raw['cardElevation'] ?? raw['elevation'],
         isGlass ? 0.0 : 1.0,
@@ -375,14 +398,16 @@ const List<AppThemePack> builtInThemePacks = [
     name: 'Liquid Glass',
     author: 'Built-in',
     description:
-        'Полупрозрачное матовое стекло с размытием BackdropFilter, бликами на границах и плавающим доком',
+        'Полупрозрачное жидкое стекло с размытием BackdropFilter, направленным бликом граней, живым фоном и плавающей капсулой дока',
     builtIn: true,
     effect: ThemeEffect.liquidGlass,
-    blurSigma: 20,
-    surfaceOpacity: 0.24,
+    blurSigma: 22,
+    surfaceOpacity: 0.26,
     borderRadius: 22,
     borderWidth: 1.1,
-    borderOpacity: 0.38,
+    borderOpacity: 0.42,
+    specularIntensity: 0.78,
+    ambientMotion: true,
     cardElevation: 0,
     floatingDock: true,
     light: ThemePalette(
@@ -403,6 +428,44 @@ const List<AppThemePack> builtInThemePacks = [
       borderColor: 0xFF9AC7FF,
       gradientColors: [0xFF090D1C, 0xFF132042, 0xFF1F163B, 0xFF0A1D2E],
       gradientAngle: 140,
+    ),
+  ),
+  AppThemePack(
+    id: 'frosted_obsidian',
+    name: 'Frosted Obsidian',
+    author: 'Built-in',
+    description:
+        'Тёмное дымчатое стекло с тонким зеркальным кантом, плавающей капсулой и контрастной читаемостью',
+    builtIn: true,
+    effect: ThemeEffect.liquidGlass,
+    preferredBrightness: 'dark',
+    blurSigma: 24,
+    surfaceOpacity: 0.34,
+    borderRadius: 20,
+    borderWidth: 1.0,
+    borderOpacity: 0.32,
+    specularIntensity: 0.72,
+    ambientMotion: true,
+    cardElevation: 0,
+    floatingDock: true,
+    light: ThemePalette(
+      seedColor: 0xFF334155,
+      cardColor: 0xFFFFFFFF,
+      appBarColor: 0xFFFFFFFF,
+      dockColor: 0xFFFFFFFF,
+      borderColor: 0xFFFFFFFF,
+      gradientColors: [0xFFE9EDF5, 0xFFF4F6FA, 0xFFE2E8F0],
+      gradientAngle: 135,
+    ),
+    dark: ThemePalette(
+      seedColor: 0xFF93C5FD,
+      background: 0xFF070709,
+      cardColor: 0xFF18191D,
+      appBarColor: 0xFF121317,
+      dockColor: 0xFF16171C,
+      borderColor: 0xFFD4D8E2,
+      gradientColors: [0xFF060608, 0xFF12141C, 0xFF1B1722, 0xFF0A0C12],
+      gradientAngle: 145,
     ),
   ),
   AppThemePack(
@@ -441,6 +504,8 @@ const List<AppThemePack> builtInThemePacks = [
     borderRadius: 24,
     borderWidth: 1.0,
     borderOpacity: 0.42,
+    specularIntensity: 0.74,
+    ambientMotion: true,
     cardElevation: 0,
     floatingDock: true,
     light: ThemePalette(

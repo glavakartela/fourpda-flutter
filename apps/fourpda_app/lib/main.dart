@@ -678,8 +678,11 @@ class _HomeShellState extends State<HomeShell> {
                 items.isEmpty
                     ? '4PDA'
                     : (items[index].label ?? _meta(items[index].id).label);
+            final ext = FourpdaThemeExt.of(context);
             return Scaffold(
               appBar: AppBar(
+                backgroundColor: ext.isGlass ? Colors.transparent : null,
+                flexibleSpace: const GlassAppBarBackdrop(),
                 title: Text(title),
                 actions: [
                   const DownloadsActionButton(),
@@ -781,6 +784,8 @@ class _HomeShellState extends State<HomeShell> {
                     final rail = GlassDockFrame(
                       vertical: true,
                       child: NavigationRail(
+                        backgroundColor:
+                            ext.isGlass ? Colors.transparent : null,
                         selectedIndex: index,
                         onDestinationSelected: select,
                         labelType:
@@ -801,28 +806,82 @@ class _HomeShellState extends State<HomeShell> {
                     return Row(
                       children:
                           p.edge == DockPosition.start
-                              ? [rail, divider, body]
-                              : [body, divider, rail],
+                              ? [rail, if (!ext.floatingDock) divider, body]
+                              : [body, if (!ext.floatingDock) divider, rail],
                     );
                   }
-                  final bar = GlassDockFrame(
-                    child: NavigationBar(
+
+                  // В режиме Liquid Glass или плавающего дока используем
+                  // стеклянную капсулу с живой линзой и преломлением контента
+                  // под панелью (ориентир: Open UI 1648729689 Netflix).
+                  if (ext.isGlass || ext.floatingDock) {
+                    final glassDests = [
+                      for (final it in items)
+                        GlassNavDestination(
+                          icon: _meta(it.id).icon,
+                          selectedIcon: _meta(it.id).selected,
+                          label: label(it),
+                          badgeCount: _badgeCount(it.id),
+                          accentColor:
+                              it.colorArgb == null
+                                  ? null
+                                  : Color(it.colorArgb!),
+                        ),
+                    ];
+                    final navBar = LiquidGlassNavBar(
+                      destinations: glassDests,
                       selectedIndex: index,
-                      onDestinationSelected: select,
-                      labelBehavior:
-                          p.showLabels
-                              ? NavigationDestinationLabelBehavior.alwaysShow
-                              : NavigationDestinationLabelBehavior
-                                  .onlyShowSelected,
-                      destinations: [
-                        for (final it in items)
-                          NavigationDestination(
-                            icon: icon(it, false),
-                            selectedIcon: icon(it, true),
-                            label: label(it),
+                      onSelected: select,
+                      showLabels: p.showLabels,
+                      floating: ext.floatingDock,
+                      atTop: dockAtTop,
+                    );
+                    if (ext.floatingDock && !dockAtTop) {
+                      final mq = MediaQuery.of(context);
+                      final extraBottom = LiquidGlassNavBar.barHeight + 22;
+                      return Stack(
+                        children: [
+                          MediaQuery(
+                            data: mq.copyWith(
+                              padding: mq.padding.copyWith(
+                                bottom: mq.padding.bottom + extraBottom,
+                              ),
+                            ),
+                            child: Column(
+                              children: [
+                                const ActiveDownloadsBar(),
+                                Expanded(child: _tabBody(items, index)),
+                              ],
+                            ),
                           ),
-                      ],
-                    ),
+                          Align(
+                            alignment: Alignment.bottomCenter,
+                            child: navBar,
+                          ),
+                        ],
+                      );
+                    }
+                    return Column(
+                      children: dockAtTop ? [navBar, body] : [body, navBar],
+                    );
+                  }
+
+                  final bar = NavigationBar(
+                    selectedIndex: index,
+                    onDestinationSelected: select,
+                    labelBehavior:
+                        p.showLabels
+                            ? NavigationDestinationLabelBehavior.alwaysShow
+                            : NavigationDestinationLabelBehavior
+                                .onlyShowSelected,
+                    destinations: [
+                      for (final it in items)
+                        NavigationDestination(
+                          icon: icon(it, false),
+                          selectedIcon: icon(it, true),
+                          label: label(it),
+                        ),
+                    ],
                   );
                   return Column(
                     children:

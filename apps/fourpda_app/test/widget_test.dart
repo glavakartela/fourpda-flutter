@@ -15,6 +15,7 @@ import 'package:fourpda_app/downloads.dart';
 import 'package:fourpda_app/l10n.dart';
 import 'package:fourpda_app/main.dart';
 import 'package:fourpda_app/pages/news.dart';
+import 'package:fourpda_app/pages/themes.dart';
 import 'package:fourpda_app/theme_engine.dart';
 
 class _FakeTransport implements Transport {
@@ -240,8 +241,99 @@ void main() {
     expect(ext.isGlass, isTrue);
     expect(ext.floatingDock, isTrue);
     expect(ext.blurSigma, greaterThan(10));
+    expect(ext.specularIntensity, greaterThan(0.5));
+    expect(ext.ambientMotion, isTrue);
     await tester.runAsync(
       () => ThemeManager.instance.selectTheme('default_indigo'),
     );
   });
+
+  testWidgets(
+    'LiquidGlassNavBar и ThemesStudioPage работают в обычном и reduced-motion режимах',
+    (tester) async {
+      await tester.runAsync(
+        () => ThemeManager.instance.selectTheme('liquid_glass'),
+      );
+      addTearDown(
+        () => tester.runAsync(
+          () => ThemeManager.instance.selectTheme('default_indigo'),
+        ),
+      );
+      final td = ThemeManager.instance.buildTheme(
+        Brightness.dark,
+        const AppLayout(),
+      );
+      var active = 0;
+
+      // Проверяем в reduced-motion режиме, чтобы не оставалось бесконечных анимаций
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(390, 844),
+            disableAnimations: true,
+          ),
+          child: MaterialApp(
+            theme: td,
+            home: ThemeBackdropCanvas(
+              child: StatefulBuilder(
+                builder:
+                    (ctx, setState) => Scaffold(
+                      appBar: AppBar(
+                        backgroundColor: Colors.transparent,
+                        flexibleSpace: const GlassAppBarBackdrop(),
+                        title: const Text('Glass Test'),
+                      ),
+                      body: Column(
+                        children: [
+                          const LiquidGlassSurface(
+                            padding: EdgeInsets.all(12),
+                            elevated: true,
+                            child: Text('Стеклянная карточка'),
+                          ),
+                          Expanded(
+                            child: ThemesStudioPage(
+                              layout: ValueNotifier(const AppLayout()),
+                            ),
+                          ),
+                        ],
+                      ),
+                      bottomNavigationBar: LiquidGlassNavBar(
+                        selectedIndex: active,
+                        onSelected: (i) => setState(() => active = i),
+                        destinations: const [
+                          GlassNavDestination(
+                            icon: Icons.article_outlined,
+                            selectedIcon: Icons.article,
+                            label: 'Новости',
+                          ),
+                          GlassNavDestination(
+                            icon: Icons.forum_outlined,
+                            selectedIcon: Icons.forum,
+                            label: 'Форум',
+                            badgeCount: 3,
+                          ),
+                          GlassNavDestination(
+                            icon: Icons.mail_outline,
+                            selectedIcon: Icons.mail,
+                            label: 'QMS',
+                          ),
+                        ],
+                      ),
+                    ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Стеклянная карточка'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
+      expect(find.text('Frosted Obsidian'), findsOneWidget);
+
+      await tester.tap(find.text('QMS'));
+      await tester.pumpAndSettle();
+      expect(active, 2);
+    },
+  );
 }

@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'common.dart';
 import 'local_store.dart';
+import 'theme_engine.dart';
 
 enum DownloadStatus { downloading, completed, failed }
 
@@ -501,80 +502,92 @@ class ActiveDownloadsBar extends StatelessWidget {
                 ? (entry.error ?? 'Ошибка загрузки')
                 : 'Скачано · ${fmtBytes(entry.receivedBytes)}';
 
+        final ext = FourpdaThemeExt.of(context);
+        final inner = InkWell(
+          onTap:
+              () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const DownloadsPage()),
+              ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+                child: Row(
+                  children: [
+                    Icon(
+                      isRunning
+                          ? Icons.downloading
+                          : isFailed
+                          ? Icons.error_outline
+                          : Icons.download_done,
+                      size: 20,
+                      color: isFailed ? cs.onErrorContainer : cs.primary,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            dm.activeCount > 1
+                                ? '${entry.filename} (+ ещё ${dm.activeCount - 1})'
+                                : entry.filename,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.textTheme.labelLarge,
+                          ),
+                          Text(
+                            sub,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.textTheme.labelSmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      onPressed:
+                          () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const DownloadsPage(),
+                            ),
+                          ),
+                      child: const Text('Загрузки'),
+                    ),
+                    if (!isRunning)
+                      IconButton(
+                        tooltip: 'Скрыть',
+                        icon: const Icon(Icons.close, size: 18),
+                        onPressed: dm.dismissBanner,
+                      ),
+                  ],
+                ),
+              ),
+              if (isRunning)
+                LinearProgressIndicator(value: entry.progress, minHeight: 2),
+            ],
+          ),
+        );
+
+        if (ext.isGlass) {
+          return LiquidGlassSurface(
+            margin: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+            borderRadius: BorderRadius.circular(18),
+            tintColor: isFailed ? cs.errorContainer : cs.secondaryContainer,
+            opacity: (ext.surfaceOpacity + 0.14).clamp(0.28, 0.86),
+            elevated: true,
+            child: Material(type: MaterialType.transparency, child: inner),
+          );
+        }
+
         return Material(
           color:
               isFailed
                   ? cs.errorContainer
                   : cs.secondaryContainer.withValues(alpha: 0.75),
-          child: InkWell(
-            onTap:
-                () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const DownloadsPage(),
-                  ),
-                ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
-                  child: Row(
-                    children: [
-                      Icon(
-                        isRunning
-                            ? Icons.downloading
-                            : isFailed
-                            ? Icons.error_outline
-                            : Icons.download_done,
-                        size: 20,
-                        color: isFailed ? cs.onErrorContainer : cs.primary,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              dm.activeCount > 1
-                                  ? '${entry.filename} (+ ещё ${dm.activeCount - 1})'
-                                  : entry.filename,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: t.textTheme.labelLarge,
-                            ),
-                            Text(
-                              sub,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: t.textTheme.labelSmall,
-                            ),
-                          ],
-                        ),
-                      ),
-                      TextButton(
-                        onPressed:
-                            () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const DownloadsPage(),
-                              ),
-                            ),
-                        child: const Text('Загрузки'),
-                      ),
-                      if (!isRunning)
-                        IconButton(
-                          tooltip: 'Скрыть',
-                          icon: const Icon(Icons.close, size: 18),
-                          onPressed: dm.dismissBanner,
-                        ),
-                    ],
-                  ),
-                ),
-                if (isRunning)
-                  LinearProgressIndicator(value: entry.progress, minHeight: 2),
-              ],
-            ),
-          ),
+          child: inner,
         );
       },
     );

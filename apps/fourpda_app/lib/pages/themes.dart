@@ -317,8 +317,11 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
         final t = Theme.of(context);
         final cs = t.colorScheme;
 
+        final ext = FourpdaThemeExt.of(context);
         return Scaffold(
           appBar: AppBar(
+            backgroundColor: ext.isGlass ? Colors.transparent : null,
+            flexibleSpace: const GlassAppBarBackdrop(),
             title: const Text('Темы и кастомизация'),
             actions: [
               if (!ov.isEmpty)
@@ -386,7 +389,13 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
 
               const SizedBox(height: 20),
 
-              // 4. Тонкая настройка визуальных эффектов (Liquid Glass, углы, обводки, цвета)
+              // 4. Живой интерактивный предпросмотр Liquid Glass и дока
+              Text('Предпросмотр', style: t.textTheme.titleMedium),
+              const SizedBox(height: 8),
+              const _LiquidGlassLivePreview(),
+              const SizedBox(height: 20),
+
+              // 5. Тонкая настройка визуальных эффектов (Liquid Glass, углы, обводки, цвета)
               Text('Тонкая настройка', style: t.textTheme.titleMedium),
               const SizedBox(height: 8),
               Card(
@@ -401,16 +410,19 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                         secondary: const Icon(Icons.blur_on),
                         title: const Text('Эффект Liquid Glass'),
                         subtitle: const Text(
-                          'Полупрозрачные карточки, размытие BackdropFilter и стеклянные грани',
+                          'Матовое стекло BackdropFilter, направленные блики граней и стеклянная капсула дока',
                         ),
                         value: isGlass,
                         onChanged:
                             (v) => tm.updateOverrides(
                               ov.copyWith(
                                 liquidGlass: v,
-                                blurSigma: v ? (ov.blurSigma ?? 20.0) : 0.0,
+                                blurSigma: v ? (ov.blurSigma ?? 22.0) : 0.0,
                                 surfaceOpacity:
-                                    v ? (ov.surfaceOpacity ?? 0.25) : 1.0,
+                                    v ? (ov.surfaceOpacity ?? 0.26) : 1.0,
+                                specularIntensity:
+                                    v ? (ov.specularIntensity ?? 0.78) : 0.0,
+                                ambientMotion: v,
                                 floatingDock: v,
                               ),
                             ),
@@ -420,7 +432,7 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                         secondary: const Icon(Icons.dock_outlined),
                         title: const Text('Плавающая панель навигации'),
                         subtitle: const Text(
-                          'Закруглённая капсула дока с отступами от краёв',
+                          'Закруглённая капсула дока с живой линзой и отступами от краёв',
                         ),
                         value: eff.floatingDock,
                         onChanged:
@@ -428,6 +440,20 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                               ov.copyWith(floatingDock: v),
                             ),
                       ),
+                      if (isGlass)
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          secondary: const Icon(Icons.auto_awesome_outlined),
+                          title: const Text('Живой световой фон'),
+                          subtitle: const Text(
+                            'Медленное движение световых пятен под стеклом (отключается при reduced motion)',
+                          ),
+                          value: eff.ambientMotion,
+                          onChanged:
+                              (v) => tm.updateOverrides(
+                                ov.copyWith(ambientMotion: v),
+                              ),
+                        ),
                       const Divider(),
                       if (isGlass) ...[
                         _SliderRow(
@@ -440,6 +466,19 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                           onChanged:
                               (v) =>
                                   tm.updateOverrides(ov.copyWith(blurSigma: v)),
+                        ),
+                        _SliderRow(
+                          label: 'Блик граней (Specular Rim)',
+                          valueLabel:
+                              '${(eff.specularIntensity * 100).round()}%',
+                          value: eff.specularIntensity.clamp(0, 1),
+                          min: 0,
+                          max: 1,
+                          divisions: 20,
+                          onChanged:
+                              (v) => tm.updateOverrides(
+                                ov.copyWith(specularIntensity: v),
+                              ),
                         ),
                       ],
                       _SliderRow(
@@ -632,134 +671,331 @@ class _ThemePackCard extends StatelessWidget {
     final seed = Color(pal.seedColor ?? 0xFF4355B9);
     final grad = [for (final c in pal.gradientColors) Color(c)];
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color:
-              selected ? cs.primary : cs.outlineVariant.withValues(alpha: 0.4),
-          width: selected ? 2.0 : 1.0,
-        ),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onSelect,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              // Мини-превью темы (градиент / стекло / цвет)
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(
-                    (pack.borderRadius * 0.6).clamp(6, 16),
-                  ),
-                  gradient:
-                      grad.length >= 2
-                          ? LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: grad,
-                          )
-                          : null,
-                  color:
-                      grad.length < 2
-                          ? Color(pal.background ?? pal.seedColor ?? 0xFF4355B9)
-                          : null,
-                  border: Border.all(
-                    color: seed.withValues(alpha: 0.7),
-                    width: 1.5,
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  pack.effect == ThemeEffect.liquidGlass
-                      ? Icons.blur_on
-                      : selected
-                      ? Icons.check
-                      : Icons.palette_outlined,
-                  color:
-                      ThemeData.estimateBrightnessForColor(
-                                grad.isNotEmpty ? grad.first : seed,
-                              ) ==
-                              Brightness.dark
-                          ? Colors.white
-                          : Colors.black87,
-                  size: 22,
-                ),
+    final ext = FourpdaThemeExt.of(context);
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final radius = BorderRadius.circular(16);
+
+    final rowContent = Padding(
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        children: [
+          // Мини-превью темы (градиент / стекло / цвет)
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(
+                (pack.borderRadius * 0.6).clamp(6, 16),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              gradient:
+                  grad.length >= 2
+                      ? LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: grad,
+                      )
+                      : null,
+              color:
+                  grad.length < 2
+                      ? Color(pal.background ?? pal.seedColor ?? 0xFF4355B9)
+                      : null,
+              border: Border.all(
+                color: seed.withValues(alpha: 0.7),
+                width: 1.5,
+              ),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              pack.effect == ThemeEffect.liquidGlass
+                  ? Icons.blur_on
+                  : selected
+                  ? Icons.check
+                  : Icons.palette_outlined,
+              color:
+                  ThemeData.estimateBrightnessForColor(
+                            grad.isNotEmpty ? grad.first : seed,
+                          ) ==
+                          Brightness.dark
+                      ? Colors.white
+                      : Colors.black87,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            pack.name,
-                            style: t.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                    Flexible(
+                      child: Text(
+                        pack.name,
+                        style: t.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
                         ),
-                        if (pack.effect == ThemeEffect.liquidGlass) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1,
-                            ),
-                            decoration: BoxDecoration(
-                              color: cs.primaryContainer,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              'GLASS',
-                              style: t.textTheme.labelSmall?.copyWith(
-                                fontSize: 10,
-                                color: cs.onPrimaryContainer,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    if (pack.description.isNotEmpty)
-                      Text(
-                        pack.description,
-                        maxLines: 2,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: t.textTheme.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                    if (pack.effect == ThemeEffect.liquidGlass) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.primaryContainer,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'GLASS',
+                          style: t.textTheme.labelSmall?.copyWith(
+                            fontSize: 10,
+                            color: cs.onPrimaryContainer,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                    if (pack.author.isNotEmpty && !pack.builtIn)
-                      Text(
-                        '${pack.author} · v${pack.version}',
-                        style: t.textTheme.labelSmall?.copyWith(
-                          color: cs.outline,
-                        ),
-                      ),
+                    ],
                   ],
                 ),
-              ),
-              if (selected)
-                Icon(Icons.check_circle, color: cs.primary)
-              else if (onDelete != null)
-                IconButton(
-                  tooltip: 'Удалить тему',
-                  icon: Icon(Icons.delete_outline, color: cs.error),
-                  onPressed: onDelete,
-                ),
-            ],
+                if (pack.description.isNotEmpty)
+                  Text(
+                    pack.description,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                if (pack.author.isNotEmpty && !pack.builtIn)
+                  Text(
+                    '${pack.author} · v${pack.version}',
+                    style: t.textTheme.labelSmall?.copyWith(color: cs.outline),
+                  ),
+              ],
+            ),
           ),
+          if (selected)
+            AnimatedScale(
+              scale: 1.0,
+              duration:
+                  reduced ? Duration.zero : const Duration(milliseconds: 220),
+              curve: Curves.easeOutBack,
+              child: Icon(Icons.check_circle, color: cs.primary),
+            )
+          else if (onDelete != null)
+            IconButton(
+              tooltip: 'Удалить тему',
+              icon: Icon(Icons.delete_outline, color: cs.error),
+              onPressed: onDelete,
+            ),
+        ],
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: TactileGlassPress(
+        borderRadius: radius,
+        scaleDown: 0.975,
+        semanticLabel: pack.name,
+        selected: selected,
+        onTap: onSelect,
+        child: AnimatedContainer(
+          duration: reduced ? Duration.zero : const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            color:
+                ext.isGlass
+                    ? cs.surfaceContainerLow.withValues(
+                      alpha:
+                          selected
+                              ? (ext.surfaceOpacity + 0.14).clamp(0.24, 0.90)
+                              : ext.surfaceOpacity.clamp(0.16, 0.85),
+                    )
+                    : cs.surfaceContainerLow,
+            border: Border.all(
+              color:
+                  selected
+                      ? cs.primary
+                      : (ext.isGlass
+                          ? ext.borderColor
+                          : cs.outlineVariant.withValues(alpha: 0.45)),
+              width: selected ? 2.0 : 1.0,
+            ),
+            boxShadow:
+                selected && ext.isGlass
+                    ? [
+                      BoxShadow(
+                        color: cs.primary.withValues(alpha: dark ? 0.24 : 0.14),
+                        blurRadius: 16,
+                        spreadRadius: -4,
+                      ),
+                    ]
+                    : null,
+          ),
+          child: rowContent,
+        ),
+      ),
+    );
+  }
+}
+
+/// Живой интерактивный стенд Liquid Glass: показывает реальное размытие
+/// `BackdropFilter`, направленный блик граней и скользящую линзу дока
+/// поверх цветного градиентного полотна.
+class _LiquidGlassLivePreview extends StatefulWidget {
+  const _LiquidGlassLivePreview();
+
+  @override
+  State<_LiquidGlassLivePreview> createState() =>
+      _LiquidGlassLivePreviewState();
+}
+
+class _LiquidGlassLivePreviewState extends State<_LiquidGlassLivePreview> {
+  int _tab = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    final ext = FourpdaThemeExt.of(context);
+    final dark = t.brightness == Brightness.dark;
+    final bgColors =
+        ext.gradientColors.length >= 2
+            ? ext.gradientColors
+            : [
+              cs.primaryContainer,
+              cs.tertiaryContainer,
+              cs.secondaryContainer,
+            ];
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(22),
+      child: SizedBox(
+        height: 174,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: bgColors,
+                ),
+              ),
+            ),
+            // Яркие цветные акценты под стеклом для наглядного преломления
+            Positioned(
+              left: -18,
+              top: -22,
+              child: Container(
+                width: 112,
+                height: 112,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: cs.primary.withValues(alpha: dark ? 0.55 : 0.42),
+                ),
+              ),
+            ),
+            Positioned(
+              right: -14,
+              bottom: 16,
+              child: Container(
+                width: 120,
+                height: 120,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: cs.tertiary.withValues(alpha: dark ? 0.48 : 0.36),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  LiquidGlassSurface(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    elevated: true,
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 14,
+                          backgroundColor: cs.primary.withValues(alpha: 0.22),
+                          child: Icon(
+                            Icons.auto_awesome,
+                            size: 16,
+                            color: cs.primary,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                ext.isGlass
+                                    ? 'Liquid Glass активен'
+                                    : 'Стандартная поверхность',
+                                style: t.textTheme.labelLarge?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                ext.isGlass
+                                    ? 'Blur ${ext.blurSigma.round()} px · Блик ${(ext.specularIntensity * 100).round()}%'
+                                    : 'Включите Liquid Glass ниже для размытия и бликов',
+                                style: t.textTheme.labelSmall?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  LiquidGlassNavBar(
+                    floating: false,
+                    pillShape: true,
+                    showLabels: true,
+                    selectedIndex: _tab,
+                    onSelected: (i) => setState(() => _tab = i),
+                    destinations: const [
+                      GlassNavDestination(
+                        icon: Icons.article_outlined,
+                        selectedIcon: Icons.article,
+                        label: 'Новости',
+                      ),
+                      GlassNavDestination(
+                        icon: Icons.forum_outlined,
+                        selectedIcon: Icons.forum,
+                        label: 'Форум',
+                      ),
+                      GlassNavDestination(
+                        icon: Icons.star_outline,
+                        selectedIcon: Icons.star,
+                        label: 'Избранное',
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

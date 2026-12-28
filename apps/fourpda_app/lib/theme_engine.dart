@@ -27,6 +27,11 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
     required this.backgroundOpacity,
     required this.floatingDock,
     required this.postDensity,
+    this.specularIntensity = 0.0,
+    this.ambientMotion = false,
+    this.glassTintColor = Colors.transparent,
+    this.dockTintColor = Colors.transparent,
+    this.appBarTintColor = Colors.transparent,
     this.backgroundImagePath,
     this.backgroundImageUrl,
   });
@@ -42,6 +47,11 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
   final double backgroundOpacity;
   final bool floatingDock;
   final double postDensity;
+  final double specularIntensity;
+  final bool ambientMotion;
+  final Color glassTintColor;
+  final Color dockTintColor;
+  final Color appBarTintColor;
   final String? backgroundImagePath;
   final String? backgroundImageUrl;
 
@@ -80,6 +90,11 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
     double? backgroundOpacity,
     bool? floatingDock,
     double? postDensity,
+    double? specularIntensity,
+    bool? ambientMotion,
+    Color? glassTintColor,
+    Color? dockTintColor,
+    Color? appBarTintColor,
     String? backgroundImagePath,
     String? backgroundImageUrl,
   }) => FourpdaThemeExt(
@@ -94,6 +109,11 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
     backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
     floatingDock: floatingDock ?? this.floatingDock,
     postDensity: postDensity ?? this.postDensity,
+    specularIntensity: specularIntensity ?? this.specularIntensity,
+    ambientMotion: ambientMotion ?? this.ambientMotion,
+    glassTintColor: glassTintColor ?? this.glassTintColor,
+    dockTintColor: dockTintColor ?? this.dockTintColor,
+    appBarTintColor: appBarTintColor ?? this.appBarTintColor,
     backgroundImagePath: backgroundImagePath ?? this.backgroundImagePath,
     backgroundImageUrl: backgroundImageUrl ?? this.backgroundImageUrl,
   );
@@ -118,6 +138,17 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
           backgroundOpacity,
       floatingDock: t < 0.5 ? floatingDock : other.floatingDock,
       postDensity: lerpDouble(postDensity, other.postDensity, t) ?? postDensity,
+      specularIntensity:
+          lerpDouble(specularIntensity, other.specularIntensity, t) ??
+          specularIntensity,
+      ambientMotion: t < 0.5 ? ambientMotion : other.ambientMotion,
+      glassTintColor:
+          Color.lerp(glassTintColor, other.glassTintColor, t) ?? glassTintColor,
+      dockTintColor:
+          Color.lerp(dockTintColor, other.dockTintColor, t) ?? dockTintColor,
+      appBarTintColor:
+          Color.lerp(appBarTintColor, other.appBarTintColor, t) ??
+          appBarTintColor,
       backgroundImagePath:
           t < 0.5 ? backgroundImagePath : other.backgroundImagePath,
       backgroundImageUrl:
@@ -134,6 +165,8 @@ class ThemeOverrides {
     this.surfaceOpacity,
     this.borderRadius,
     this.borderWidth,
+    this.specularIntensity,
+    this.ambientMotion,
     this.floatingDock,
     this.postDensity,
     this.customSeedArgb,
@@ -144,6 +177,8 @@ class ThemeOverrides {
   final double? surfaceOpacity;
   final double? borderRadius;
   final double? borderWidth;
+  final double? specularIntensity;
+  final bool? ambientMotion;
   final bool? floatingDock;
   final double? postDensity;
   final int? customSeedArgb;
@@ -154,6 +189,8 @@ class ThemeOverrides {
       surfaceOpacity == null &&
       borderRadius == null &&
       borderWidth == null &&
+      specularIntensity == null &&
+      ambientMotion == null &&
       floatingDock == null &&
       postDensity == null &&
       customSeedArgb == null;
@@ -164,6 +201,8 @@ class ThemeOverrides {
     double? surfaceOpacity,
     double? borderRadius,
     double? borderWidth,
+    double? specularIntensity,
+    bool? ambientMotion,
     bool? floatingDock,
     double? postDensity,
     int? customSeedArgb,
@@ -174,6 +213,8 @@ class ThemeOverrides {
     surfaceOpacity: surfaceOpacity ?? this.surfaceOpacity,
     borderRadius: borderRadius ?? this.borderRadius,
     borderWidth: borderWidth ?? this.borderWidth,
+    specularIntensity: specularIntensity ?? this.specularIntensity,
+    ambientMotion: ambientMotion ?? this.ambientMotion,
     floatingDock: floatingDock ?? this.floatingDock,
     postDensity: postDensity ?? this.postDensity,
     customSeedArgb: clearSeed ? null : (customSeedArgb ?? this.customSeedArgb),
@@ -185,6 +226,8 @@ class ThemeOverrides {
     if (surfaceOpacity != null) 'surfaceOpacity': surfaceOpacity!,
     if (borderRadius != null) 'borderRadius': borderRadius!,
     if (borderWidth != null) 'borderWidth': borderWidth!,
+    if (specularIntensity != null) 'specularIntensity': specularIntensity!,
+    if (ambientMotion != null) 'ambientMotion': ambientMotion!,
     if (floatingDock != null) 'floatingDock': floatingDock!,
     if (postDensity != null) 'postDensity': postDensity!,
     if (customSeedArgb != null) 'customSeedArgb': customSeedArgb!,
@@ -199,6 +242,9 @@ class ThemeOverrides {
       surfaceOpacity: d(j['surfaceOpacity']),
       borderRadius: d(j['borderRadius']),
       borderWidth: d(j['borderWidth']),
+      specularIntensity: d(j['specularIntensity']),
+      ambientMotion:
+          j['ambientMotion'] is bool ? j['ambientMotion'] as bool : null,
       floatingDock:
           j['floatingDock'] is bool ? j['floatingDock'] as bool : null,
       postDensity: d(j['postDensity']),
@@ -276,6 +322,12 @@ class ThemeManager extends ChangeNotifier {
       borderWidth:
           o.borderWidth ??
           (isGlass ? math.max(base.borderWidth, 1.0) : base.borderWidth),
+      specularIntensity:
+          o.specularIntensity ??
+          (isGlass
+              ? (base.specularIntensity > 0 ? base.specularIntensity : 0.75)
+              : 0.0),
+      ambientMotion: o.ambientMotion ?? (isGlass ? base.ambientMotion : false),
       floatingDock: o.floatingDock ?? base.floatingDock,
       postDensity: o.postDensity ?? base.postDensity,
       light:
@@ -734,6 +786,11 @@ class ThemeManager extends ChangeNotifier {
       backgroundOpacity: pack.backgroundOpacity,
       floatingDock: pack.floatingDock,
       postDensity: pack.postDensity,
+      specularIntensity: isGlass ? pack.specularIntensity : 0.0,
+      ambientMotion: isGlass && pack.ambientMotion,
+      glassTintColor: baseCard,
+      dockTintColor: dockBase,
+      appBarTintColor: appBarBase,
       backgroundImagePath: bgPath,
       backgroundImageUrl: bgUrl,
     );
@@ -799,17 +856,54 @@ class ThemeManager extends ChangeNotifier {
   }
 }
 
-/// Подложка-холст приложения: рисует градиент Liquid Glass и/или обои из
-/// импортированного `.zip` архива под прозрачным Scaffold.
-class ThemeBackdropCanvas extends StatelessWidget {
+/// Подложка-холст приложения: рисует градиент Liquid Glass, мягкие живые
+/// световые пятна (отключаемые при reduced motion) и/или обои из `.zip` архива.
+class ThemeBackdropCanvas extends StatefulWidget {
   const ThemeBackdropCanvas({super.key, required this.child});
   final Widget child;
 
   @override
+  State<ThemeBackdropCanvas> createState() => _ThemeBackdropCanvasState();
+}
+
+class _ThemeBackdropCanvasState extends State<ThemeBackdropCanvas>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 26),
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _syncAnimation(bool shouldRun) {
+    if (shouldRun && !_ctrl.isAnimating) {
+      _ctrl.repeat();
+    } else if (!shouldRun && _ctrl.isAnimating) {
+      _ctrl.stop();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final ext = FourpdaThemeExt.of(context);
-    if (!ext.hasCustomCanvas && !ext.isGlass) return child;
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final animate = ext.isGlass && ext.ambientMotion && !reducedMotion;
+    _syncAnimation(animate);
 
+    if (!ext.hasCustomCanvas && !ext.isGlass) return widget.child;
+
+    final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final rad = ext.gradientAngle * math.pi / 180.0;
     final begin = Alignment(-math.cos(rad), -math.sin(rad));
     final end = Alignment(math.cos(rad), math.sin(rad));
@@ -831,7 +925,22 @@ class ThemeBackdropCanvas extends StatelessWidget {
             ),
           )
         else
-          ColoredBox(color: Theme.of(context).colorScheme.surface),
+          ColoredBox(color: cs.surface),
+        if (ext.isGlass)
+          RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: _ctrl,
+              builder:
+                  (_, _) => CustomPaint(
+                    painter: _LiquidAmbientOrbsPainter(
+                      phase: animate ? _ctrl.value : 0.18,
+                      primary: cs.primary,
+                      secondary: cs.tertiary,
+                      dark: dark,
+                    ),
+                  ),
+            ),
+          ),
         if (hasFile)
           Opacity(
             opacity: ext.backgroundOpacity.clamp(0.05, 1.0),
@@ -851,14 +960,743 @@ class ThemeBackdropCanvas extends StatelessWidget {
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),
           ),
-        child,
+        widget.child,
       ],
     );
   }
 }
 
-/// Оборачивает док-панель в настоящее матовое стекло (`BackdropFilter` +
-/// плавающая капсула + бликующая рамка), когда активен Liquid Glass или floatingDock.
+/// Мягкие радиальные световые сферы под стеклом (ориентир: Open UI 1579871032
+/// Mirror и 1883681828 Wabi), создающие живое преломление цвета в BackdropFilter.
+class _LiquidAmbientOrbsPainter extends CustomPainter {
+  const _LiquidAmbientOrbsPainter({
+    required this.phase,
+    required this.primary,
+    required this.secondary,
+    required this.dark,
+  });
+
+  final double phase;
+  final Color primary;
+  final Color secondary;
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = phase * 2 * math.pi;
+    final shortest = math.min(size.width, size.height);
+    final alpha1 = dark ? 0.24 : 0.18;
+    final alpha2 = dark ? 0.20 : 0.14;
+    final alpha3 = dark ? 0.16 : 0.12;
+
+    void orb(Offset center, double radius, Color color) {
+      final paint =
+          Paint()
+            ..shader = RadialGradient(
+              colors: [color, color.withValues(alpha: 0)],
+              stops: const [0.0, 1.0],
+            ).createShader(Rect.fromCircle(center: center, radius: radius));
+      canvas.drawCircle(center, radius, paint);
+    }
+
+    orb(
+      Offset(
+        size.width * (0.20 + 0.08 * math.sin(t)),
+        size.height * (0.16 + 0.06 * math.cos(t)),
+      ),
+      shortest * 0.56,
+      primary.withValues(alpha: alpha1),
+    );
+    orb(
+      Offset(
+        size.width * (0.82 + 0.07 * math.cos(t + 1.4)),
+        size.height * (0.48 + 0.08 * math.sin(t + 0.9)),
+      ),
+      shortest * 0.52,
+      secondary.withValues(alpha: alpha2),
+    );
+    orb(
+      Offset(
+        size.width * (0.44 + 0.09 * math.sin(t + 2.7)),
+        size.height * (0.86 + 0.05 * math.cos(t + 2.1)),
+      ),
+      shortest * 0.48,
+      Color.lerp(primary, secondary, 0.5)!.withValues(alpha: alpha3),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LiquidAmbientOrbsPainter old) =>
+      old.phase != phase ||
+      old.primary != primary ||
+      old.secondary != secondary ||
+      old.dark != dark;
+}
+
+/// Рисует оптическую грань Liquid Glass: яркий верхне-левый блик преломления,
+/// мягкое затухание по бокам и деликатное отражение снизу (ориентир: Open UI
+/// 1648729689 Netflix и 1883681828 Wabi).
+class _LiquidGlassRimPainter extends CustomPainter {
+  const _LiquidGlassRimPainter({
+    required this.radius,
+    required this.borderWidth,
+    required this.borderColor,
+    required this.specularIntensity,
+    required this.dark,
+  });
+
+  final BorderRadius radius;
+  final double borderWidth;
+  final Color borderColor;
+  final double specularIntensity;
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final strokeW = borderWidth.clamp(0.6, 2.5);
+    final rrect = radius.toRRect(rect).deflate(strokeW * 0.5);
+
+    final spec = specularIntensity.clamp(0.0, 1.0);
+    final topBright =
+        dark
+            ? Colors.white.withValues(
+              alpha: (0.18 + 0.44 * spec).clamp(0, 0.72),
+            )
+            : Colors.white.withValues(
+              alpha: (0.45 + 0.45 * spec).clamp(0, 0.95),
+            );
+    final sideSoft = borderColor.withValues(
+      alpha: (borderColor.a * (0.35 + 0.35 * spec)).clamp(0.04, 0.45),
+    );
+    final bottomCatch =
+        dark
+            ? borderColor.withValues(alpha: (0.12 + 0.24 * spec).clamp(0, 0.42))
+            : Colors.white.withValues(
+              alpha: (0.20 + 0.30 * spec).clamp(0, 0.65),
+            );
+
+    final rimPaint =
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeW
+          ..shader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [topBright, sideSoft, bottomCatch],
+            stops: const [0.0, 0.48, 1.0],
+          ).createShader(rect);
+    canvas.drawRRect(rrect, rimPaint);
+
+    // Внутренний тонкий верхний световой блик («фаска» стекла).
+    if (spec > 0.08) {
+      final innerRect = rrect.deflate(strokeW * 0.9);
+      final innerPaint =
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.7
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.white.withValues(alpha: (dark ? 0.20 : 0.42) * spec),
+                Colors.transparent,
+              ],
+              stops: const [0.0, 0.35],
+            ).createShader(rect);
+      canvas.drawRRect(innerRect, innerPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LiquidGlassRimPainter old) =>
+      old.radius != radius ||
+      old.borderWidth != borderWidth ||
+      old.borderColor != borderColor ||
+      old.specularIntensity != specularIntensity ||
+      old.dark != dark;
+}
+
+/// Многослойная стеклянная поверхность Liquid Glass:
+/// - мягкая внешняя тень для глубины (если `elevated`);
+/// - настоящее размытие фона `BackdropFilter` (если `enableBlur`);
+/// - полупрозрачная заливка с деликатным вертикальным световым переливом;
+/// - направленный блик грани `_LiquidGlassRimPainter`.
+/// Когда Liquid Glass выключен, возвращает лёгкий контейнер без накладных расходов.
+class LiquidGlassSurface extends StatelessWidget {
+  const LiquidGlassSurface({
+    super.key,
+    required this.child,
+    this.borderRadius,
+    this.blurSigma,
+    this.tintColor,
+    this.opacity,
+    this.padding,
+    this.margin,
+    this.enableBlur = true,
+    this.elevated = false,
+  });
+
+  final Widget child;
+  final BorderRadius? borderRadius;
+  final double? blurSigma;
+  final Color? tintColor;
+  final double? opacity;
+  final EdgeInsetsGeometry? padding;
+  final EdgeInsetsGeometry? margin;
+  final bool enableBlur;
+  final bool elevated;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = FourpdaThemeExt.of(context);
+    final t = Theme.of(context);
+    final dark = t.brightness == Brightness.dark;
+    final radius = borderRadius ?? BorderRadius.circular(ext.borderRadius);
+
+    if (!ext.isGlass) {
+      Widget content = child;
+      if (padding != null) content = Padding(padding: padding!, child: content);
+      if (margin != null) content = Padding(padding: margin!, child: content);
+      return content;
+    }
+
+    final sigma = (blurSigma ?? ext.blurSigma).clamp(0.0, 32.0);
+    final baseTint =
+        tintColor ??
+        (ext.glassTintColor.a > 0
+            ? ext.glassTintColor
+            : t.colorScheme.surfaceContainerLow);
+    final alpha = (opacity ?? ext.surfaceOpacity).clamp(0.12, 0.92);
+    final topAlpha = (alpha + (dark ? 0.08 : 0.14)).clamp(0.14, 0.94);
+    final botAlpha = (alpha - 0.04).clamp(0.10, 0.88);
+    final spec = ext.specularIntensity.clamp(0.0, 1.0);
+
+    Widget inner = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.lerp(
+              baseTint,
+              Colors.white,
+              dark ? 0.09 * spec : 0.24 * spec,
+            )!.withValues(alpha: topAlpha),
+            baseTint.withValues(alpha: alpha),
+            Color.lerp(
+              baseTint,
+              t.colorScheme.primary,
+              0.06 * spec,
+            )!.withValues(alpha: botAlpha),
+          ],
+          stops: const [0.0, 0.55, 1.0],
+        ),
+      ),
+      child: padding != null ? Padding(padding: padding!, child: child) : child,
+    );
+
+    if (enableBlur && sigma > 0.5) {
+      inner = BackdropFilter(
+        filter: ImageFilter.blur(
+          sigmaX: sigma,
+          sigmaY: sigma,
+          tileMode: TileMode.clamp,
+        ),
+        child: inner,
+      );
+    }
+
+    inner = ClipRRect(
+      borderRadius: radius,
+      child: CustomPaint(
+        foregroundPainter:
+            (ext.borderWidth > 0.05 || spec > 0.05)
+                ? _LiquidGlassRimPainter(
+                  radius: radius,
+                  borderWidth: math.max(ext.borderWidth, 0.9),
+                  borderColor: ext.borderColor,
+                  specularIntensity: spec,
+                  dark: dark,
+                )
+                : null,
+        child: inner,
+      ),
+    );
+
+    if (elevated) {
+      inner = DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? 0.42 : 0.12),
+              blurRadius: dark ? 26 : 20,
+              offset: const Offset(0, 10),
+              spreadRadius: -4,
+            ),
+            if (spec > 0.2)
+              BoxShadow(
+                color: t.colorScheme.primary.withValues(
+                  alpha: (dark ? 0.12 : 0.06) * spec,
+                ),
+                blurRadius: 18,
+                offset: const Offset(0, 4),
+                spreadRadius: -6,
+              ),
+          ],
+        ),
+        child: inner,
+      );
+    }
+
+    if (margin != null) {
+      return Padding(padding: margin!, child: inner);
+    }
+    return inner;
+  }
+}
+
+/// Полупрозрачная матовая подложка `flexibleSpace` для AppBar с настоящим
+/// `BackdropFilter` и тонким световым нижним кантом в режиме Liquid Glass.
+class GlassAppBarBackdrop extends StatelessWidget {
+  const GlassAppBarBackdrop({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = FourpdaThemeExt.of(context);
+    if (!ext.isGlass) return const SizedBox.shrink();
+    final t = Theme.of(context);
+    final dark = t.brightness == Brightness.dark;
+    final tint =
+        ext.appBarTintColor.a > 0 ? ext.appBarTintColor : t.colorScheme.surface;
+    final alpha = (ext.surfaceOpacity + 0.10).clamp(0.20, 0.86);
+    final spec = ext.specularIntensity.clamp(0.0, 1.0);
+
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(
+          sigmaX: (ext.blurSigma * 0.9).clamp(6, 28),
+          sigmaY: (ext.blurSigma * 0.9).clamp(6, 28),
+          tileMode: TileMode.clamp,
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                tint.withValues(alpha: (alpha + 0.08).clamp(0.22, 0.90)),
+                tint.withValues(alpha: alpha),
+              ],
+            ),
+            border: Border(
+              bottom: BorderSide(
+                color: (dark ? Colors.white : ext.borderColor).withValues(
+                  alpha: (0.10 + 0.22 * spec).clamp(0.06, 0.40),
+                ),
+                width: math.max(ext.borderWidth * 0.7, 0.7),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Тактильный отклик нажатия с пружинным возвратом (ориентир: Open UI
+/// 1455614462 Quartr и 1382587954 Airbnb). Автоматически отключается при
+/// reduced motion.
+class TactileGlassPress extends StatefulWidget {
+  const TactileGlassPress({
+    super.key,
+    required this.child,
+    required this.onTap,
+    this.borderRadius,
+    this.scaleDown = 0.96,
+    this.semanticLabel,
+    this.selected,
+    this.tooltip,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final BorderRadius? borderRadius;
+  final double scaleDown;
+  final String? semanticLabel;
+  final bool? selected;
+  final String? tooltip;
+
+  @override
+  State<TactileGlassPress> createState() => _TactileGlassPressState();
+}
+
+class _TactileGlassPressState extends State<TactileGlassPress> {
+  bool _pressed = false;
+
+  void _setPressed(bool v) {
+    if (_pressed == v) return;
+    setState(() => _pressed = v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final radius = widget.borderRadius ?? BorderRadius.circular(16);
+    Widget inner = AnimatedScale(
+      scale: (_pressed && !reduced) ? widget.scaleDown : 1.0,
+      duration:
+          reduced
+              ? Duration.zero
+              : (_pressed
+                  ? const Duration(milliseconds: 95)
+                  : const Duration(milliseconds: 280)),
+      curve: _pressed ? Curves.easeOutCubic : Curves.easeOutBack,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: radius,
+          splashFactory: NoSplash.splashFactory,
+          highlightColor: Colors.transparent,
+          onTapDown: widget.onTap != null ? (_) => _setPressed(true) : null,
+          onTapUp: (_) => _setPressed(false),
+          onTapCancel: () => _setPressed(false),
+          onTap: widget.onTap,
+          child: widget.child,
+        ),
+      ),
+    );
+    if (widget.tooltip != null && widget.tooltip!.isNotEmpty) {
+      inner = Tooltip(message: widget.tooltip!, child: inner);
+    }
+    if (widget.semanticLabel != null || widget.selected != null) {
+      inner = Semantics(
+        button: true,
+        selected: widget.selected,
+        label: widget.semanticLabel,
+        child: inner,
+      );
+    }
+    return inner;
+  }
+}
+
+/// Описание вкладки для стеклянного дока (`LiquidGlassNavBar` / `LiquidGlassNavRail`).
+class GlassNavDestination {
+  const GlassNavDestination({
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    this.badgeCount = 0,
+    this.accentColor,
+  });
+
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+  final int badgeCount;
+  final Color? accentColor;
+}
+
+/// Плавающая капсула навигации в стиле Liquid Glass с:
+/// - настоящим размытием фона `BackdropFilter` и направленным бликом граней
+///   (ориентир: Open UI 1648729689 Netflix);
+/// - скользящей стеклянной линзой активной вкладки с пружинной физикой
+///   (ориентир: Open UI 1304148941 Apple & 1455614462 Quartr);
+/// - тактильным масштабированием при нажатии (ориентир: Open UI 1382587954 Airbnb);
+/// - полной поддержкой клавиатуры, семантики и reduced motion.
+class LiquidGlassNavBar extends StatelessWidget {
+  const LiquidGlassNavBar({
+    super.key,
+    required this.destinations,
+    required this.selectedIndex,
+    required this.onSelected,
+    this.showLabels = true,
+    this.floating = true,
+    this.atTop = false,
+    this.pillShape = false,
+  });
+
+  final List<GlassNavDestination> destinations;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+  final bool showLabels;
+  final bool floating;
+  final bool atTop;
+  final bool pillShape;
+
+  static const double barHeight = 62.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = FourpdaThemeExt.of(context);
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    final dark = t.brightness == Brightness.dark;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final count = destinations.length;
+    if (count == 0) return const SizedBox.shrink();
+
+    final idx = selectedIndex.clamp(0, count - 1);
+    final capsuleRadius = BorderRadius.circular(
+      (floating || pillShape)
+          ? (ext.isGlass ? 999 : (ext.borderRadius + 10).clamp(16, 32))
+          : 0,
+    );
+    final pillRadius = BorderRadius.circular(999);
+    final spec = ext.specularIntensity.clamp(0.0, 1.0);
+    final activeAccent = destinations[idx].accentColor ?? cs.primary;
+
+    final innerContent = SizedBox(
+      height: barHeight,
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final slotW = constraints.maxWidth / count;
+            final indicatorLeft = idx * slotW;
+            return Stack(
+              children: [
+                // Скользящая внутренняя стеклянная линза активной вкладки
+                AnimatedPositioned(
+                  duration:
+                      reduced
+                          ? Duration.zero
+                          : const Duration(milliseconds: 340),
+                  curve: Curves.easeOutBack,
+                  left: indicatorLeft,
+                  top: 0,
+                  bottom: 0,
+                  width: slotW,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: pillRadius,
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors:
+                              dark
+                                  ? [
+                                    Colors.white.withValues(
+                                      alpha: (0.14 + 0.08 * spec).clamp(
+                                        0,
+                                        0.28,
+                                      ),
+                                    ),
+                                    activeAccent.withValues(alpha: 0.16),
+                                  ]
+                                  : [
+                                    Colors.white.withValues(
+                                      alpha: (0.68 + 0.20 * spec).clamp(
+                                        0,
+                                        0.92,
+                                      ),
+                                    ),
+                                    activeAccent.withValues(alpha: 0.14),
+                                  ],
+                        ),
+                        border: Border.all(
+                          color: (dark ? Colors.white : Colors.white)
+                              .withValues(
+                                alpha:
+                                    dark
+                                        ? (0.16 + 0.18 * spec).clamp(0, 0.42)
+                                        : (0.55 + 0.30 * spec).clamp(0, 0.90),
+                              ),
+                          width: 0.85,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: activeAccent.withValues(
+                              alpha: dark ? 0.20 : 0.12,
+                            ),
+                            blurRadius: 12,
+                            spreadRadius: -3,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                // Кнопки вкладок
+                Row(
+                  children: [
+                    for (var i = 0; i < count; i++)
+                      Expanded(
+                        child: _LiquidNavTab(
+                          dest: destinations[i],
+                          selected: i == idx,
+                          showLabel: showLabels || i == idx,
+                          pillRadius: pillRadius,
+                          onTap: () => onSelected(i),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+
+    final surface =
+        ext.isGlass
+            ? LiquidGlassSurface(
+              borderRadius: capsuleRadius,
+              tintColor:
+                  ext.dockTintColor.a > 0
+                      ? ext.dockTintColor
+                      : cs.surfaceContainer,
+              opacity: (ext.surfaceOpacity + 0.12).clamp(0.24, 0.86),
+              blurSigma: (ext.blurSigma + 2).clamp(12, 30),
+              elevated: floating,
+              child: innerContent,
+            )
+            : DecoratedBox(
+              decoration: BoxDecoration(
+                color:
+                    ext.dockTintColor.a > 0
+                        ? ext.dockTintColor
+                        : cs.surfaceContainer,
+                borderRadius: capsuleRadius,
+                border:
+                    ext.borderWidth > 0.05
+                        ? Border.all(
+                          color: ext.borderColor,
+                          width: ext.borderWidth,
+                        )
+                        : Border.all(
+                          color: cs.outlineVariant.withValues(alpha: 0.4),
+                        ),
+                boxShadow:
+                    floating
+                        ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: dark ? 0.35 : 0.10,
+                            ),
+                            blurRadius: 18,
+                            offset: const Offset(0, 8),
+                            spreadRadius: -4,
+                          ),
+                        ]
+                        : null,
+              ),
+              child: ClipRRect(
+                borderRadius: capsuleRadius,
+                child: innerContent,
+              ),
+            );
+
+    if (!floating) return surface;
+
+    return SafeArea(
+      top: atTop,
+      bottom: !atTop,
+      child: Padding(
+        padding:
+            atTop
+                ? const EdgeInsets.fromLTRB(14, 8, 14, 6)
+                : const EdgeInsets.fromLTRB(14, 0, 14, 10),
+        child: Center(
+          heightFactor: 1.0,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 540),
+            child: surface,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LiquidNavTab extends StatelessWidget {
+  const _LiquidNavTab({
+    required this.dest,
+    required this.selected,
+    required this.showLabel,
+    required this.pillRadius,
+    required this.onTap,
+  });
+
+  final GlassNavDestination dest;
+  final bool selected;
+  final bool showLabel;
+  final BorderRadius pillRadius;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final fg =
+        selected
+            ? (dest.accentColor ?? cs.primary)
+            : (dest.accentColor?.withValues(alpha: 0.72) ??
+                cs.onSurfaceVariant);
+
+    Widget iconWidget = Icon(
+      selected ? dest.selectedIcon : dest.icon,
+      size: selected ? 23 : 21,
+      color: fg,
+    );
+    if (dest.badgeCount > 0) {
+      iconWidget = Badge(
+        label: Text(dest.badgeCount > 99 ? '99+' : '${dest.badgeCount}'),
+        child: iconWidget,
+      );
+    }
+
+    return TactileGlassPress(
+      borderRadius: pillRadius,
+      scaleDown: 0.92,
+      semanticLabel: dest.label,
+      selected: selected,
+      tooltip: dest.label,
+      onTap: onTap,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedScale(
+                scale: selected ? 1.06 : 1.0,
+                duration:
+                    reduced ? Duration.zero : const Duration(milliseconds: 220),
+                curve: Curves.easeOutBack,
+                child: iconWidget,
+              ),
+              if (showLabel) ...[
+                const SizedBox(height: 2),
+                Text(
+                  dest.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.textTheme.labelSmall?.copyWith(
+                    fontSize: 10.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: fg,
+                    height: 1.1,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Оборачивает боковой или произвольный док в настоящее матовое стекло
+/// (`BackdropFilter` + плавающая капсула + направленный блик граней).
 class GlassDockFrame extends StatelessWidget {
   const GlassDockFrame({super.key, required this.child, this.vertical = false});
 
@@ -871,38 +1709,45 @@ class GlassDockFrame extends StatelessWidget {
     if (!ext.isGlass && !ext.floatingDock) return child;
 
     final radius = BorderRadius.circular(
-      ext.floatingDock ? (ext.borderRadius + 4).clamp(14, 30) : 0,
+      ext.floatingDock ? (ext.borderRadius + 6).clamp(16, 30) : 0,
     );
-    Widget inner = child;
-    if (ext.isGlass) {
-      inner = BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: ext.blurSigma.clamp(0, 30),
-          sigmaY: ext.blurSigma.clamp(0, 30),
-        ),
-        child: inner,
-      );
-    }
-    inner = ClipRRect(
-      borderRadius: radius,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          border:
-              ext.borderWidth > 0.05
-                  ? Border.all(color: ext.borderColor, width: ext.borderWidth)
-                  : null,
-        ),
-        child: inner,
-      ),
-    );
+
+    Widget inner =
+        ext.isGlass
+            ? LiquidGlassSurface(
+              borderRadius: radius,
+              tintColor:
+                  ext.dockTintColor.a > 0
+                      ? ext.dockTintColor
+                      : Theme.of(context).colorScheme.surfaceContainer,
+              opacity: (ext.surfaceOpacity + 0.10).clamp(0.22, 0.88),
+              elevated: ext.floatingDock,
+              child: child,
+            )
+            : ClipRRect(
+              borderRadius: radius,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  border:
+                      ext.borderWidth > 0.05
+                          ? Border.all(
+                            color: ext.borderColor,
+                            width: ext.borderWidth,
+                          )
+                          : null,
+                ),
+                child: child,
+              ),
+            );
+
     if (ext.floatingDock) {
       return SafeArea(
         top: false,
         child: Padding(
           padding:
               vertical
-                  ? const EdgeInsets.symmetric(vertical: 10, horizontal: 6)
+                  ? const EdgeInsets.symmetric(vertical: 10, horizontal: 8)
                   : const EdgeInsets.fromLTRB(12, 4, 12, 8),
           child: inner,
         ),

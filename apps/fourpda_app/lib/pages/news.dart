@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
 
 import '../common.dart';
+import '../theme_engine.dart';
 import '../translator.dart';
 import 'profile.dart';
 import 'search.dart';
@@ -163,90 +164,98 @@ class NewsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final ext = FourpdaThemeExt.of(context);
     final tags = item.visibleTags.take(3).toList();
+    final content = InkWell(
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (item.imageUrl.isNotEmpty)
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: NetImage(item.imageUrl, width: double.infinity),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AutoTranslatedText(item.title, style: t.textTheme.titleMedium),
+                if (item.lead.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  AutoTranslatedText(
+                    item.lead,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.textTheme.bodyMedium?.copyWith(
+                      color: t.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        [
+                          if (item.author.isNotEmpty) item.author,
+                          fmtAgo(item.time),
+                        ].where((s) => s.isNotEmpty).join(' · '),
+                        style: t.textTheme.labelSmall,
+                      ),
+                    ),
+                    if (item.commentsCount > 0) ...[
+                      Icon(
+                        Icons.comment_outlined,
+                        size: 14,
+                        color: t.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${item.commentsCount}',
+                        style: t.textTheme.labelSmall?.copyWith(
+                          color: t.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                if (tags.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final tag in tags)
+                        Text(
+                          '#${tag.name}',
+                          style: t.textTheme.labelSmall?.copyWith(
+                            color: t.colorScheme.primary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (ext.isGlass) {
+      return LiquidGlassSurface(
+        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        enableBlur: false,
+        child: Material(type: MaterialType.transparency, child: content),
+      );
+    }
+
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (item.imageUrl.isNotEmpty)
-              AspectRatio(
-                aspectRatio: 16 / 9,
-                child: NetImage(item.imageUrl, width: double.infinity),
-              ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AutoTranslatedText(
-                    item.title,
-                    style: t.textTheme.titleMedium,
-                  ),
-                  if (item.lead.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    AutoTranslatedText(
-                      item.lead,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.textTheme.bodyMedium?.copyWith(
-                        color: t.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          [
-                            if (item.author.isNotEmpty) item.author,
-                            fmtAgo(item.time),
-                          ].where((s) => s.isNotEmpty).join(' · '),
-                          style: t.textTheme.labelSmall,
-                        ),
-                      ),
-                      if (item.commentsCount > 0) ...[
-                        Icon(
-                          Icons.comment_outlined,
-                          size: 14,
-                          color: t.colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${item.commentsCount}',
-                          style: t.textTheme.labelSmall?.copyWith(
-                            color: t.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  if (tags.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        for (final tag in tags)
-                          Text(
-                            '#${tag.name}',
-                            style: t.textTheme.labelSmall?.copyWith(
-                              color: t.colorScheme.primary,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+      child: content,
     );
   }
 }
@@ -297,8 +306,11 @@ class _NewsArticlePageState extends State<NewsArticlePage> {
   @override
   Widget build(BuildContext context) {
     final url = newsArticleUrl(widget.id);
+    final ext = FourpdaThemeExt.of(context);
     return Scaffold(
       appBar: AppBar(
+        backgroundColor: ext.isGlass ? Colors.transparent : null,
+        flexibleSpace: const GlassAppBarBackdrop(),
         title: Text(
           widget.preview?.title ?? 'Новость',
           maxLines: 1,

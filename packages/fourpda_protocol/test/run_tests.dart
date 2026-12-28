@@ -2570,6 +2570,8 @@ Future<void> main() async {
       'blurSigma': 22,
       'surfaceOpacity': 0.25,
       'borderRadius': 24,
+      'specularIntensity': 0.8,
+      'ambientMotion': true,
       'floatingDock': true,
       'backgroundImage': 'bg.png',
       'dark': {
@@ -2590,9 +2592,15 @@ Future<void> main() async {
     expectEq(extracted.pack.id, 'rust_liquid');
     expectEq(extracted.pack.effect, ThemeEffect.liquidGlass);
     expectEq(extracted.pack.blurSigma, 22.0);
+    expectEq(extracted.pack.specularIntensity, 0.8);
+    expectEq(extracted.pack.ambientMotion, true);
     expectEq(extracted.pack.dark.gradientColors.length, 2);
     expectEq(extracted.backgroundBytes?.length, fakePng.length);
     expectEq(extracted.backgroundExt, 'png');
+    expect(
+      builtInThemePacks.any((p) => p.id == 'frosted_obsidian'),
+      'встроенная тема Frosted Obsidian присутствует',
+    );
 
     final ghUrls = resolveThemeDownloadCandidates(
       'https://github.com/user/liquid-glass-theme',
