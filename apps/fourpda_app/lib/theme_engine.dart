@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'liquid_lens.dart';
 import 'local_store.dart';
 
 /// Полное расширение Material [ThemeData] с пиксельными токенами темы:
@@ -2031,12 +2032,10 @@ class LiquidGlassSurface extends StatelessWidget {
     );
 
     if (shouldBlur) {
-      inner = BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: sigma,
-          sigmaY: sigma,
-          tileMode: TileMode.clamp,
-        ),
+      inner = LiquidLens(
+        sigma: sigma,
+        radius: radius.topLeft.x,
+        intensity: spec,
         child: inner,
       );
     }
