@@ -6,18 +6,24 @@ import 'dart:typed_data';
 import 'content.dart';
 import 'frames.dart';
 import 'topic_web.dart'
-    show encodeFormCp1251, htmlPlainText, htmlUnescape, parseHtmlFragment;
+    show
+        HtmlEl,
+        HtmlNode,
+        HtmlText,
+        encodeFormCp1251,
+        htmlPlainText,
+        htmlUnescape,
+        parseHtmlFragment;
 import 'transport.dart';
 import 'u_codec.dart';
 import 'web.dart';
 
 /// Запасной HTTPS-транспорт поверх `https://4pda.to` (Cloudflare).
 ///
-/// Используется автоматически, когда мобильный оператор (4G/LTE) блокирует
-/// прямой TCP-сервер приложения `app.4pda.to:993` / `31.131.253.250`, но сам
-/// сайт `https://4pda.to` доступен. Транспорт говорит тем же бинарным
-/// U-протоколом в памяти, поэтому `FourpdaClient` и все экраны работают без
-/// изменений.
+/// Используется автоматически, когда сотовый оператор (4G/LTE) блокирует
+/// прямой TCP-сервер `app.4pda.to:993` / `31.131.253.250`, но сам сайт
+/// `https://4pda.to` доступен. Поддерживает и мобильный, и десктопный (IPB)
+/// скины форума.
 class WebFallbackTransport implements Transport {
   WebFallbackTransport({WebSession? initialWeb}) : _web = initialWeb;
 
@@ -52,8 +58,8 @@ class WebFallbackTransport implements Transport {
 
   String? _cachedHomeHtml;
   DateTime? _cachedHomeAt;
+  final Map<String, ({List<NewsItem> items, DateTime at})> _newsPageCache = {};
 
-  // Данные капчи формы входа (`https://4pda.to/forum/index.php?act=auth`)
   String? _captchaTime;
   String? _captchaSig;
 
@@ -68,9 +74,7 @@ class WebFallbackTransport implements Transport {
       for (final f in _parser.feed(bytes)) {
         _onFrame(f);
       }
-    } catch (_) {
-      // Некорректный исходящий кадр игнорируем, не роняя процесс.
-    }
+    } catch (_) {}
   }
 
   void _emit(List<Object> payload) {
@@ -139,7 +143,6 @@ class WebFallbackTransport implements Transport {
           _emit([id, 2]);
       }
     } catch (_) {
-      // Отправляем контролируемый статус ошибки вместо зависания запроса.
       _emit([id, 2]);
     }
   }
@@ -151,29 +154,7 @@ class WebFallbackTransport implements Transport {
       _emit([id, 1]);
       return;
     }
-    final candidate = WebSession(mid, hash.trim());
-    // Проверяем куки на главной форума; даже если сайт временно отдал кеш
-    // без флага выхода, не отбрасываем сохранённую сессию, если куки не
-    // были явно сброшены.
-    try {
-      final p = await fetchWebPage(
-        candidate,
-        'https://4pda.to/forum/index.php?showuser=$mid',
-        timeout: const Duration(seconds: 12),
-      );
-      if (p.status == 200) {
-        _web = candidate;
-        _emit([id, 0]);
-        return;
-      }
-    } catch (_) {
-      // Даже при временном сбое проверки принимаем сохранённую сессию:
-      // последующие запросы будут использовать эти куки.
-      _web = candidate;
-      _emit([id, 0]);
-      return;
-    }
-    _web = candidate;
+    _web = WebSession(mid, hash.trim());
     _emit([id, 0]);
   }
 
@@ -224,12 +205,44 @@ class WebFallbackTransport implements Transport {
     _emit([id, 1]);
   }
 
+  Future<List<NewsItem>> _loadNewsWebPage(String catPath, int pageNum) async {
+    final key = '$catPath#$pageNum';
+    final cached = _newsPageCache[key];
+    if (cached != null &&
+        DateTime.now().difference(cached.at) < const Duration(seconds: 40)) {
+      return cached.items;
+    }
+    String html;
+    if (pageNum == 1 &&
+        catPath.isEmpty &&
+        _cachedHomeHtml != null &&
+        _cachedHomeAt != null &&
+        DateTime.now().difference(_cachedHomeAt!) <
+            const Duration(seconds: 40)) {
+      html = _cachedHomeHtml!;
+    } else {
+      final url =
+          pageNum <= 1
+              ? 'https://4pda.to/$catPath'
+              : 'https://4pda.to/${catPath}page/$pageNum/';
+      final p = await fetchWebPage(_web, url);
+      html = p.html;
+      if (pageNum == 1 && catPath.isEmpty) {
+        _cachedHomeHtml = html;
+        _cachedHomeAt = DateTime.now();
+      }
+    }
+    final items = parseWebNewsList(html).items;
+    _newsPageCache[key] = (items: items, at: DateTime.now());
+    return items;
+  }
+
   Future<void> _handleSl(int id, List<Object> args) async {
     final offset = args.isNotEmpty && args[0] is int ? args[0] as int : 0;
-    final limit = args.length > 1 && args[1] is int ? args[1] as int : 30;
+    final limit = (args.length > 1 && args[1] is int ? args[1] as int : 30)
+        .clamp(1, 60);
     final category = args.length > 2 && args[2] is int ? args[2] as int : -1;
 
-    final pageNum = (offset ~/ 30) + 1;
     final catPath = switch (category) {
       1 => 'news/',
       2 => 'articles/',
@@ -238,35 +251,33 @@ class WebFallbackTransport implements Transport {
       5 => 'games/',
       _ => '',
     };
-    final url =
-        pageNum <= 1
-            ? 'https://4pda.to/$catPath'
-            : 'https://4pda.to/${catPath}page/$pageNum/';
 
-    String html;
-    if (pageNum == 1 &&
-        catPath.isEmpty &&
-        _cachedHomeHtml != null &&
-        _cachedHomeAt != null &&
-        DateTime.now().difference(_cachedHomeAt!) <
-            const Duration(seconds: 25)) {
-      html = _cachedHomeHtml!;
-    } else {
-      final p = await fetchWebPage(_web, url);
-      html = p.html;
-      if (pageNum == 1 && catPath.isEmpty) {
-        _cachedHomeHtml = html;
-        _cachedHomeAt = DateTime.now();
+    // На главной странице 4pda.to ~30 постов на веб-страницу (иногда больше);
+    // собираем окно точно под [offset .. offset + limit], не перепрыгивая.
+    final page1 = await _loadNewsWebPage(catPath, 1);
+    final perWebPage = page1.isEmpty ? 30 : page1.length;
+    final startPage = (offset ~/ perWebPage) + 1;
+    final startInPage = offset % perWebPage;
+
+    final collected = <NewsItem>[];
+    final seen = <int>{};
+    var curPage = startPage;
+    var curSkip = startInPage;
+    for (var guard = 0; guard < 3 && collected.length < limit; guard++) {
+      final list =
+          curPage == 1 ? page1 : await _loadNewsWebPage(catPath, curPage);
+      if (list.isEmpty) break;
+      for (var i = curSkip; i < list.length && collected.length < limit; i++) {
+        if (seen.add(list[i].id)) collected.add(list[i]);
       }
+      curPage++;
+      curSkip = 0;
     }
 
-    final parsed = parseWebNewsList(html);
-    final slice =
-        parsed.items.length > limit
-            ? parsed.items.sublist(0, limit)
-            : parsed.items;
+    final total =
+        collected.length < limit ? offset + collected.length : offset + 600;
     final rows = <Object>[
-      for (final n in slice)
+      for (final n in collected)
         <Object>[
           n.id,
           n.time,
@@ -285,7 +296,7 @@ class WebFallbackTransport implements Transport {
           ],
         ],
     ];
-    _emit([id, 0, parsed.total, rows]);
+    _emit([id, 0, total, rows]);
   }
 
   Future<void> _handleSa(int id, List<Object> args) async {
@@ -342,11 +353,15 @@ class WebFallbackTransport implements Transport {
   }
 
   Future<void> _handleFi(int id) async {
-    final p = await fetchWebPage(
-      _web,
-      'https://4pda.to/forum/index.php?act=idx',
-    );
-    final entries = parseWebForumIndex(p.html);
+    const url = 'https://4pda.to/forum/index.php?act=idx';
+    final p = await fetchWebPage(_web, url);
+    var entries = parseWebForumIndex(p.html);
+    // Если у вошедшего пользователя нестандартный скин и индекс не разобрался —
+    // повторяем в гостевом скине (как в `fetchTopicPage`).
+    if (entries.isEmpty && _web != null) {
+      final guest = await fetchWebPage(null, url);
+      entries = parseWebForumIndex(guest.html);
+    }
     _emit([
       id,
       0,
@@ -368,7 +383,20 @@ class WebFallbackTransport implements Transport {
             ? 'https://4pda.to/forum/index.php?showforum=$fid&st=$offset'
             : 'https://4pda.to/forum/index.php?showforum=$fid';
     final p = await fetchWebPage(_web, url);
-    final data = parseWebForumPage(p.html, forumId: fid, offset: offset);
+    var data = parseWebForumPage(p.html, forumId: fid, offset: offset);
+    if (data.topics.isEmpty && data.subforums.isEmpty && _web != null) {
+      try {
+        final guest = await fetchWebPage(null, url);
+        final gData = parseWebForumPage(
+          guest.html,
+          forumId: fid,
+          offset: offset,
+        );
+        if (gData.topics.isNotEmpty || gData.subforums.isNotEmpty) {
+          data = gData;
+        }
+      } catch (_) {}
+    }
     _emit([
       id,
       0,
@@ -408,11 +436,18 @@ class WebFallbackTransport implements Transport {
       _emit([id, 2]);
       return;
     }
-    final p = await fetchWebPage(
+    var p = await fetchWebPage(
       _web,
-      'https://4pda.to/forum/index.php?act=announce&f=0&id=$annId',
+      'https://4pda.to/forum/index.php?act=announce&f=0&st=$annId',
     );
-    final ann = parseWebAnnouncement(p.html);
+    var ann = parseWebAnnouncement(p.html);
+    if (ann.text.trim().isEmpty) {
+      p = await fetchWebPage(
+        _web,
+        'https://4pda.to/forum/index.php?act=announce&f=0&id=$annId',
+      );
+      ann = parseWebAnnouncement(p.html);
+    }
     _emit([id, 0, ann.title, ann.text]);
   }
 
@@ -448,16 +483,17 @@ class WebFallbackTransport implements Transport {
     final favs = await fetchWebFavorites(w);
     final rows = <Object>[
       for (final f in favs.items)
-        <Object>[
-          f.topicId,
-          f.title,
-          f.subtitle,
-          (f.unread ? 1 : 0) | (f.pinned ? 2 : 0),
-          0,
-          0,
-          0,
-          f.lastAuthor,
-        ],
+        if (!f.isForum && f.topicId > 0)
+          <Object>[
+            f.topicId,
+            f.title,
+            f.subtitle,
+            (f.unread ? 1 : 0) | (f.pinned ? 2 : 0),
+            0,
+            0,
+            0,
+            f.lastAuthor,
+          ],
     ];
     _emit([id, 0, rows.length, rows]);
   }
@@ -731,7 +767,7 @@ Future<_WebLoginResult> _submitWebLogin({
       res.headers.value(HttpHeaders.contentTypeHeader) ?? '',
     );
     final nextForm = parseWebAuthForm(html);
-    if (nextForm != null && html.contains('капч')) {
+    if (nextForm != null && html.toLowerCase().contains('капч')) {
       return _WebLoginResult(
         nextCaptchaUrl: nextForm.captchaUrl,
         nextCaptchaTime: nextForm.captchaTime,
@@ -745,76 +781,181 @@ Future<_WebLoginResult> _submitWebLogin({
 }
 
 // =========================================================================
-// Чистые HTML-парсеры для HTTPS-режима (покрыты юнит-тестами)
+// DOM-утилиты и чистые HTML-парсеры (поддержка мобильного и десктопного IPB)
 // =========================================================================
 
 String _plain(String html) =>
     htmlPlainText(parseHtmlFragment(html)).replaceAll('\u00A0', ' ');
 
-String _htmlToBbText(String html) {
-  var s = html;
-  s = s.replaceAll(
-    RegExp(
-      r'<(script|style|noscript)\b[^>]*>.*?</\1>',
-      dotAll: true,
-      caseSensitive: false,
-    ),
-    '',
-  );
-  s = s.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n');
-  s = s.replaceAll(RegExp(r'</p\s*>', caseSensitive: false), '\n\n');
-  s = s.replaceAll(RegExp(r'</div\s*>', caseSensitive: false), '\n');
-  s = s.replaceAllMapped(
-    RegExp(r'<h[1-4][^>]*>(.*?)</h[1-4]>', dotAll: true, caseSensitive: false),
-    (m) => '\n[b]${_plain(m.group(1)!).trim()}[/b]\n',
-  );
-  s = s.replaceAllMapped(
-    RegExp(
-      r'<(?:b|strong)[^>]*>(.*?)</(?:b|strong)>',
-      dotAll: true,
-      caseSensitive: false,
-    ),
-    (m) => '[b]${_plain(m.group(1)!)}[/b]',
-  );
-  s = s.replaceAllMapped(
-    RegExp(
-      r'<(?:i|em)[^>]*>(.*?)</(?:i|em)>',
-      dotAll: true,
-      caseSensitive: false,
-    ),
-    (m) => '[i]${_plain(m.group(1)!)}[/i]',
-  );
-  s = s.replaceAllMapped(
-    RegExp(
-      r'<blockquote[^>]*>(.*?)</blockquote>',
-      dotAll: true,
-      caseSensitive: false,
-    ),
-    (m) => '\n[quote]${_plain(m.group(1)!).trim()}[/quote]\n',
-  );
-  s = s.replaceAllMapped(
-    RegExp(r'<img[^>]+src="([^"]+)"[^>]*>', caseSensitive: false),
-    (m) => '\n[img]${_absUrl(m.group(1)!)}[/img]\n',
-  );
-  s = s.replaceAllMapped(
-    RegExp(
-      r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
-      dotAll: true,
-      caseSensitive: false,
-    ),
-    (m) {
-      final href = _absUrl(m.group(1)!);
-      final label = _plain(m.group(2)!).trim();
-      if (label.isEmpty) return '';
-      if (href.isEmpty) return label;
-      return '[url=$href]$label[/url]';
-    },
-  );
-  s = s.replaceAll(RegExp(r'<[^>]+>'), '');
-  s = htmlUnescape(s).replaceAll('\u00A0', ' ');
-  s = s.replaceAll(RegExp(r'[ \t]+\n'), '\n');
-  s = s.replaceAll(RegExp(r'\n{3,}'), '\n\n');
-  return s.trim();
+/// Находит индекс закрывающего тега `</tag>` с учётом вложенности.
+int _findBalancedTagEnd(String html, String tag, int contentStart) {
+  final re = RegExp('<(/?)$tag\\b[^>]*>', caseSensitive: false);
+  var depth = 1;
+  for (final m in re.allMatches(html, contentStart)) {
+    final full = m.group(0)!;
+    if (full.endsWith('/>')) continue;
+    depth += m.group(1) == '/' ? -1 : 1;
+    if (depth == 0) return m.start;
+  }
+  return html.length;
+}
+
+/// Чистый DOM-сериализатор HTML -> BBCode (без хрупких регэкспов).
+String _domToBb(String html) {
+  final nodes = parseHtmlFragment(html);
+  final sb = StringBuffer();
+
+  void walk(List<HtmlNode> list) {
+    for (final n in list) {
+      if (n is HtmlText) {
+        sb.write(n.text.replaceAll('\u00A0', ' '));
+        continue;
+      }
+      if (n is! HtmlEl) continue;
+      final tag = n.name;
+      final cls = n.cls;
+      if (tag == 'script' ||
+          tag == 'style' ||
+          tag == 'noscript' ||
+          tag == 'meta' ||
+          tag == 'link' ||
+          tag == 'svg' ||
+          tag == 'button') {
+        continue;
+      }
+      if (cls.contains('article-meta') ||
+          cls.contains('materials-box') ||
+          cls.contains('share')) {
+        continue;
+      }
+      switch (tag) {
+        case 'br':
+          sb.write('\n');
+        case 'p':
+          final inner = _renderChildren(n.children);
+          if (inner.trim().isNotEmpty) {
+            sb.write('\n\n${inner.trim()}\n\n');
+          }
+        case 'h1':
+        case 'h2':
+        case 'h3':
+        case 'h4':
+          final inner = _renderChildren(n.children).trim();
+          if (inner.isNotEmpty) sb.write('\n\n[b]$inner[/b]\n\n');
+        case 'b':
+        case 'strong':
+          final inner = _renderChildren(n.children);
+          if (inner.trim().isNotEmpty) sb.write('[b]$inner[/b]');
+        case 'i':
+        case 'em':
+          final inner = _renderChildren(n.children);
+          if (inner.trim().isNotEmpty) sb.write('[i]$inner[/i]');
+        case 'u':
+          final inner = _renderChildren(n.children);
+          if (inner.trim().isNotEmpty) sb.write('[u]$inner[/u]');
+        case 's':
+        case 'del':
+        case 'strike':
+          final inner = _renderChildren(n.children);
+          if (inner.trim().isNotEmpty) sb.write('[s]$inner[/s]');
+        case 'blockquote':
+          final inner = _renderChildren(n.children).trim();
+          if (inner.isNotEmpty) sb.write('\n[quote]$inner[/quote]\n');
+        case 'pre':
+          final inner = htmlPlainText(n.children).trim();
+          if (inner.isNotEmpty) sb.write('\n[code]$inner[/code]\n');
+        case 'ul':
+        case 'ol':
+          sb.write('\n');
+          walk(n.children);
+          sb.write('\n');
+        case 'li':
+          final inner = _renderChildren(n.children).trim();
+          if (inner.isNotEmpty) sb.write('• $inner\n');
+        case 'img':
+          final src = _absUrl(n.attrs['data-src'] ?? n.attrs['src'] ?? '');
+          if (src.isNotEmpty &&
+              !src.endsWith('.svg') &&
+              !src.contains('spacer')) {
+            sb.write('\n[img]$src[/img]\n');
+          }
+        case 'a':
+          final href = _absUrl(n.attrs['href'] ?? '');
+          final inner = _renderChildren(n.children).trim();
+          if (inner.isEmpty) {
+            // Если внутри ссылки была только картинка — не теряем её.
+            final img = n.children.whereType<HtmlEl>().where(
+              (c) => c.name == 'img',
+            );
+            for (final im in img) {
+              final src = _absUrl(
+                im.attrs['data-src'] ?? im.attrs['src'] ?? '',
+              );
+              if (src.isNotEmpty) sb.write('\n[img]$src[/img]\n');
+            }
+          } else if (href.isEmpty ||
+              href.startsWith('javascript:') ||
+              inner.contains('[img]')) {
+            sb.write(inner);
+          } else {
+            sb.write('[url=$href]$inner[/url]');
+          }
+        case 'figure':
+          final inner = _renderChildren(n.children).trim();
+          if (inner.isNotEmpty) sb.write('\n$inner\n');
+        case 'figcaption':
+          final inner = _renderChildren(n.children).trim();
+          if (inner.isNotEmpty) sb.write('[i]$inner[/i]\n');
+        default:
+          walk(n.children);
+      }
+    }
+  }
+
+  walk(nodes);
+  return sb
+      .toString()
+      .replaceAll(RegExp(r'[ \t]+\n'), '\n')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
+}
+
+String _renderChildren(List<HtmlNode> children) {
+  final sb = StringBuffer();
+  for (final c in children) {
+    if (c is HtmlText) {
+      sb.write(c.text.replaceAll('\u00A0', ' '));
+    } else if (c is HtmlEl) {
+      final tag = c.name;
+      if (tag == 'script' || tag == 'style' || tag == 'meta') continue;
+      if (tag == 'br') {
+        sb.write('\n');
+      } else if (tag == 'b' || tag == 'strong') {
+        final t = _renderChildren(c.children);
+        if (t.trim().isNotEmpty) sb.write('[b]$t[/b]');
+      } else if (tag == 'i' || tag == 'em') {
+        final t = _renderChildren(c.children);
+        if (t.trim().isNotEmpty) sb.write('[i]$t[/i]');
+      } else if (tag == 'img') {
+        final src = _absUrl(c.attrs['data-src'] ?? c.attrs['src'] ?? '');
+        if (src.isNotEmpty && !src.endsWith('.svg')) {
+          sb.write('\n[img]$src[/img]\n');
+        }
+      } else if (tag == 'a') {
+        final href = _absUrl(c.attrs['href'] ?? '');
+        final t = _renderChildren(c.children).trim();
+        if (t.isEmpty) continue;
+        if (href.isEmpty || t.contains('[img]')) {
+          sb.write(t);
+        } else {
+          sb.write('[url=$href]$t[/url]');
+        }
+      } else {
+        sb.write(_renderChildren(c.children));
+      }
+    }
+  }
+  return sb.toString();
 }
 
 String _absUrl(String raw) {
@@ -824,7 +965,9 @@ String _absUrl(String raw) {
   if (u.startsWith('https://')) return u;
   if (u.startsWith('//')) return 'https:$u';
   if (u.startsWith('/')) return 'https://4pda.to$u';
-  return 'https://4pda.to/$u';
+  return u.startsWith('index.php')
+      ? 'https://4pda.to/forum/$u'
+      : 'https://4pda.to/$u';
 }
 
 int _parseIsoOrDotDate(String raw) {
@@ -844,6 +987,7 @@ int _parseIsoOrDotDate(String raw) {
 }
 
 /// Разбор ленты новостей с `https://4pda.to/` (или `/page/N/`).
+/// Исключает рекламные и рекомендованные виджеты (`utm_source=ngagr`, `data-ztm="0:`).
 NewsListPage parseWebNewsList(String html) {
   final items = <NewsItem>[];
   final seen = <int>{};
@@ -852,6 +996,10 @@ NewsListPage parseWebNewsList(String html) {
     final attrs = m.group(1)!;
     final body = m.group(2)!;
     if (!body.contains('list-post-title')) continue;
+    // Отсеиваем блоки «похожие/рекомендованные материалы» из сайдбара/подвала.
+    if (attrs.contains('data-ztm="0:') || body.contains('utm_source=ngagr')) {
+      continue;
+    }
 
     final idM =
         RegExp(r'itemid="(\d+)"').firstMatch(attrs) ??
@@ -903,10 +1051,10 @@ NewsListPage parseWebNewsList(String html) {
 
     final tags = <NewsTag>[];
     for (final tm in RegExp(
-      r'<span[^>]+class="label[^"]*"[^>]*>(.*?)</span>',
+      r'<a[^>]+rel="tag"[^>]*>(.*?)</a>|<span[^>]+class="label[^"]*"[^>]*>(.*?)</span>',
       dotAll: true,
     ).allMatches(body)) {
-      final name = _plain(tm.group(1)!).trim();
+      final name = _plain(tm.group(1) ?? tm.group(2) ?? '').trim();
       if (name.isNotEmpty) tags.add(NewsTag(0, name));
     }
 
@@ -925,11 +1073,11 @@ NewsListPage parseWebNewsList(String html) {
       ),
     );
   }
-  final total = items.length >= 20 ? items.length * 40 : items.length;
+  final total = items.length >= 15 ? items.length * 40 : items.length;
   return NewsListPage(total, items);
 }
 
-/// Разбор полной статьи новости с `https://4pda.to/YYYY/MM/DD/<id>/`.
+/// Разбор полной статьи новости и вложенного дерева комментариев.
 NewsArticle parseWebNewsArticle(String html, {required int fallbackId}) {
   final titleM =
       RegExp(r'<h1[^>]*>(.*?)</h1>', dotAll: true).firstMatch(html) ??
@@ -946,7 +1094,7 @@ NewsArticle parseWebNewsArticle(String html, {required int fallbackId}) {
   final ts = _parseIsoOrDotDate(dateM?.group(1) ?? '');
 
   final authorM = RegExp(
-    r'class="[^"]*author[^"]*"[^>]*>.*?showuser=(\d+)["\x27][^>]*>(.*?)</a>',
+    r'class="[^"]*(?:author|autor)[^"]*"[^>]*>.*?showuser=(\d+)["\x27][^>]*>(.*?)</a>',
     dotAll: true,
   ).firstMatch(html);
   final authorId = int.tryParse(authorM?.group(1) ?? '') ?? 0;
@@ -958,34 +1106,17 @@ NewsArticle parseWebNewsArticle(String html, {required int fallbackId}) {
   ).firstMatch(html);
   var heroImage = ogImg != null ? _absUrl(ogImg.group(1)!) : '';
 
-  // Вырезаем тело статьи: от `<div class="article">` (или `<div class="content-box">`)
-  // до секции комментариев или подвала статьи.
+  // Вырезаем сбалансированный блок `<div class="article">` (или `content-box`).
   var bodyHtml = '';
-  final startIdx = html.indexOf('<div class="article">');
-  if (startIdx >= 0) {
-    final endCandidates =
-        <int>[
-          html.indexOf('<div class="materials-box', startIdx),
-          html.indexOf('<section id="comments', startIdx),
-          html.indexOf('<div id="comments', startIdx),
-          html.indexOf('<ul class="comment-list', startIdx),
-          html.indexOf('</article>', startIdx),
-        ].where((i) => i > startIdx).toList();
-    final endIdx =
-        endCandidates.isEmpty
-            ? (startIdx + 60000).clamp(0, html.length)
-            : (endCandidates..sort()).first;
-    bodyHtml = html.substring(startIdx, endIdx);
-    // Убираем заголовок h1 и article-meta, чтобы они не дублировались в тексте.
+  final artOpen =
+      RegExp(r'<div[^>]+class="article"[^>]*>').firstMatch(html) ??
+      RegExp(r'<div[^>]+class="[^"]*content-box[^"]*"[^>]*>').firstMatch(html);
+  if (artOpen != null) {
+    final endIdx = _findBalancedTagEnd(html, 'div', artOpen.end);
+    bodyHtml = html.substring(artOpen.end, endIdx);
+    // Убираем заголовок h1 (он уже показан в шапке экрана).
     bodyHtml = bodyHtml.replaceFirst(
-      RegExp(
-        r'<div class="article-header">.*?<div class="article-anons">',
-        dotAll: true,
-      ),
-      '<div>',
-    );
-    bodyHtml = bodyHtml.replaceAll(
-      RegExp(r'<div class="article-meta">.*?</div>\s*</div>', dotAll: true),
+      RegExp(r'<h1[^>]*>.*?</h1>', dotAll: true),
       '',
     );
   }
@@ -997,15 +1128,14 @@ NewsArticle parseWebNewsArticle(String html, {required int fallbackId}) {
     caseSensitive: false,
   ).allMatches(bodyHtml)) {
     final u = _absUrl(im.group(1)!);
-    if (u.isEmpty || u.endsWith('.gif') && u.contains('spacer')) continue;
+    if (u.isEmpty || (u.endsWith('.gif') && u.contains('spacer'))) continue;
     if (heroImage.isEmpty) heroImage = u;
     if (seenImgs.add(u)) {
       images.add(NewsImage(u, 0, 0));
     }
   }
 
-  // Преобразуем HTML статьи в чистый BBCode для рендера через `BbCodeView`.
-  var bbText = _htmlToBbText(bodyHtml);
+  var bbText = _domToBb(bodyHtml);
   if (bbText.isEmpty) {
     final ogDesc = RegExp(
       r'<meta[^>]+property="og:description"[^>]+content="([^"]+)"',
@@ -1014,52 +1144,82 @@ NewsArticle parseWebNewsArticle(String html, {required int fallbackId}) {
     bbText = htmlUnescape(ogDesc?.group(1) ?? '').trim();
   }
 
-  // Комментарии к новости (`<ul class="comment-list ...">`).
+  // Дерево комментариев (`<ul class="comment-list level-0">...`) через DOM.
   final comments = <NewsComment>[];
-  final commListStart = html.indexOf('comment-list');
-  if (commListStart >= 0) {
-    final commSection = html.substring(commListStart);
-    final itemRe = RegExp(
-      r'<li\b[^>]*data-author-id="(\d+)"[^>]*>.*?<div id="comment-(\d+)">(.*?)</div>\s*(?=<ul|<li|</li)',
-      dotAll: true,
-    );
-    for (final cm in itemRe.allMatches(commSection)) {
-      final cAuthorId = int.tryParse(cm.group(1)!) ?? 0;
-      final cId = int.tryParse(cm.group(2)!) ?? 0;
-      final chunk = cm.group(3)!;
-      final nickM = RegExp(
-        r'<span class="nickname"[^>]*>(.*?)</span>',
-        dotAll: true,
-      ).firstMatch(chunk);
-      final avaM = RegExp(
-        r'class="comment-avatar"[^>]*>.*?<img[^>]+src="([^"]+)"',
-        dotAll: true,
-      ).firstMatch(chunk);
-      final dateCM = RegExp(
-        r'<a class="date"[^>]*>(.*?)</a>',
-        dotAll: true,
-      ).firstMatch(chunk);
-      final textM = RegExp(
-        r'<div class="content"[^>]*>(.*?)</div>',
-        dotAll: true,
-      ).firstMatch(chunk);
-      final text = _plain(textM?.group(1) ?? '').trim();
-      if (cId > 0 && text.isNotEmpty) {
-        comments.add(
-          NewsComment(
-            id: cId,
-            time: _parseIsoOrDotDate(dateCM?.group(1) ?? ''),
-            flags: 0,
-            authorId: cAuthorId,
-            author: _plain(nickM?.group(1) ?? '').trim(),
-            parentId: 0,
-            text: text,
-            karma: 0,
-            avatarUrl: avaM != null ? _absUrl(avaM.group(1)!) : '',
-          ),
-        );
+  final clMatch = RegExp(
+    r'<ul[^>]+class="[^"]*comment-list[^"]*"[^>]*>',
+    caseSensitive: false,
+  ).firstMatch(html);
+  if (clMatch != null) {
+    final clEnd = _findBalancedTagEnd(html, 'ul', clMatch.end);
+    final clHtml = html.substring(clMatch.start, clEnd + 5);
+    final nodes = parseHtmlFragment(clHtml);
+
+    void collectComments(List<HtmlNode> list, int parentId) {
+      for (final node in list) {
+        if (node is! HtmlEl) continue;
+        if (node.name == 'li' && node.attrs.containsKey('data-author-id')) {
+          final cAuthorId =
+              int.tryParse(node.attrs['data-author-id'] ?? '') ?? 0;
+          int cId = 0;
+          String nick = '';
+          String avatar = '';
+          String dateStr = '';
+          String contentText = '';
+          final childLists = <HtmlEl>[];
+
+          void inspect(HtmlEl el) {
+            final idAttr = el.attrs['id'] ?? '';
+            if (cId == 0 && idAttr.startsWith('comment-')) {
+              cId = int.tryParse(idAttr.substring(8)) ?? 0;
+            }
+            if (el.hasClass('nickname')) {
+              nick = htmlPlainText(el.children).trim();
+            } else if (el.hasClass('comment-avatar')) {
+              for (final c in el.children.whereType<HtmlEl>()) {
+                if (c.name == 'img' && (c.attrs['src'] ?? '').isNotEmpty) {
+                  avatar = _absUrl(c.attrs['src']!);
+                }
+              }
+            } else if (el.hasClass('date') && dateStr.isEmpty) {
+              dateStr = htmlPlainText(el.children).trim();
+            } else if (el.hasClass('content') && contentText.isEmpty) {
+              contentText = htmlPlainText(el.children).trim();
+            } else if (el.name == 'ul' && el.hasClass('comment-list')) {
+              childLists.add(el);
+              return;
+            }
+            for (final ch in el.children.whereType<HtmlEl>()) {
+              inspect(ch);
+            }
+          }
+
+          inspect(node);
+          if (cId > 0 && contentText.isNotEmpty) {
+            comments.add(
+              NewsComment(
+                id: cId,
+                time: _parseIsoOrDotDate(dateStr),
+                flags: 0,
+                authorId: cAuthorId,
+                author: nick.isEmpty ? 'Гость' : nick,
+                parentId: parentId,
+                text: contentText,
+                karma: 0,
+                avatarUrl: avatar,
+              ),
+            );
+          }
+          for (final ul in childLists) {
+            collectComments(ul.children, cId > 0 ? cId : parentId);
+          }
+        } else {
+          collectComments(node.children, parentId);
+        }
       }
     }
+
+    collectComments(nodes, 0);
   }
 
   return NewsArticle(
@@ -1078,17 +1238,18 @@ NewsArticle parseWebNewsArticle(String html, {required int fallbackId}) {
 }
 
 /// Разбор списка разделов с `https://4pda.to/forum/index.php?act=idx`.
+/// Поддерживает мобильный скин (`fo_<id>` / `board_forum_name`) и десктопный
+/// IPB-скин (`borderwrap` / `maintitle` / `ipbtable`).
 List<ForumIndexEntry> parseWebForumIndex(String html) {
   final out = <ForumIndexEntry>[];
   final seen = <int>{};
-  // На мобильной вёрстке 4PDA каждый блок категории имеет `<div id="fo_<id>" ...>`
-  // с `<div class="cat_name">...<a href="...showforum=<id>">...</a></div>`
-  // и строками `<div class="board_forum_name">...<a href="...showforum=<fid>">...</a>`.
+
+  // Вариант 1: мобильный скин (`<div id="fo_<catId>">`)
   final catBlocks = html.split(RegExp(r'<div id="fo_\d+"[^>]*>'));
   for (var i = 1; i < catBlocks.length; i++) {
     final block = catBlocks[i];
     final catM = RegExp(
-      r'<div class="cat_name"[^>]*>.*?<a[^>]+href="[^"]*showforum=(\d+)"[^>]*>(.*?)</a>',
+      r'<div class="cat_name"[^>]*>.*?<a[^>]+href="[^"]*showforum=(\d+)[^"]*"[^>]*>(.*?)</a>',
       dotAll: true,
     ).firstMatch(block);
     if (catM != null) {
@@ -1109,29 +1270,69 @@ List<ForumIndexEntry> parseWebForumIndex(String html) {
       }
     }
   }
-  // Запасной разбор для полной/другой разметки форума.
-  if (out.isEmpty) {
-    for (final m in RegExp(
-      r'<a[^>]+href="[^"]*showforum=(\d+)[^"]*"[^>]*>(.*?)</a>',
+  if (out.isNotEmpty) return out;
+
+  // Вариант 2: десктопный скин IPB (`<div class="borderwrap"` + `maintitle`)
+  final stripped = stripPageChrome(html);
+  final wraps = stripped.split(
+    RegExp(r'<div[^>]+class="[^"]*borderwrap[^"]*"[^>]*>'),
+  );
+  for (var i = 1; i < wraps.length; i++) {
+    final block = wraps[i];
+    final mt = RegExp(
+      r'<div[^>]+class="[^"]*maintitle[^"]*"[^>]*>(.*?)</div>',
       dotAll: true,
-    ).allMatches(html)) {
-      final fid = int.tryParse(m.group(1)!) ?? 0;
-      final name = _plain(m.group(2)!).trim();
-      if (fid > 0 && name.length > 1 && seen.add(fid)) {
-        out.add(ForumIndexEntry(fid, name, 0, ''));
+    ).firstMatch(block);
+    if (mt != null) {
+      final cm = RegExp(
+        r'<a[^>]+href="[^"]*showforum=(\d+)[^"]*"[^>]*>(.*?)</a>',
+        dotAll: true,
+      ).firstMatch(mt.group(1)!);
+      if (cm != null) {
+        final cid = int.tryParse(cm.group(1)!) ?? 0;
+        final cname = _plain(cm.group(2)!).trim();
+        if (cid > 0 && cname.isNotEmpty && seen.add(cid)) {
+          out.add(ForumIndexEntry(cid, cname, 16, ''));
+        }
       }
+    }
+    for (final fm in RegExp(
+      r'<b[^>]*>\s*<a[^>]+href="[^"]*showforum=(\d+)[^"]*"[^>]*>(.*?)</a>\s*</b>',
+      dotAll: true,
+    ).allMatches(block)) {
+      final fid = int.tryParse(fm.group(1)!) ?? 0;
+      final fname = _plain(fm.group(2)!).trim();
+      if (fid > 0 && fname.isNotEmpty && seen.add(fid)) {
+        out.add(ForumIndexEntry(fid, fname, 0, ''));
+      }
+    }
+  }
+  if (out.isNotEmpty) return out;
+
+  // Вариант 3: чистый резерв по очищенному телу страницы.
+  for (final m in RegExp(
+    r'<a[^>]+href="([^"]*showforum=(\d+)[^"]*)"[^>]*>(.*?)</a>',
+    dotAll: true,
+  ).allMatches(stripped)) {
+    final href = m.group(1)!;
+    if (href.contains('markforum') || href.contains('act=auth')) continue;
+    final fid = int.tryParse(m.group(2)!) ?? 0;
+    final name = _plain(m.group(3)!).trim();
+    if (fid > 0 && name.length > 1 && seen.add(fid)) {
+      out.add(ForumIndexEntry(fid, name, 0, ''));
     }
   }
   return out;
 }
 
-/// Разбор страницы раздела с `https://4pda.to/forum/index.php?showforum=<id>&st=<offset>`.
+/// Разбор страницы раздела (`showforum=<id>&st=<offset>`).
+/// Поддерживает и мобильный (`data-topic`), и десктопный IPB-скин (`ipbtable` / `<tr>`).
 ForumPageData parseWebForumPage(
   String html, {
   required int forumId,
   int offset = 0,
 }) {
-  // Хлебные крошки (`<div id="navstrip">`)
+  // 1. Хлебные крошки (`<div id="navstrip">`)
   final crumbs = <Crumb>[];
   final navM = RegExp(
     r'<div id="navstrip"[^>]*>(.*?)</div>',
@@ -1159,27 +1360,26 @@ ForumPageData parseWebForumPage(
                 '',
           ).replaceAll(RegExp(r'\s*-\s*4PDA.*$'), '').trim();
 
-  // Подразделы (`<div class="board_forum_name">`)
-  final subforums = <SubforumRef>[];
-  final seenSub = <int>{};
-  for (final sm in RegExp(
-    r'<div class="board_forum_name"[^>]*>.*?<a[^>]+href="[^"]*showforum=(\d+)[^"]*"[^>]*>(.*?)</a>',
-    dotAll: true,
-  ).allMatches(html)) {
-    final sid = int.tryParse(sm.group(1)!) ?? 0;
-    final sname = _plain(sm.group(2)!).trim();
-    if (sid > 0 && sid != forumId && sname.isNotEmpty && seenSub.add(sid)) {
-      subforums.add(SubforumRef(sid, sname, 0));
-    }
-  }
+  // Вырезаем основной контент после `navstrip`, убирая глобальный баннер
+  // `globalmesscontent`, чтобы ссылки из него не попадали в темы раздела.
+  var body = navM != null ? html.substring(navM.end) : stripPageChrome(html);
+  body = body.replaceAll(
+    RegExp(
+      r'<div[^>]+class="[^"]*globalmesscontent[^"]*"[^>]*>.*?</div>',
+      dotAll: true,
+    ),
+    '',
+  );
+  final footIdx = body.indexOf('<div id="gfooter"');
+  if (footIdx > 0) body = body.substring(0, footIdx);
 
-  // Объявления раздела (`act=announce&...&id=<aid>`)
+  // 2. Объявления раздела (`act=announce` с параметром `st=ID` или `id=ID`)
   final announcements = <AnnouncementRef>[];
   final seenAnn = <int>{};
   for (final am in RegExp(
-    r'<a[^>]+href="[^"]*act=announce[^"]*id=(\d+)[^"]*"[^>]*>(.*?)</a>',
+    r'<a[^>]+href="[^"]*act=announce[^"]*(?:st|id)=(\d+)[^"]*"[^>]*>(.*?)</a>',
     dotAll: true,
-  ).allMatches(html)) {
+  ).allMatches(body)) {
     final aid = int.tryParse(am.group(1)!) ?? 0;
     final atitle = _plain(am.group(2)!).trim();
     if (aid > 0 && atitle.isNotEmpty && seenAnn.add(aid)) {
@@ -1187,10 +1387,39 @@ ForumPageData parseWebForumPage(
     }
   }
 
-  // Темы (`<div data-topic="<tid>">...`)
+  // 3. Подразделы (мобильный `board_forum_name` + десктопный `<b><a href="...showforum=">`)
+  final subforums = <SubforumRef>[];
+  final seenSub = <int>{};
+  for (final sm in RegExp(
+    r'<div class="board_forum_name"[^>]*>.*?<a[^>]+href="[^"]*showforum=(\d+)[^"]*"[^>]*>(.*?)</a>',
+    dotAll: true,
+  ).allMatches(body)) {
+    final sid = int.tryParse(sm.group(1)!) ?? 0;
+    final sname = _plain(sm.group(2)!).trim();
+    if (sid > 0 && sid != forumId && sname.isNotEmpty && seenSub.add(sid)) {
+      subforums.add(SubforumRef(sid, sname, 0));
+    }
+  }
+  if (subforums.isEmpty) {
+    // Десктопный IPB-скин: подразделы в блоке `fo_<forumId>` или `<b><a href="...showforum=">`
+    for (final sm in RegExp(
+      r'<b[^>]*>\s*<a[^>]+href="([^"]*showforum=(\d+)[^"]*)"[^>]*>(.*?)</a>\s*</b>',
+      dotAll: true,
+    ).allMatches(body)) {
+      final href = sm.group(1)!;
+      if (href.contains('markforum') || href.contains('act=auth')) continue;
+      final sid = int.tryParse(sm.group(2)!) ?? 0;
+      final sname = _plain(sm.group(3)!).trim();
+      if (sid > 0 && sid != forumId && sname.isNotEmpty && seenSub.add(sid)) {
+        subforums.add(SubforumRef(sid, sname, 0));
+      }
+    }
+  }
+
+  // 4. Темы раздела — Путь A: мобильный скин (`<div data-topic="<tid>">`)
   final topics = <TopicRow>[];
   final seenTopics = <int>{};
-  final topicChunks = html.split(RegExp(r'<div data-topic="'));
+  final topicChunks = body.split(RegExp(r'<div[^>]+data-topic="'));
   for (var i = 1; i < topicChunks.length; i++) {
     final chunk = topicChunks[i];
     final tidM = RegExp(r'^(\d+)"').firstMatch(chunk);
@@ -1202,12 +1431,8 @@ ForumPageData parseWebForumPage(
           r'<div class="topic_title"[^>]*>(.*?)</div>',
           dotAll: true,
         ).firstMatch(chunk)?.group(1) ??
-        '';
-    final linkM = RegExp(
-      r'<a[^>]+href="[^"]*showtopic=\d+"[^>]*>(.*?)</a>',
-      dotAll: true,
-    ).firstMatch(titleBlock);
-    final tTitle = _plain(linkM?.group(1) ?? '').trim();
+        chunk;
+    final tTitle = _extractTopicTitle(titleBlock, tid);
     if (tTitle.isEmpty) continue;
 
     final isPinned = titleBlock.contains('(!)');
@@ -1252,11 +1477,120 @@ ForumPageData parseWebForumPage(
     );
   }
 
-  // Число страниц (`var pages = parseInt(N);`)
+  // Путь B: десктопный скин IPB (`<tr ...>` с `showtopic=<tid>` / `tid-link-<tid>`)
+  if (topics.isEmpty) {
+    for (final rowM in RegExp(
+      r'<tr\b[^>]*>(.*?)</tr>',
+      dotAll: true,
+    ).allMatches(body)) {
+      final row = rowM.group(1)!;
+      if (!row.contains('showtopic=')) continue;
+      // Пропускаем строки подразделов, у которых `showtopic=` стоит только в «Последнем посте».
+      if (row.contains('board_forum_name') ||
+          RegExp(r'<b[^>]*>\s*<a[^>]+href="[^"]*showforum=').hasMatch(row)) {
+        continue;
+      }
+
+      int tid = 0;
+      String tTitle = '';
+      final tidLink = RegExp(
+        r'<a[^>]+id="tid-link-(\d+)"[^>]*>(.*?)</a>',
+        dotAll: true,
+      ).firstMatch(row);
+      if (tidLink != null) {
+        tid = int.tryParse(tidLink.group(1)!) ?? 0;
+        tTitle =
+            _plain(tidLink.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+      } else {
+        for (final am in RegExp(
+          r'<a[^>]+href="([^"]*showtopic=(\d+)[^"]*)"[^>]*>(.*?)</a>',
+          dotAll: true,
+        ).allMatches(row)) {
+          final href = htmlUnescape(am.group(1)!);
+          if (href.contains('view=getlastpost') ||
+              href.contains('view=getnewpost') ||
+              href.contains('&st=')) {
+            continue;
+          }
+          final candidate =
+              _plain(am.group(3)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+          if (candidate.isEmpty || RegExp(r'^\d+$').hasMatch(candidate)) {
+            continue;
+          }
+          tid = int.tryParse(am.group(2)!) ?? 0;
+          tTitle = candidate;
+          break;
+        }
+      }
+      if (tid <= 0 || tTitle.isEmpty || !seenTopics.add(tid)) continue;
+
+      final descM =
+          RegExp(
+            r'id="tid-desc-\d+"[^>]*>(.*?)</(?:div|span)>',
+            dotAll: true,
+          ).firstMatch(row) ??
+          RegExp(
+            r'class="[^"]*desc[^"]*"[^>]*>(.*?)</(?:div|span)>',
+            dotAll: true,
+          ).firstMatch(row);
+      final desc =
+          _plain(descM?.group(1) ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+
+      final users =
+          RegExp(
+            r'showuser=(\d+)["\x27][^>]*>(.*?)</a>',
+            dotAll: true,
+          ).allMatches(row).toList();
+      final lastAuthorId =
+          users.isNotEmpty ? (int.tryParse(users.last.group(1)!) ?? 0) : 0;
+      final lastAuthor =
+          users.isNotEmpty ? _plain(users.last.group(2)!).trim() : '';
+
+      final repM = RegExp(
+        r'who_posted\(\d+\)[^>]*>([\d\s,]+)</a>',
+      ).firstMatch(row);
+      final replies =
+          int.tryParse((repM?.group(1) ?? '').replaceAll(RegExp(r'\D'), '')) ??
+          0;
+
+      final isPinned =
+          row.contains('Важно:') ||
+          row.contains('Закреп') ||
+          row.contains('pinned');
+      final isClosed = row.contains('t_closed') || row.contains('Закрыта');
+
+      topics.add(
+        TopicRow(
+          id: tid,
+          title: tTitle,
+          description: desc,
+          flags: (isPinned ? 2 : 0) | (isClosed ? 4 : 0),
+          replies: replies,
+          lastTime: 0,
+          lastAuthorId: lastAuthorId,
+          lastAuthor: lastAuthor,
+        ),
+      );
+    }
+  }
+
+  // 5. Число страниц (мобильный `var pages = parseInt(N)` + десктопный `st=`)
+  var pages = 1;
   final pagesM = RegExp(
     r'var\s+pages\s*=\s*parseInt\((\d+)\)',
   ).firstMatch(html);
-  final pages = int.tryParse(pagesM?.group(1) ?? '') ?? 1;
+  if (pagesM != null) {
+    pages = int.tryParse(pagesM.group(1)!) ?? 1;
+  } else {
+    var maxSt = offset;
+    for (final sm in RegExp(
+      'showforum=$forumId[^"\']*st=(\\d+)',
+    ).allMatches(html)) {
+      final st = int.tryParse(sm.group(1)!) ?? 0;
+      if (st > maxSt) maxSt = st;
+    }
+    pages = (maxSt ~/ 30) + 1;
+  }
   final totalTopics = pages > 1 ? pages * 30 : offset + topics.length;
 
   return ForumPageData(
@@ -1273,6 +1607,23 @@ ForumPageData parseWebForumPage(
   );
 }
 
+String _extractTopicTitle(String block, int tid) {
+  for (final am in RegExp(
+    '<a[^>]+href="([^"]*showtopic=$tid[^"]*)"[^>]*>(.*?)</a>',
+    dotAll: true,
+  ).allMatches(block)) {
+    final href = htmlUnescape(am.group(1)!);
+    if (href.contains('view=getnewpost') ||
+        href.contains('view=getlastpost') ||
+        href.contains('&st=')) {
+      continue;
+    }
+    final txt = _plain(am.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (txt.isNotEmpty && !RegExp(r'^\d+$').hasMatch(txt)) return txt;
+  }
+  return '';
+}
+
 /// Разбор объявления раздела (`act=announce`).
 Announcement parseWebAnnouncement(String html) {
   final titleM =
@@ -1283,20 +1634,22 @@ Announcement parseWebAnnouncement(String html) {
       RegExp(r'<h[12][^>]*>(.*?)</h[12]>', dotAll: true).firstMatch(html) ??
       RegExp(r'<title>(.*?)</title>', dotAll: true).firstMatch(html);
   final title = _plain(titleM?.group(1) ?? '').trim();
-  final bodyM =
-      RegExp(
-        r'<div class="postcolor"[^>]*>(.*?)</div>',
-        dotAll: true,
-      ).firstMatch(html) ??
-      RegExp(
-        r'<div class="post_body"[^>]*>(.*?)</div>',
-        dotAll: true,
-      ).firstMatch(html);
-  final text = bodyM != null ? _htmlToBbText(bodyM.group(1)!) : _plain(html);
+  final bodyOpen =
+      RegExp(r'<div[^>]+class="postcolor[^"]*"[^>]*>').firstMatch(html) ??
+      RegExp(r'<div[^>]+class="post_body[^"]*"[^>]*>').firstMatch(html);
+  final text =
+      bodyOpen != null
+          ? _domToBb(
+            html.substring(
+              bodyOpen.end,
+              _findBalancedTagEnd(html, 'div', bodyOpen.end),
+            ),
+          )
+          : _plain(stripPageChrome(html)).trim();
   return Announcement(title.isEmpty ? 'Объявление' : title, text);
 }
 
-/// Упрощённый разбор списка контактов QMS с `https://4pda.to/forum/index.php?act=qms`.
+/// Разбор списка контактов QMS с `https://4pda.to/forum/index.php?act=qms`.
 List<
   ({
     int memberId,
@@ -1414,10 +1767,11 @@ parseWebQmsThread(String html, {required int dialogId}) {
   final messages = <({int id, int authorId, int time, String text})>[];
   var seq = 1;
   for (final m in RegExp(
-    r'<div[^>]+class="[^"]*msg-content[^"]*"[^>]*>(.*?)</div>',
-    dotAll: true,
+    r'<div[^>]+class="[^"]*msg-content[^"]*"[^>]*>',
+    caseSensitive: false,
   ).allMatches(html)) {
-    final bb = _htmlToBbText(m.group(1)!);
+    final end = _findBalancedTagEnd(html, 'div', m.end);
+    final bb = _domToBb(html.substring(m.end, end));
     if (bb.isNotEmpty) {
       messages.add((id: seq++, authorId: 0, time: 0, text: bb));
     }

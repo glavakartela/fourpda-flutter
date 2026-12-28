@@ -5,8 +5,9 @@ with a pure-Dart protocol layer and a customizable Flutter UI for **Android,
 Linux, Windows, and macOS**.
 
 ```
-packages/fourpda_protocol/   Pure-Dart 4PDA mobile protocol client, codecs, BBCode/HTML parsers
-apps/fourpda_app/            Flutter application (news & comments, forum, topics, QMS, profiles, notifications)
+packages/fourpda_protocol/   Pure-Dart 4PDA mobile protocol client, codecs, BBCode/HTML parsers, HTTPS fallback
+apps/fourpda_app/            Full Flutter application (news & comments, forum, topics, QMS, Liquid Glass, Theme Studio)
+apps/fourpda_lite/           Ultra-lightweight 4PDA Lite app (minimal RAM/APK footprint, zero shaders or theme bloat)
 tools/                       Python reference codec, mock server tests, and interop verification scripts
 docs/PROTOCOL.md             4PDA mobile protocol specification
 ```

@@ -2407,68 +2407,94 @@ class LiquidGlassSurface extends StatelessWidget {
     }
 
     final sigma = (blurSigma ?? ext.blurSigma).clamp(0.0, 32.0);
-    final alpha = (opacity ?? ext.surfaceOpacity).clamp(0.12, 0.92);
-    final topAlpha = (alpha + (dark ? 0.08 : 0.14)).clamp(0.14, 0.94);
-    final botAlpha = (alpha - 0.04).clamp(0.10, 0.88);
+    final alpha = (opacity ?? ext.surfaceOpacity).clamp(0.08, 0.92);
+    final topAlpha = (alpha + (dark ? 0.08 : 0.14)).clamp(0.12, 0.94);
+    final botAlpha = (alpha - 0.04).clamp(0.08, 0.88);
     final spec = ext.specularIntensity.clamp(0.0, 1.0);
     final shouldBlur = (enableBlur || ext.chrome.blurCards) && sigma > 0.5;
+    final useOpticalShader = shouldBlur && LiquidLens.isShaderSupported;
 
-    Widget inner = DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(
-              baseTint,
-              Colors.white,
-              dark ? 0.09 * spec : 0.24 * spec,
-            )!.withValues(alpha: topAlpha),
-            baseTint.withValues(alpha: alpha),
-            Color.lerp(
-              baseTint,
-              t.colorScheme.primary,
-              0.06 * spec,
-            )!.withValues(alpha: botAlpha),
-          ],
-          stops: const [0.0, 0.55, 1.0],
-        ),
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child:
-            padding != null ? Padding(padding: padding!, child: child) : child,
-      ),
-    );
+    // Когда работает GPU-шейдер `LiquidLens` (порт QWEA0/IconRecolorLiquid),
+    // вся оптика стекла — vibrancy, попиксельная адаптивная тонировка,
+    // физическое поглощение/рассеяние и двухлепестковая фаска iOS 26 —
+    // считается прямо в шейдере, без мутной подложки поверх!
+    Widget inner =
+        useOpticalShader
+            ? Material(
+              type: MaterialType.transparency,
+              child:
+                  padding != null
+                      ? Padding(padding: padding!, child: child)
+                      : child,
+            )
+            : DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color.lerp(
+                      baseTint,
+                      Colors.white,
+                      dark ? 0.09 * spec : 0.24 * spec,
+                    )!.withValues(alpha: topAlpha),
+                    baseTint.withValues(alpha: alpha),
+                    Color.lerp(
+                      baseTint,
+                      t.colorScheme.primary,
+                      0.06 * spec,
+                    )!.withValues(alpha: botAlpha),
+                  ],
+                  stops: const [0.0, 0.55, 1.0],
+                ),
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child:
+                    padding != null
+                        ? Padding(padding: padding!, child: child)
+                        : child,
+              ),
+            );
 
     if (shouldBlur) {
+      final hasCustomTint = tintColor != null || ext.glassTintColor.a > 0.01;
       inner = LiquidLens(
         sigma: sigma,
         radius: radius.topLeft.x,
         intensity: spec,
         lens: ext.lens,
+        tintColor: hasCustomTint ? baseTint : Colors.transparent,
+        tintStrength:
+            hasCustomTint
+                ? (alpha * 0.45).clamp(0.0, 0.45)
+                : (elevated ? 0.10 : 0.0),
+        adaptiveTint: true,
         child: inner,
       );
     }
 
     inner = ClipRRect(
       borderRadius: radius,
-      child: CustomPaint(
-        foregroundPainter:
-            (ext.borderWidth > 0.05 || spec > 0.05)
-                ? _LiquidGlassRimPainter(
-                  radius: radius,
-                  borderWidth: math.max(ext.borderWidth, 0.9),
-                  borderColor: ext.borderColor,
-                  specularIntensity: spec,
-                  highlightAngle: ext.lens.highlightAngle,
-                  highlightWidth: ext.lens.highlightWidth,
-                  dark: dark,
-                )
-                : null,
-        child: inner,
-      ),
+      child:
+          useOpticalShader
+              ? inner
+              : CustomPaint(
+                foregroundPainter:
+                    (ext.borderWidth > 0.05 || spec > 0.05)
+                        ? _LiquidGlassRimPainter(
+                          radius: radius,
+                          borderWidth: math.max(ext.borderWidth, 0.9),
+                          borderColor: ext.borderColor,
+                          specularIntensity: spec,
+                          highlightAngle: ext.lens.highlightAngle,
+                          highlightWidth: ext.lens.highlightWidth,
+                          dark: dark,
+                        )
+                        : null,
+                child: inner,
+              ),
     );
 
     if (shadows != null && shadows.isNotEmpty) {

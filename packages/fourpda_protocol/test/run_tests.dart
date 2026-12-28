@@ -2938,7 +2938,38 @@ Future<void> main() async {
       expectEq(fp.topics.first.lastAuthor, 'Tester');
       expectEq(fp.totalTopics, 150);
 
-      // 5. Парсер формы входа `parseWebAuthForm`
+      // 5. Десктопный скин IPB + объявления `st=` + отсев ngagr
+      final deskIdx = '''
+      <div class="borderwrap">
+        <div class="maintitle"><a href="https://4pda.to/forum/index.php?showforum=281">Android</a></div>
+        <table class="ipbtable"><tr><td><b><a href="https://4pda.to/forum/index.php?showforum=212">Программы</a></b></td></tr></table>
+      </div>
+    ''';
+      final dIdx = parseWebForumIndex(deskIdx);
+      expectEq(dIdx.length, 2);
+      expect(dIdx[0].isHeader, 'десктоп-категория');
+      expectEq(dIdx[1].id, 212);
+
+      final deskForum = '''
+      <div id="navstrip"><a href="https://4pda.to/forum/index.php?showforum=212">Программы</a></div>
+      <div class="anonce_body"><a href="/forum/index.php?act=announce&amp;f=212&amp;st=239">Навигатор</a></div>
+      <table class="ipbtable">
+        <tr><td><a id="tid-link-555111" href="https://4pda.to/forum/index.php?showtopic=555111">Тема десктоп-скина</a>
+        <div id="tid-desc-555111">Краткое описание</div></td>
+        <td><a href="javascript:who_posted(555111)">42</a></td>
+        <td><a href="https://4pda.to/forum/index.php?showuser=7">Admin</a></td></tr>
+      </table>
+    ''';
+      final dfp = parseWebForumPage(deskForum, forumId: 212);
+      expectEq(dfp.announcements.length, 1);
+      expectEq(dfp.announcements.first.id, 239);
+      expectEq(dfp.topics.length, 1);
+      expectEq(dfp.topics.first.id, 555111);
+      expectEq(dfp.topics.first.title, 'Тема десктоп-скина');
+      expectEq(dfp.topics.first.replies, 42);
+      expectEq(dfp.topics.first.lastAuthor, 'Admin');
+
+      // 6. Парсер формы входа `parseWebAuthForm`
       final authHtml = '''
       <form id="auth" method="POST">
         <div class="captcha">

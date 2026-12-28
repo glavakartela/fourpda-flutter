@@ -1,0 +1,22 @@
+name: fourpda_lite
+description: Ultra-lightweight, low-RAM 4PDA client in Flutter (no heavy themes or shaders).
+publish_to: none
+version: 0.7.0+12
+
+environment:
+  sdk: ^3.7.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  fourpda_protocol:
+    path: ../../packages/fourpda_protocol
+  path_provider: ^2.1.5
+  url_launcher: ^6.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

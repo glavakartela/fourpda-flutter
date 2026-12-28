@@ -363,7 +363,7 @@ class _ForumPageState extends State<ForumPage> {
                   const Divider(height: 1),
                 for (final topic in p.topics)
                   TopicTile(client: widget.client, topic: topic),
-                if (p.topics.isEmpty)
+                if (p.topics.isEmpty && p.subforums.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(24),
                     child: Center(child: Text('В разделе нет тем')),
