@@ -2,18 +2,22 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:fourpda_protocol/fourpda_protocol.dart';
 
-/// Размытие + преломление кромки. Без Impeller — обычный blur.
+/// Размытие + преломление кромки через фрагментный шейдер `liquid_lens.frag`
+/// с параметрами [ThemeLens]. Без Impeller или при нулевом смещении — обычный blur.
 class LiquidLens extends StatefulWidget {
   const LiquidLens({
     super.key,
     required this.sigma,
     required this.radius,
     required this.intensity,
+    this.lens = const ThemeLens(),
     required this.child,
   });
 
   final double sigma, radius, intensity;
+  final ThemeLens lens;
   final Widget child;
 
   @override
@@ -43,7 +47,11 @@ class _LiquidLensState extends State<LiquidLens> {
   @override
   Widget build(BuildContext context) {
     final shader = _shader;
-    if (shader == null || widget.intensity <= 0.05) {
+    final lens = widget.lens.clamped();
+    if (shader == null ||
+        widget.intensity <= 0.05 ||
+        lens.strength <= 0.05 ||
+        lens.width <= 0.5) {
       return BackdropFilter(
         filter: ui.ImageFilter.blur(
           sigmaX: widget.sigma,
@@ -58,6 +66,7 @@ class _LiquidLensState extends State<LiquidLens> {
       sigma: widget.sigma,
       radius: widget.radius,
       intensity: widget.intensity,
+      lens: lens,
       dpr: MediaQuery.devicePixelRatioOf(context),
       child: widget.child,
     );
@@ -70,12 +79,14 @@ class _LensBox extends SingleChildRenderObjectWidget {
     required this.sigma,
     required this.radius,
     required this.intensity,
+    required this.lens,
     required this.dpr,
     required super.child,
   });
 
   final ui.FragmentShader shader;
   final double sigma, radius, intensity, dpr;
+  final ThemeLens lens;
 
   @override
   RenderObject createRenderObject(BuildContext context) => _RenderLens(this);
@@ -101,15 +112,23 @@ class _RenderLens extends RenderProxyBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     final c = _config;
+    final l = c.lens.clamped();
+    final prof = l.profile;
     final origin = localToGlobal(Offset.zero) * c.dpr;
-    final values = [
+    final values = <double>[
       origin.dx,
       origin.dy,
       size.width * c.dpr,
       size.height * c.dpr,
       c.radius * c.dpr,
-      18 * c.dpr,
-      14 * c.intensity * c.dpr,
+      l.width * c.dpr,
+      l.strength * c.intensity * c.dpr,
+      l.chromatic,
+      prof[0],
+      prof[1],
+      prof[2],
+      prof[3],
+      prof[4],
     ];
     // Индексы 0 и 1 (uSize) заполняет движок.
     for (var i = 0; i < values.length; i++) {

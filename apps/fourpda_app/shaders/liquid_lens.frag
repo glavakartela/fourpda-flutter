@@ -1,11 +1,17 @@
 #version 460 core
 #include <flutter/runtime_effect.glsl>
 
-uniform vec2 uSize;      // задаёт движок
-uniform vec4 uRect;      // x, y, w, h стекла в физических пикселях
-uniform float uRadius;
-uniform float uBand;     // ширина преломляющей кромки
-uniform float uStrength; // максимальное смещение
+uniform vec2 uSize;      // задаёт движок (индексы 0, 1)
+uniform vec4 uRect;      // x, y, w, h стекла в физических пикселях (2..5)
+uniform float uRadius;   // радиус скругления в физических пикселях (6)
+uniform float uBand;     // ширина преломляющей кромки (7)
+uniform float uStrength; // максимальное смещение (8)
+uniform float uChroma;   // хроматическая аберрация R/B (9)
+uniform float uProf0;    // профиль преломления в k = 0.00 (10)
+uniform float uProf1;    // профиль преломления в k = 0.25 (11)
+uniform float uProf2;    // профиль преломления в k = 0.50 (12)
+uniform float uProf3;    // профиль преломления в k = 0.75 (13)
+uniform float uProf4;    // профиль преломления в k = 1.00 (14)
 uniform sampler2D uTexture;
 
 out vec4 fragColor;
@@ -16,6 +22,14 @@ vec4 sampleAt(vec2 p) {
   uv.y = 1.0 - uv.y;
 #endif
   return texture(uTexture, uv);
+}
+
+float evalProfile(float k) {
+  float t = clamp(k, 0.0, 1.0) * 4.0;
+  if (t <= 1.0) return mix(uProf0, uProf1, t);
+  if (t <= 2.0) return mix(uProf1, uProf2, t - 1.0);
+  if (t <= 3.0) return mix(uProf2, uProf3, t - 2.0);
+  return mix(uProf3, uProf4, t - 3.0);
 }
 
 void main() {
@@ -32,10 +46,13 @@ void main() {
       : (q.x > q.y ? vec2(s.x, 0.0) : vec2(0.0, s.y));
 
   float k = clamp(1.0 + d / max(uBand, 1.0), 0.0, 1.0);
-  vec2 off = -n * k * k * uStrength;
+  float curve = evalProfile(k);
+  vec2 off = -n * curve * uStrength;
 
   vec4 c = sampleAt(frag + off);
-  c.r = sampleAt(frag + off * 1.08).r;
-  c.b = sampleAt(frag + off * 0.92).b;
+  if (uChroma > 0.001) {
+    c.r = sampleAt(frag + off * (1.0 + uChroma)).r;
+    c.b = sampleAt(frag + off * (1.0 - uChroma)).b;
+  }
   fragColor = c;
 }

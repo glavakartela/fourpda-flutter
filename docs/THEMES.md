@@ -134,7 +134,41 @@ final theme = FourpdaTheme(
     pressScale: 0.94,
     pageTransition: ThemePageTransition.fade, // system | fade | slide | zoom | none
   ),
+  lens: ThemeLens(
+    width: 22.0,                            // refraction rim band width in logical px (0..64)
+    strength: 16.0,                         // max displacement in logical px (0..48)
+    chromatic: 0.10,                        // R/B chromatic aberration ratio (0..0.5)
+    profile: [0.0, 0.08, 0.3, 0.7, 1.0],    // 5-point refraction curve from inner edge to outer rim (0..1)
+    highlightAngle: 135.0,                  // specular rim light angle in degrees (0..360)
+    highlightWidth: 0.40,                   // specular highlight spread along the rim (0..1)
+  ),
 );
+```
+
+## Liquid Glass Lens & Specular Optics (`ThemeLens`)
+
+When `effect: ThemeEffect.liquidGlass` is active on an Impeller-capable device, the `shaders/liquid_lens.frag` fragment shader refracts the background along the rounded edge of glass panels, while `_LiquidGlassRimPainter` renders the directional specular bevel highlight. Every `ThemeLens` parameter is strictly clamped so untrusted themes cannot break rendering:
+
+| Field | Type | Default | Safe Clamp Range | Description |
+| --- | --- | --- | --- | --- |
+| `width` | `double` | `18.0` | `0.0..64.0` | Width of the refracting glass rim band in logical pixels (`uBand`). Values `<= 0.5` disable shader refraction and fall back to blur. |
+| `strength` | `double` | `14.0` | `0.0..48.0` | Maximum refraction displacement in logical pixels (`uStrength`, scaled by `specularIntensity`). Values `<= 0.05` fall back to blur. |
+| `chromatic` | `double` | `0.08` | `0.0..0.5` | Chromatic aberration offset applied to red (`1 + chromatic`) and blue (`1 - chromatic`) channels (`uChroma`). `0.0` skips extra texture taps. |
+| `profile` | `List<double>` (5 floats) | `[0.0, 0.0625, 0.25, 0.5625, 1.0]` | Exactly 5 values in `0.0..1.0` | 5 control points sampled at `k = 0.0, 0.25, 0.5, 0.75, 1.0` with piecewise-linear interpolation inside `liquid_lens.frag`. Shorter lists are padded from defaults; longer lists are truncated to 5. |
+| `highlightAngle` | `double` | `135.0` | `0.0..360.0` (wrapped) | Specular rim light direction in CSS degrees (`135°` = top-left to bottom-right, `180°` = top to bottom). |
+| `highlightWidth` | `double` | `0.35` | `0.0..1.0` | Spread/reach of the specular rim highlight and inner bevel sheen. |
+
+JSON example:
+
+```json
+"lens": {
+  "width": 22.0,
+  "strength": 16.0,
+  "chromatic": 0.1,
+  "profile": [0.0, 0.08, 0.3, 0.7, 1.0],
+  "highlightAngle": 135.0,
+  "highlightWidth": 0.4
+}
 ```
 
 ## Supported Surface Effects (`effect`)

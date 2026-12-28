@@ -2706,6 +2706,73 @@ Future<void> main() async {
     expectEq(pixelRoundtrip.dark.codeTextColor, 0xFF7CFFB2);
     expectEq(pixelRoundtrip.dark.gradientType, ThemeGradientType.radial);
 
+    // Тест ThemeLens: toJson -> fromJson, toFlutterDart -> parseFlutterThemeSource и жёсткий clamp
+    const customLens = ThemeLens(
+      width: 26.0,
+      strength: 20.0,
+      chromatic: 0.14,
+      profile: [0.0, 0.1, 0.4, 0.8, 1.0],
+      highlightAngle: 180.0,
+      highlightWidth: 0.55,
+    );
+    final lensJsonRound = ThemeLens.fromJson(customLens.toJson());
+    expectEq(lensJsonRound.width, 26.0);
+    expectEq(lensJsonRound.strength, 20.0);
+    expectEq(lensJsonRound.chromatic, 0.14);
+    expectEq(lensJsonRound.profile, [0.0, 0.1, 0.4, 0.8, 1.0]);
+    expectEq(lensJsonRound.highlightAngle, 180.0);
+    expectEq(lensJsonRound.highlightWidth, 0.55);
+
+    final lensPack = AppThemePack(
+      id: 'lens_demo',
+      name: 'Lens Demo',
+      effect: ThemeEffect.liquidGlass,
+      blurSigma: 20,
+      specularIntensity: 0.8,
+      lens: customLens,
+    );
+    final lensDartRound = parseFlutterThemeSource(lensPack.toFlutterDart());
+    expectEq(lensDartRound.lens.width, 26.0);
+    expectEq(lensDartRound.lens.strength, 20.0);
+    expectEq(lensDartRound.lens.chromatic, 0.14);
+    expectEq(lensDartRound.lens.profile, [0.0, 0.1, 0.4, 0.8, 1.0]);
+    expectEq(lensDartRound.lens.highlightAngle, 180.0);
+    expectEq(lensDartRound.lens.highlightWidth, 0.55);
+
+    // Недоверенные/битые значения в чужой теме жёстко ограничиваются
+    final hostileLens = ThemeLens.fromJson({
+      'width': -999,
+      'strength': 99999,
+      'chromatic': 5.0,
+      'profile': [-2.0, 0.5, 42.0], // меньше 5 и вне [0, 1]
+      'highlightAngle': -45.0,
+      'highlightWidth': 9.0,
+    });
+    expectEq(hostileLens.width, 0.0);
+    expectEq(hostileLens.strength, 48.0);
+    expectEq(hostileLens.chromatic, 0.5);
+    expectEq(hostileLens.profile.length, 5);
+    expectEq(hostileLens.profile, [0.0, 0.5, 1.0, 0.5625, 1.0]);
+    expectEq(hostileLens.highlightAngle, 315.0);
+    expectEq(hostileLens.highlightWidth, 1.0);
+
+    final nanLens =
+        const ThemeLens(
+          width: double.nan,
+          strength: double.infinity,
+          chromatic: double.negativeInfinity,
+          profile: [double.nan, 0.2, 0.4, 0.6, 0.8, 0.9, 1.0],
+          highlightAngle: double.nan,
+          highlightWidth: double.infinity,
+        ).clamped();
+    expectEq(nanLens.width, ThemeLens.defaultWidth);
+    expectEq(nanLens.strength, ThemeLens.defaultStrength);
+    expectEq(nanLens.chromatic, ThemeLens.defaultChromatic);
+    expectEq(nanLens.profile.length, 5);
+    expectEq(nanLens.profile, [0.0, 0.2, 0.4, 0.6, 0.8]);
+    expectEq(nanLens.highlightAngle, ThemeLens.defaultHighlightAngle);
+    expectEq(nanLens.highlightWidth, ThemeLens.defaultHighlightWidth);
+
     final ghUrls = resolveThemeDownloadCandidates(
       'https://github.com/user/liquid-glass-theme',
     );

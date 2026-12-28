@@ -41,6 +41,7 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
     this.geometry = const ThemeGeometry(),
     this.typography = const ThemeTypography(),
     this.chrome = const ThemeChrome(),
+    this.lens = const ThemeLens(),
   });
 
   final ThemeEffect effect;
@@ -66,6 +67,7 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
   final ThemeGeometry geometry;
   final ThemeTypography typography;
   final ThemeChrome chrome;
+  final ThemeLens lens;
 
   bool get isGlass => effect == ThemeEffect.liquidGlass && blurSigma > 0.5;
   bool get isBrutalist => effect == ThemeEffect.brutalist;
@@ -210,6 +212,7 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
     ThemeGeometry? geometry,
     ThemeTypography? typography,
     ThemeChrome? chrome,
+    ThemeLens? lens,
   }) => FourpdaThemeExt(
     effect: effect ?? this.effect,
     blurSigma: blurSigma ?? this.blurSigma,
@@ -234,6 +237,7 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
     geometry: geometry ?? this.geometry,
     typography: typography ?? this.typography,
     chrome: chrome ?? this.chrome,
+    lens: lens ?? this.lens,
   );
 
   @override
@@ -276,6 +280,27 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
       geometry: t < 0.5 ? geometry : other.geometry,
       typography: t < 0.5 ? typography : other.typography,
       chrome: t < 0.5 ? chrome : other.chrome,
+      lens: _lerpLens(lens, other.lens, t),
+    );
+  }
+
+  static ThemeLens _lerpLens(ThemeLens a, ThemeLens b, double t) {
+    final ca = a.clamped();
+    final cb = b.clamped();
+    return ThemeLens(
+      width: lerpDouble(ca.width, cb.width, t) ?? ca.width,
+      strength: lerpDouble(ca.strength, cb.strength, t) ?? ca.strength,
+      chromatic: lerpDouble(ca.chromatic, cb.chromatic, t) ?? ca.chromatic,
+      profile: [
+        for (var i = 0; i < 5; i++)
+          lerpDouble(ca.profile[i], cb.profile[i], t) ?? ca.profile[i],
+      ],
+      highlightAngle:
+          lerpDouble(ca.highlightAngle, cb.highlightAngle, t) ??
+          ca.highlightAngle,
+      highlightWidth:
+          lerpDouble(ca.highlightWidth, cb.highlightWidth, t) ??
+          ca.highlightWidth,
     );
   }
 }
@@ -1197,6 +1222,7 @@ class ThemeManager extends ChangeNotifier {
       geometry: geo,
       typography: typo,
       chrome: chrome,
+      lens: pack.lens.clamped(),
     );
 
     final dividerCol =
@@ -1761,6 +1787,8 @@ class _LiquidGlassRimPainter extends CustomPainter {
     required this.borderWidth,
     required this.borderColor,
     required this.specularIntensity,
+    required this.highlightAngle,
+    required this.highlightWidth,
     required this.dark,
   });
 
@@ -1768,6 +1796,8 @@ class _LiquidGlassRimPainter extends CustomPainter {
   final double borderWidth;
   final Color borderColor;
   final double specularIntensity;
+  final double highlightAngle;
+  final double highlightWidth;
   final bool dark;
 
   @override
@@ -1777,6 +1807,14 @@ class _LiquidGlassRimPainter extends CustomPainter {
     final rrect = radius.toRRect(rect).deflate(strokeW * 0.5);
 
     final spec = specularIntensity.clamp(0.0, 1.0);
+    final hw = highlightWidth.clamp(0.0, 1.0);
+    // CSS-конвенция угла: 135° = верхний левый -> нижний правый, 180° = верх -> низ.
+    final theta = highlightAngle * math.pi / 180.0;
+    final dx = math.sin(theta);
+    final dy = -math.cos(theta);
+    final begin = Alignment(-dx, -dy);
+    final end = Alignment(dx, dy);
+
     final topBright =
         dark
             ? Colors.white.withValues(
@@ -1795,32 +1833,34 @@ class _LiquidGlassRimPainter extends CustomPainter {
               alpha: (0.20 + 0.30 * spec).clamp(0, 0.65),
             );
 
+    final midStop = (0.12 + 0.72 * hw).clamp(0.12, 0.88);
     final rimPaint =
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = strokeW
           ..shader = LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+            begin: begin,
+            end: end,
             colors: [topBright, sideSoft, bottomCatch],
-            stops: const [0.0, 0.48, 1.0],
+            stops: [0.0, midStop, 1.0],
           ).createShader(rect);
     canvas.drawRRect(rrect, rimPaint);
 
-    if (spec > 0.08) {
+    if (spec > 0.08 && hw > 0.01) {
       final innerRect = rrect.deflate(strokeW * 0.9);
+      final innerStop = (0.06 + 0.84 * hw).clamp(0.06, 0.92);
       final innerPaint =
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 0.7
             ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
+              begin: begin,
+              end: end,
               colors: [
                 Colors.white.withValues(alpha: (dark ? 0.20 : 0.42) * spec),
                 Colors.transparent,
               ],
-              stops: const [0.0, 0.35],
+              stops: [0.0, innerStop],
             ).createShader(rect);
       canvas.drawRRect(innerRect, innerPaint);
     }
@@ -1832,6 +1872,8 @@ class _LiquidGlassRimPainter extends CustomPainter {
       old.borderWidth != borderWidth ||
       old.borderColor != borderColor ||
       old.specularIntensity != specularIntensity ||
+      old.highlightAngle != highlightAngle ||
+      old.highlightWidth != highlightWidth ||
       old.dark != dark;
 }
 
@@ -2036,6 +2078,7 @@ class LiquidGlassSurface extends StatelessWidget {
         sigma: sigma,
         radius: radius.topLeft.x,
         intensity: spec,
+        lens: ext.lens,
         child: inner,
       );
     }
@@ -2050,6 +2093,8 @@ class LiquidGlassSurface extends StatelessWidget {
                   borderWidth: math.max(ext.borderWidth, 0.9),
                   borderColor: ext.borderColor,
                   specularIntensity: spec,
+                  highlightAngle: ext.lens.highlightAngle,
+                  highlightWidth: ext.lens.highlightWidth,
                   dark: dark,
                 )
                 : null,

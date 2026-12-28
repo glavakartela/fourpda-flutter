@@ -817,6 +817,172 @@ class ThemeChrome {
   }
 }
 
+/// Оптические параметры преломления и блика кромки Liquid Glass (`liquid_lens.frag`
+/// и `_LiquidGlassRimPainter`). Все значения жёстко ограничены (clamp), чтобы
+/// сторонние темы не могли передать некорректные или ломающие рендер числа.
+class ThemeLens {
+  const ThemeLens({
+    this.width = defaultWidth,
+    this.strength = defaultStrength,
+    this.chromatic = defaultChromatic,
+    this.profile = defaultProfile,
+    this.highlightAngle = defaultHighlightAngle,
+    this.highlightWidth = defaultHighlightWidth,
+  });
+
+  static const double defaultWidth = 18.0;
+  static const double defaultStrength = 14.0;
+  static const double defaultChromatic = 0.08;
+  static const List<double> defaultProfile = [0.0, 0.0625, 0.25, 0.5625, 1.0];
+  static const double defaultHighlightAngle = 135.0;
+  static const double defaultHighlightWidth = 0.35;
+
+  /// Ширина преломляющей кромки в логических пикселях (`0..64`).
+  final double width;
+
+  /// Максимальное смещение преломления в логических пикселях (`0..48`).
+  final double strength;
+
+  /// Сила хроматической аберрации R/B (`0..0.5`).
+  final double chromatic;
+
+  /// Ровно 5 точек кривой профиля преломления от `0.0` (внутри) до `1.0` (край).
+  final List<double> profile;
+
+  /// Угол направления светового блика в градусах (`0..360`, CSS-конвенция:
+  /// `135°` = верхний левый → нижний правый).
+  final double highlightAngle;
+
+  /// Ширина/охват светового блика фаски (`0..1`).
+  final double highlightWidth;
+
+  /// Возвращает гарантированно безопасную копию со всеми значениями в
+  /// допустимых границах и профилем ровно из 5 конечных чисел в `[0, 1]`.
+  ThemeLens clamped() => ThemeLens(
+    width: _safeClamp(width, defaultWidth, 0.0, 64.0),
+    strength: _safeClamp(strength, defaultStrength, 0.0, 48.0),
+    chromatic: _safeClamp(chromatic, defaultChromatic, 0.0, 0.5),
+    profile: sanitizeProfile(profile),
+    highlightAngle: _normAngle(highlightAngle, defaultHighlightAngle),
+    highlightWidth: _safeClamp(highlightWidth, defaultHighlightWidth, 0.0, 1.0),
+  );
+
+  static List<double> sanitizeProfile(Object? raw) {
+    final out = List<double>.of(defaultProfile);
+    if (raw is List) {
+      final n = raw.length < 5 ? raw.length : 5;
+      for (var i = 0; i < n; i++) {
+        final v = raw[i];
+        double? d;
+        if (v is num) {
+          d = v.toDouble();
+        } else if (v is String) {
+          d = double.tryParse(v.trim());
+        }
+        if (d != null && d.isFinite) {
+          out[i] = d.clamp(0.0, 1.0);
+        }
+      }
+    }
+    return List<double>.unmodifiable(out);
+  }
+
+  static double _safeClamp(double v, double def, double min, double max) =>
+      v.isFinite ? v.clamp(min, max) : def;
+
+  static double _normAngle(double v, double def) {
+    if (!v.isFinite) return def;
+    final m = v % 360.0;
+    return m < 0 ? m + 360.0 : m;
+  }
+
+  static bool _profileEqualsDefault(List<double> p) {
+    if (p.length != 5) return false;
+    for (var i = 0; i < 5; i++) {
+      if ((p[i] - defaultProfile[i]).abs() > 1e-6) return false;
+    }
+    return true;
+  }
+
+  bool get isEmpty => toJson().isEmpty;
+
+  ThemeLens copyWith({
+    double? width,
+    double? strength,
+    double? chromatic,
+    List<double>? profile,
+    double? highlightAngle,
+    double? highlightWidth,
+  }) => ThemeLens(
+    width: _safeClamp(width ?? this.width, defaultWidth, 0.0, 64.0),
+    strength: _safeClamp(strength ?? this.strength, defaultStrength, 0.0, 48.0),
+    chromatic: _safeClamp(
+      chromatic ?? this.chromatic,
+      defaultChromatic,
+      0.0,
+      0.5,
+    ),
+    profile: sanitizeProfile(profile ?? this.profile),
+    highlightAngle: _normAngle(
+      highlightAngle ?? this.highlightAngle,
+      defaultHighlightAngle,
+    ),
+    highlightWidth: _safeClamp(
+      highlightWidth ?? this.highlightWidth,
+      defaultHighlightWidth,
+      0.0,
+      1.0,
+    ),
+  );
+
+  Map<String, Object> toJson() {
+    final c = clamped();
+    return {
+      if ((c.width - defaultWidth).abs() > 1e-6) 'width': c.width,
+      if ((c.strength - defaultStrength).abs() > 1e-6) 'strength': c.strength,
+      if ((c.chromatic - defaultChromatic).abs() > 1e-6)
+        'chromatic': c.chromatic,
+      if (!_profileEqualsDefault(c.profile)) 'profile': c.profile,
+      if ((c.highlightAngle - defaultHighlightAngle).abs() > 1e-6)
+        'highlightAngle': c.highlightAngle,
+      if ((c.highlightWidth - defaultHighlightWidth).abs() > 1e-6)
+        'highlightWidth': c.highlightWidth,
+    };
+  }
+
+  static ThemeLens fromJson(Object? j) {
+    if (j is! Map) return const ThemeLens();
+    double? rawDbl(Object? v) {
+      if (v is num) {
+        final d = v.toDouble();
+        return d.isFinite ? d : null;
+      }
+      if (v is String) {
+        final d = double.tryParse(v.trim());
+        return (d != null && d.isFinite) ? d : null;
+      }
+      return null;
+    }
+
+    final w = rawDbl(j['width']);
+    final s = rawDbl(j['strength']);
+    final ch = rawDbl(j['chromatic']);
+    final ha = rawDbl(j['highlightAngle']);
+    final hw = rawDbl(j['highlightWidth']);
+    return ThemeLens(
+      width: w != null ? w.clamp(0.0, 64.0) : defaultWidth,
+      strength: s != null ? s.clamp(0.0, 48.0) : defaultStrength,
+      chromatic: ch != null ? ch.clamp(0.0, 0.5) : defaultChromatic,
+      profile: sanitizeProfile(j['profile']),
+      highlightAngle:
+          ha != null
+              ? _normAngle(ha, defaultHighlightAngle)
+              : defaultHighlightAngle,
+      highlightWidth: hw != null ? hw.clamp(0.0, 1.0) : defaultHighlightWidth,
+    );
+  }
+}
+
 /// Полное описание темы оформления (`theme.json` или `theme.dart` внутри `.zip` или по URL).
 class AppThemePack {
   const AppThemePack({
@@ -849,6 +1015,7 @@ class AppThemePack {
     this.geometry = const ThemeGeometry(),
     this.typography = const ThemeTypography(),
     this.chrome = const ThemeChrome(),
+    this.lens = const ThemeLens(),
   });
 
   static const int schemaVersion = 2;
@@ -900,6 +1067,7 @@ class AppThemePack {
   final ThemeGeometry geometry;
   final ThemeTypography typography;
   final ThemeChrome chrome;
+  final ThemeLens lens;
 
   AppThemePack copyWith({
     String? id,
@@ -931,6 +1099,7 @@ class AppThemePack {
     ThemeGeometry? geometry,
     ThemeTypography? typography,
     ThemeChrome? chrome,
+    ThemeLens? lens,
   }) => AppThemePack(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -961,6 +1130,7 @@ class AppThemePack {
     geometry: geometry ?? this.geometry,
     typography: typography ?? this.typography,
     chrome: chrome ?? this.chrome,
+    lens: lens ?? this.lens,
   );
 
   Map<String, Object> toJson() => {
@@ -995,6 +1165,7 @@ class AppThemePack {
     if (!geometry.isEmpty) 'geometry': geometry.toJson(),
     if (!typography.isEmpty) 'typography': typography.toJson(),
     if (!chrome.isEmpty) 'chrome': chrome.toJson(),
+    if (!lens.isEmpty) 'lens': lens.toJson(),
   };
 
   String toPrettyJson() => const JsonEncoder.withIndent('  ').convert(toJson());
@@ -1041,6 +1212,8 @@ class AppThemePack {
           lines.add('    motionCurve: ThemeMotionCurve.$v,');
         } else if (e.key == 'pageTransition') {
           lines.add('    pageTransition: ThemePageTransition.$v,');
+        } else if (v is List) {
+          lines.add('    ${e.key}: [${v.join(', ')}],');
         } else if (v is String) {
           lines.add('    ${e.key}: ${q(v)},');
         } else {
@@ -1099,6 +1272,9 @@ class AppThemePack {
     }
     if (!chrome.isEmpty) {
       b.writeln('  chrome: ${fmtObj('ThemeChrome', chrome.toJson())},');
+    }
+    if (!lens.isEmpty) {
+      b.writeln('  lens: ${fmtObj('ThemeLens', lens.toJson())},');
     }
     b.writeln(');');
     return b.toString();
@@ -1227,6 +1403,7 @@ class AppThemePack {
       geometry: ThemeGeometry.fromJson(geoMap),
       typography: ThemeTypography.fromJson(typoMap),
       chrome: ThemeChrome.fromJson(chromeMap),
+      lens: ThemeLens.fromJson(raw['lens']),
     );
   }
 }
@@ -1556,7 +1733,7 @@ AppThemePack parseFlutterThemeSource(
 }) {
   final clean = _stripDartComments(source);
   final looksLikeDart = RegExp(
-    r'\b(?:FourpdaTheme|AppThemePack|ThemeData|ColorScheme|ThemePalette|ThemeGeometry|ThemeTypography|ThemeChrome|Color\s*\(|Colors\.)',
+    r'\b(?:FourpdaTheme|AppThemePack|ThemeData|ColorScheme|ThemePalette|ThemeGeometry|ThemeTypography|ThemeChrome|ThemeLens|Color\s*\(|Colors\.)',
   ).hasMatch(clean);
   if (!looksLikeDart) {
     throw const FormatException(
@@ -1578,9 +1755,17 @@ AppThemePack parseFlutterThemeSource(
       _extractDartCallBlock(clean, 'chrome') ??
       _extractDartCallBlock(clean, 'effects') ??
       _extractDartCallBlock(clean, 'motion');
+  final lensBlock = _extractDartCallBlock(clean, 'lens');
 
   var rootOnly = clean;
-  for (final b in [lightBlock, darkBlock, geoBlock, typoBlock, chromeBlock]) {
+  for (final b in [
+    lightBlock,
+    darkBlock,
+    geoBlock,
+    typoBlock,
+    chromeBlock,
+    lensBlock,
+  ]) {
     if (b != null) rootOnly = rootOnly.replaceFirst(b, '');
   }
 
@@ -1744,6 +1929,31 @@ AppThemePack parseFlutterThemeSource(
     if (v != null) chromeJson[bk] = v;
   }
 
+  final lensJson = <String, Object>{};
+  if (lensBlock != null) {
+    for (final k in const [
+      'width',
+      'strength',
+      'chromatic',
+      'highlightAngle',
+      'highlightWidth',
+    ]) {
+      final v = numProp(lensBlock, [k]);
+      if (v != null) lensJson[k] = v;
+    }
+    final profMatch = RegExp(
+      r'\bprofile\s*:\s*(?:const\s*)?\[([^\]]+)\]',
+    ).firstMatch(lensBlock);
+    if (profMatch != null) {
+      final nums = <double>[];
+      for (final part in profMatch.group(1)!.split(',')) {
+        final d = double.tryParse(part.trim());
+        if (d != null) nums.add(d);
+      }
+      if (nums.isNotEmpty) lensJson['profile'] = nums;
+    }
+  }
+
   final name =
       strProp(rootOnly, ['name'])?.trim() ??
       (fallbackId != null && fallbackId.trim().isNotEmpty
@@ -1802,6 +2012,7 @@ AppThemePack parseFlutterThemeSource(
     if (geoJson.isNotEmpty) 'geometry': geoJson,
     if (typoJson.isNotEmpty) 'typography': typoJson,
     if (chromeJson.isNotEmpty) 'chrome': chromeJson,
+    if (lensJson.isNotEmpty) 'lens': lensJson,
   };
 
   return AppThemePack.fromJson(

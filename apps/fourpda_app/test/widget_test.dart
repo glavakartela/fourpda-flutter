@@ -248,6 +248,14 @@ void main() {
               seedColor: Color(0xFF6EA8FF),
               gradientColors: [Color(0xFF0A0F1F), Color(0xFF1A2540)],
             ),
+            lens: ThemeLens(
+              width: 24.0,
+              strength: 18.0,
+              chromatic: 0.12,
+              profile: [0.0, 0.1, 0.35, 0.75, 1.0],
+              highlightAngle: 160.0,
+              highlightWidth: 0.45,
+            ),
           );
         '''),
       );
@@ -268,6 +276,12 @@ void main() {
       expect(ext.blurSigma, greaterThan(10));
       expect(ext.specularIntensity, greaterThan(0.5));
       expect(ext.ambientMotion, isTrue);
+      expect(ext.lens.width, 24.0);
+      expect(ext.lens.strength, 18.0);
+      expect(ext.lens.chromatic, 0.12);
+      expect(ext.lens.profile, [0.0, 0.1, 0.35, 0.75, 1.0]);
+      expect(ext.lens.highlightAngle, 160.0);
+      expect(ext.lens.highlightWidth, 0.45);
     },
   );
 
