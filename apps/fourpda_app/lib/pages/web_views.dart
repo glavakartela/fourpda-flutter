@@ -147,10 +147,14 @@ class ReputationPage extends StatefulWidget {
 
 enum _RepFilter { all, positive, negative }
 
+enum _RepSort { newest, oldest, plusesFirst, minusesFirst }
+
 class _ReputationPageState extends State<ReputationPage> {
   int _offset = 0;
   String _mode = 'to';
   _RepFilter _filter = _RepFilter.all;
+  _RepSort _sort = _RepSort.newest;
+  String? _scanProgress;
   late Future<WebReputationPage> _future;
   bool _started = false;
 
@@ -163,16 +167,43 @@ class _ReputationPageState extends State<ReputationPage> {
     }
   }
 
-  Future<WebReputationPage> _load() => fetchReputationPage(
-    ClientScope.webOf(context),
-    widget.memberId,
-    offset: _offset,
-    mode: _mode,
-  );
+  String get _serverOrder => _sort == _RepSort.oldest ? 'asc' : 'desc';
+
+  Future<WebReputationPage> _load() {
+    final web = ClientScope.webOf(context);
+    if (_filter == _RepFilter.all) {
+      return fetchReputationPage(
+        web,
+        widget.memberId,
+        offset: _offset,
+        mode: _mode,
+        order: _serverOrder,
+      );
+    }
+    return fetchReputationFiltered(
+      web,
+      widget.memberId,
+      positive: _filter == _RepFilter.positive,
+      mode: _mode,
+      order: _serverOrder,
+      startPage: _offset ~/ 100 + 1,
+      maxPages: 10,
+      onProgress: (scanned, total) {
+        if (mounted && total > 1) {
+          setState(() {
+            _scanProgress = 'Поиск по страницам: $scanned из $total…';
+          });
+        }
+      },
+    ).whenComplete(() {
+      if (mounted) setState(() => _scanProgress = null);
+    });
+  }
 
   void _goto(int page) {
     setState(() {
       _offset = (page < 1 ? 0 : page - 1) * 100;
+      _scanProgress = null;
       _future = _load();
     });
   }
@@ -182,7 +213,31 @@ class _ReputationPageState extends State<ReputationPage> {
     setState(() {
       _mode = mode;
       _offset = 0;
+      _scanProgress = null;
       _future = _load();
+    });
+  }
+
+  void _setFilter(_RepFilter next) {
+    if (_filter == next) return;
+    setState(() {
+      _filter = next;
+      _offset = 0;
+      _scanProgress = null;
+      _future = _load();
+    });
+  }
+
+  void _setSort(_RepSort next) {
+    if (_sort == next) return;
+    final needsReload = (_sort == _RepSort.oldest) != (next == _RepSort.oldest);
+    setState(() {
+      _sort = next;
+      if (needsReload) {
+        _offset = 0;
+        _scanProgress = null;
+        _future = _load();
+      }
     });
   }
 
@@ -202,6 +257,24 @@ class _ReputationPageState extends State<ReputationPage> {
       positive: positive,
     );
     if (ok && mounted) _reload();
+  }
+
+  List<WebReputationEntry> _applySort(List<WebReputationEntry> src) {
+    final list = [...src];
+    if (_sort == _RepSort.plusesFirst) {
+      list.sort((a, b) {
+        final av = a.isPositive == true ? 0 : (a.isPositive == false ? 2 : 1);
+        final bv = b.isPositive == true ? 0 : (b.isPositive == false ? 2 : 1);
+        return av.compareTo(bv);
+      });
+    } else if (_sort == _RepSort.minusesFirst) {
+      list.sort((a, b) {
+        final av = a.isPositive == false ? 0 : (a.isPositive == true ? 2 : 1);
+        final bv = b.isPositive == false ? 0 : (b.isPositive == true ? 2 : 1);
+        return av.compareTo(bv);
+      });
+    }
+    return list;
   }
 
   @override
@@ -232,6 +305,31 @@ class _ReputationPageState extends State<ReputationPage> {
               onPressed: () => _vote(false),
             ),
           ],
+          PopupMenuButton<_RepSort>(
+            tooltip: 'Сортировка',
+            icon: const Icon(Icons.sort),
+            initialValue: _sort,
+            onSelected: _setSort,
+            itemBuilder:
+                (_) => const [
+                  PopupMenuItem(
+                    value: _RepSort.newest,
+                    child: Text('Сначала новые'),
+                  ),
+                  PopupMenuItem(
+                    value: _RepSort.oldest,
+                    child: Text('Сначала старые'),
+                  ),
+                  PopupMenuItem(
+                    value: _RepSort.plusesFirst,
+                    child: Text('Сначала плюсы (+)'),
+                  ),
+                  PopupMenuItem(
+                    value: _RepSort.minusesFirst,
+                    child: Text('Сначала минусы (-)'),
+                  ),
+                ],
+          ),
           IconButton(
             tooltip: tr('refresh'),
             icon: const Icon(Icons.refresh),
@@ -254,20 +352,31 @@ class _ReputationPageState extends State<ReputationPage> {
         future: _future,
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CircularProgressIndicator(),
+                  if (_scanProgress != null) ...[
+                    const SizedBox(height: 12),
+                    Text(_scanProgress!),
+                  ],
+                ],
+              ),
+            );
           }
           if (snap.hasError) {
             return ErrorView(error: snap.error!, onRetry: _reload);
           }
           final p = snap.data!;
           final cs = Theme.of(context).colorScheme;
-          final filtered = switch (_filter) {
+          final filtered = _applySort(switch (_filter) {
             _RepFilter.all => p.entries,
             _RepFilter.positive =>
               p.entries.where((e) => e.isPositive == true).toList(),
             _RepFilter.negative =>
               p.entries.where((e) => e.isPositive == false).toList(),
-          };
+          });
           final pos = p.positiveCount;
           final neg = p.negativeCount;
           final net = pos - neg;
@@ -310,8 +419,7 @@ class _ReputationPageState extends State<ReputationPage> {
                           label: Text(
                             '${tr('rep_all')} (${net >= 0 ? '+$net' : '$net'})',
                           ),
-                          onSelected:
-                              (_) => setState(() => _filter = _RepFilter.all),
+                          onSelected: (_) => _setFilter(_RepFilter.all),
                         ),
                         FilterChip(
                           selected: _filter == _RepFilter.positive,
@@ -327,9 +435,7 @@ class _ReputationPageState extends State<ReputationPage> {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          onSelected:
-                              (_) =>
-                                  setState(() => _filter = _RepFilter.positive),
+                          onSelected: (_) => _setFilter(_RepFilter.positive),
                         ),
                         FilterChip(
                           selected: _filter == _RepFilter.negative,
@@ -345,9 +451,7 @@ class _ReputationPageState extends State<ReputationPage> {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          onSelected:
-                              (_) =>
-                                  setState(() => _filter = _RepFilter.negative),
+                          onSelected: (_) => _setFilter(_RepFilter.negative),
                         ),
                       ],
                     ),
@@ -358,11 +462,28 @@ class _ReputationPageState extends State<ReputationPage> {
                 child:
                     filtered.isEmpty
                         ? Center(
-                          child: Text(
-                            tr('nothing_found'),
-                            style: Theme.of(
-                              context,
-                            ).textTheme.bodyMedium?.copyWith(color: cs.outline),
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  tr('nothing_found'),
+                                  style: Theme.of(context).textTheme.bodyMedium
+                                      ?.copyWith(color: cs.outline),
+                                ),
+                                if (_filter != _RepFilter.all &&
+                                    p.page + 10 <= p.totalPages) ...[
+                                  const SizedBox(height: 12),
+                                  FilledButton.tonal(
+                                    onPressed: () => _goto(p.page + 10),
+                                    child: const Text(
+                                      'Искать дальше по страницам',
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
                         )
                         : RefreshIndicator(

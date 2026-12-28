@@ -2512,6 +2512,104 @@ Future<void> main() async {
     );
   });
 
+  test('темы оформления: JSON, ZIP-распаковка и резолвер GitHub URL', () async {
+    Uint8List buildZip(Map<String, Uint8List> files) {
+      final out = BytesBuilder();
+      final cd = BytesBuilder();
+      var count = 0;
+      for (final e in files.entries) {
+        final nameBytes = utf8.encode(e.key);
+        final raw = e.value;
+        final comp = Uint8List.fromList(ZLibEncoder(raw: true).convert(raw));
+        final offset = out.length;
+
+        final lh = ByteData(30);
+        lh.setUint32(0, 0x04034b50, Endian.little);
+        lh.setUint16(4, 20, Endian.little);
+        lh.setUint16(8, 8, Endian.little);
+        lh.setUint32(18, comp.length, Endian.little);
+        lh.setUint32(22, raw.length, Endian.little);
+        lh.setUint16(26, nameBytes.length, Endian.little);
+        out
+          ..add(lh.buffer.asUint8List())
+          ..add(nameBytes)
+          ..add(comp);
+
+        final ce = ByteData(46);
+        ce.setUint32(0, 0x02014b50, Endian.little);
+        ce.setUint16(4, 20, Endian.little);
+        ce.setUint16(6, 20, Endian.little);
+        ce.setUint16(10, 8, Endian.little);
+        ce.setUint32(20, comp.length, Endian.little);
+        ce.setUint32(24, raw.length, Endian.little);
+        ce.setUint16(28, nameBytes.length, Endian.little);
+        ce.setUint32(42, offset, Endian.little);
+        cd
+          ..add(ce.buffer.asUint8List())
+          ..add(nameBytes);
+        count++;
+      }
+      final cdOffset = out.length;
+      final cdBytes = cd.toBytes();
+      out.add(cdBytes);
+      final eocd = ByteData(22);
+      eocd.setUint32(0, 0x06054b50, Endian.little);
+      eocd.setUint16(8, count, Endian.little);
+      eocd.setUint16(10, count, Endian.little);
+      eocd.setUint32(12, cdBytes.length, Endian.little);
+      eocd.setUint32(16, cdOffset, Endian.little);
+      out.add(eocd.buffer.asUint8List());
+      return out.toBytes();
+    }
+
+    final themeJson = jsonEncode({
+      'id': 'rust_liquid',
+      'name': 'Rust Liquid Glass',
+      'author': 'tester',
+      'effect': 'liquidGlass',
+      'blurSigma': 22,
+      'surfaceOpacity': 0.25,
+      'borderRadius': 24,
+      'floatingDock': true,
+      'backgroundImage': 'bg.png',
+      'dark': {
+        'seedColor': '#6EA8FF',
+        'gradientColors': ['#0A0F1F', '#1B2D52'],
+      },
+    });
+    final fakePng = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4]);
+    final zip = buildZip({
+      'rust-liquid-main/theme.json': Uint8List.fromList(utf8.encode(themeJson)),
+      'rust-liquid-main/bg.png': fakePng,
+    });
+
+    final extracted = parseThemeZip(
+      zip,
+      sourceUrl: 'https://github.com/user/rust-liquid',
+    );
+    expectEq(extracted.pack.id, 'rust_liquid');
+    expectEq(extracted.pack.effect, ThemeEffect.liquidGlass);
+    expectEq(extracted.pack.blurSigma, 22.0);
+    expectEq(extracted.pack.dark.gradientColors.length, 2);
+    expectEq(extracted.backgroundBytes?.length, fakePng.length);
+    expectEq(extracted.backgroundExt, 'png');
+
+    final ghUrls = resolveThemeDownloadCandidates(
+      'https://github.com/user/liquid-glass-theme',
+    );
+    expect(
+      ghUrls.first.endsWith('/archive/refs/heads/main.zip'),
+      'GitHub repo резолвится в main.zip',
+    );
+    final blobUrls = resolveThemeDownloadCandidates(
+      'https://github.com/user/repo/blob/main/theme.json',
+    );
+    expectEq(
+      blobUrls.single,
+      'https://raw.githubusercontent.com/user/repo/main/theme.json',
+    );
+  });
+
   var failed = 0;
   for (final (name, body) in _tests) {
     try {

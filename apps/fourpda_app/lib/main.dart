@@ -13,7 +13,9 @@ import 'pages/forum.dart';
 import 'pages/news.dart';
 import 'pages/profile.dart';
 import 'pages/search.dart';
+import 'pages/themes.dart';
 import 'pages/topic.dart';
+import 'theme_engine.dart';
 import 'translator.dart';
 
 Future<void> main() async {
@@ -21,6 +23,7 @@ Future<void> main() async {
   await initLocalStore();
   LocalFavorites.instance.load();
   DownloadManager.instance.load();
+  await ThemeManager.instance.load();
   runApp(const FourpdaApp());
 }
 
@@ -188,27 +191,18 @@ class _FourpdaAppState extends State<FourpdaApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: AppL10n.instance,
+      listenable: Listenable.merge([AppL10n.instance, ThemeManager.instance]),
       builder: (context, _) {
         return ValueListenableBuilder<AppLayout>(
           valueListenable: layout,
           builder: (context, l, _) {
-            final seed = Color(l.seedColorArgb);
+            final tm = ThemeManager.instance;
             return MaterialApp(
               title: '4PDA',
               debugShowCheckedModeBanner: false,
               themeMode: _mode(l.theme),
-              theme: ThemeData(
-                useMaterial3: true,
-                colorScheme: ColorScheme.fromSeed(seedColor: seed),
-              ),
-              darkTheme: ThemeData(
-                useMaterial3: true,
-                colorScheme: ColorScheme.fromSeed(
-                  seedColor: seed,
-                  brightness: Brightness.dark,
-                ),
-              ),
+              theme: tm.buildTheme(Brightness.light, l),
+              darkTheme: tm.buildTheme(Brightness.dark, l),
               builder:
                   (context, child) => ClientScope(
                     client: session?.client,
@@ -217,7 +211,7 @@ class _FourpdaAppState extends State<FourpdaApp> with WidgetsBindingObserver {
                       data: MediaQuery.of(
                         context,
                       ).copyWith(textScaler: TextScaler.linear(l.scale)),
-                      child: child!,
+                      child: ThemeBackdropCanvas(child: child!),
                     ),
                   ),
               home:
@@ -784,21 +778,24 @@ class _HomeShellState extends State<HomeShell> {
                   );
 
                   if (p.vertical) {
-                    final rail = NavigationRail(
-                      selectedIndex: index,
-                      onDestinationSelected: select,
-                      labelType:
-                          p.showLabels
-                              ? NavigationRailLabelType.all
-                              : NavigationRailLabelType.none,
-                      destinations: [
-                        for (final it in items)
-                          NavigationRailDestination(
-                            icon: icon(it, false),
-                            selectedIcon: icon(it, true),
-                            label: Text(label(it)),
-                          ),
-                      ],
+                    final rail = GlassDockFrame(
+                      vertical: true,
+                      child: NavigationRail(
+                        selectedIndex: index,
+                        onDestinationSelected: select,
+                        labelType:
+                            p.showLabels
+                                ? NavigationRailLabelType.all
+                                : NavigationRailLabelType.none,
+                        destinations: [
+                          for (final it in items)
+                            NavigationRailDestination(
+                              icon: icon(it, false),
+                              selectedIcon: icon(it, true),
+                              label: Text(label(it)),
+                            ),
+                        ],
+                      ),
                     );
                     const divider = VerticalDivider(width: 1);
                     return Row(
@@ -808,22 +805,24 @@ class _HomeShellState extends State<HomeShell> {
                               : [body, divider, rail],
                     );
                   }
-                  final bar = NavigationBar(
-                    selectedIndex: index,
-                    onDestinationSelected: select,
-                    labelBehavior:
-                        p.showLabels
-                            ? NavigationDestinationLabelBehavior.alwaysShow
-                            : NavigationDestinationLabelBehavior
-                                .onlyShowSelected,
-                    destinations: [
-                      for (final it in items)
-                        NavigationDestination(
-                          icon: icon(it, false),
-                          selectedIcon: icon(it, true),
-                          label: label(it),
-                        ),
-                    ],
+                  final bar = GlassDockFrame(
+                    child: NavigationBar(
+                      selectedIndex: index,
+                      onDestinationSelected: select,
+                      labelBehavior:
+                          p.showLabels
+                              ? NavigationDestinationLabelBehavior.alwaysShow
+                              : NavigationDestinationLabelBehavior
+                                  .onlyShowSelected,
+                      destinations: [
+                        for (final it in items)
+                          NavigationDestination(
+                            icon: icon(it, false),
+                            selectedIcon: icon(it, true),
+                            label: label(it),
+                          ),
+                      ],
+                    ),
                   );
                   return Column(
                     children:
@@ -1545,7 +1544,37 @@ class SettingsPage extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
+              ListenableBuilder(
+                listenable: ThemeManager.instance,
+                builder: (context, _) {
+                  final pack = ThemeManager.instance.effectivePack;
+                  return Card(
+                    margin: EdgeInsets.zero,
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      leading: Icon(
+                        pack.effect == ThemeEffect.liquidGlass
+                            ? Icons.blur_on
+                            : Icons.palette_outlined,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      title: const Text('Темы и кастомизация'),
+                      subtitle: Text(
+                        '${pack.name} · Liquid Glass, .zip и GitHub темы',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap:
+                          () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => ThemesStudioPage(layout: layout),
+                            ),
+                          ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
               Text(
                 tr('dock_position'),
                 style: Theme.of(context).textTheme.titleMedium,
@@ -1614,7 +1643,14 @@ class SettingsPage extends StatelessWidget {
                 children: [
                   for (final c in _seeds)
                     GestureDetector(
-                      onTap: () => layout.value = l.copyWith(seedColorArgb: c),
+                      onTap: () {
+                        layout.value = l.copyWith(seedColorArgb: c);
+                        ThemeManager.instance.updateOverrides(
+                          ThemeManager.instance.overrides.copyWith(
+                            customSeedArgb: c,
+                          ),
+                        );
+                      },
                       child: CircleAvatar(
                         backgroundColor: Color(c),
                         child:

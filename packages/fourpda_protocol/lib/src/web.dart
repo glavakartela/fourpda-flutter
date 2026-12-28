@@ -1460,11 +1460,13 @@ Future<WebReputationPage> fetchReputationPage(
   int memberId, {
   int offset = 0,
   String mode = 'to',
+  String order = 'desc',
 }) async {
   final buf = StringBuffer(
     'https://4pda.to/forum/index.php?act=rep&view=history&mid=$memberId',
   );
   if (mode == 'from') buf.write('&mode=from');
+  if (order == 'asc') buf.write('&order=asc');
   if (offset > 0) buf.write('&st=$offset');
   final page = await fetchWebPage(s, buf.toString());
   if (page.status != 200) {
@@ -1478,9 +1480,83 @@ Future<WebReputationPage> fetchReputationPage(
   final parsed = WebReputationPage.parse(page.html, offset: offset, mode: mode);
   if (parsed == null) {
     final err = extractSiteErrorMessage(page.html);
-    throw WebSiteException(err ?? 'Не удалось разобрать историю репутации');
+    if (err != null) throw WebSiteException(err, statusCode: page.status);
+    return WebReputationPage(
+      title: 'Репутация',
+      offset: offset,
+      pageSize: 100,
+      totalPages: 1,
+      entries: const [],
+      positiveTotal: 0,
+      negativeTotal: 0,
+      mode: mode,
+    );
   }
   return parsed;
+}
+
+/// Поиск только плюсов (`positive: true`) или только минусов (`positive: false`)
+/// по нескольким страницам истории репутации (4PDA не фильтрует +/- на сервере).
+Future<WebReputationPage> fetchReputationFiltered(
+  WebSession? s,
+  int memberId, {
+  required bool positive,
+  String mode = 'to',
+  String order = 'desc',
+  int startPage = 1,
+  int maxPages = 10,
+  void Function(int scanned, int total)? onProgress,
+}) async {
+  final first = await fetchReputationPage(
+    s,
+    memberId,
+    offset: (startPage - 1) * 100,
+    mode: mode,
+    order: order,
+  );
+  final matched = <WebReputationEntry>[
+    for (final e in first.entries)
+      if (e.isPositive == positive) e,
+  ];
+  final targetTotal = positive ? first.positiveTotal : first.negativeTotal;
+  final pagesToScan = (first.totalPages - startPage + 1).clamp(1, maxPages);
+  onProgress?.call(1, pagesToScan);
+
+  var scanned = 1;
+  var curPage = startPage + 1;
+  while (scanned < pagesToScan &&
+      curPage <= first.totalPages &&
+      matched.length < 100 &&
+      (targetTotal == null || matched.length < targetTotal)) {
+    try {
+      final next = await fetchReputationPage(
+        s,
+        memberId,
+        offset: (curPage - 1) * 100,
+        mode: mode,
+        order: order,
+      );
+      for (final e in next.entries) {
+        if (e.isPositive == positive) matched.add(e);
+      }
+      scanned++;
+      curPage++;
+      onProgress?.call(scanned, pagesToScan);
+    } catch (_) {
+      break;
+    }
+  }
+
+  return WebReputationPage(
+    title: first.title,
+    offset: (startPage - 1) * 100,
+    pageSize: first.pageSize,
+    totalPages: first.totalPages,
+    entries: matched,
+    positiveTotal: first.positiveTotal,
+    negativeTotal: first.negativeTotal,
+    mode: mode,
+  );
 }
 
 /// Поднять ([positive] = true) или понизить ([positive] = false) репутацию
@@ -1508,10 +1584,18 @@ Future<String> voteReputation({
   final voteType = positive ? 'add' : 'minus';
   final postQuery = (postId != null && postId > 0) ? '&p=$postId' : '';
 
-  // 1. Загружаем окно голосования, чтобы проверить права и получить скрытые поля формы (`auth_key` и т. д.).
+  // 1. Загружаем окно голосования (`view=win_add|win_minus`), чтобы проверить
+  // права и получить скрытые поля формы (`auth_key` и т. д.).
   final winUrl =
-      'https://4pda.to/forum/index.php?act=rep&type=$winType&mid=$memberId$postQuery';
-  final winPage = await fetchWebPage(session, winUrl, timeout: timeout);
+      'https://4pda.to/forum/index.php?act=rep&view=$winType&mid=$memberId$postQuery';
+  var winPage = await fetchWebPage(session, winUrl, timeout: timeout);
+  if (winPage.status != 200) {
+    winPage = await fetchWebPage(
+      session,
+      'https://4pda.to/forum/index.php?act=rep&type=$winType&mid=$memberId$postQuery',
+      timeout: timeout,
+    );
+  }
   final winErr = extractSiteErrorMessage(winPage.html);
   if (winErr != null) {
     throw WebSiteException(

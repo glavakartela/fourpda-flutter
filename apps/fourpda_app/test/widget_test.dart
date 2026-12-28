@@ -15,6 +15,7 @@ import 'package:fourpda_app/downloads.dart';
 import 'package:fourpda_app/l10n.dart';
 import 'package:fourpda_app/main.dart';
 import 'package:fourpda_app/pages/news.dart';
+import 'package:fourpda_app/theme_engine.dart';
 
 class _FakeTransport implements Transport {
   final _in = StreamController<Uint8List>();
@@ -223,5 +224,24 @@ void main() {
     expect(find.text('update_v2.apk'), findsNWidgets(2));
     expect(find.text('Загрузки'), findsAtLeastNWidgets(2));
     await tester.runAsync(() => DownloadManager.instance.clearHistory());
+  });
+
+  testWidgets('движок тем переключает Liquid Glass и строит ThemeData', (
+    tester,
+  ) async {
+    await tester.runAsync(
+      () => ThemeManager.instance.selectTheme('liquid_glass'),
+    );
+    final td = ThemeManager.instance.buildTheme(
+      Brightness.dark,
+      const AppLayout(),
+    );
+    final ext = td.extension<FourpdaThemeExt>()!;
+    expect(ext.isGlass, isTrue);
+    expect(ext.floatingDock, isTrue);
+    expect(ext.blurSigma, greaterThan(10));
+    await tester.runAsync(
+      () => ThemeManager.instance.selectTheme('default_indigo'),
+    );
   });
 }

@@ -1,0 +1,767 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:fourpda_protocol/fourpda_protocol.dart';
+
+import '../common.dart';
+import '../l10n.dart';
+import '../theme_engine.dart';
+
+const List<int> _extendedSeeds = [
+  0xFF4355B9, // 4PDA Indigo
+  0xFF2962FF, // Electric Blue
+  0xFF00838F, // Cyan Teal
+  0xFF006A60, // Emerald
+  0xFF2E7D32, // Forest Green
+  0xFF7B1FA2, // Deep Purple
+  0xFFD81B60, // Sakura Rose
+  0xFFC62828, // Crimson
+  0xFFE65100, // Sunset Orange
+  0xFF8B5000, // Amber Gold
+  0xFF546E7A, // Nord Slate
+  0xFF37474F, // Graphite
+];
+
+/// Студия тем и расширенной кастомизации:
+/// - встроенные темы (включая Liquid Glass, AMOLED Black, Sakura Glass, Nord);
+/// - импорт пользовательских тем из `.zip` архива (с поиском в Загрузках)
+///   или по ссылке на GitHub / сайт;
+/// - импорт/экспорт `theme.json`;
+/// - тонкая настройка Liquid Glass (размытие, прозрачность, скругление,
+///   обводка, плавающий док, плотность постов и произвольный HEX-цвет).
+class ThemesStudioPage extends StatefulWidget {
+  const ThemesStudioPage({super.key, required this.layout});
+  final ValueNotifier<AppLayout> layout;
+
+  @override
+  State<ThemesStudioPage> createState() => _ThemesStudioPageState();
+}
+
+class _ThemesStudioPageState extends State<ThemesStudioPage> {
+  bool _importing = false;
+
+  Future<void> _importFromUrlDialog() async {
+    final ctrl = TextEditingController();
+    final url = await showDialog<String>(
+      context: context,
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('Импорт темы по ссылке / GitHub'),
+            content: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Вставьте ссылку на репозиторий GitHub, прямой .zip архив темы или theme.json:',
+                    style: Theme.of(ctx).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: ctrl,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'URL темы',
+                      hintText: 'https://github.com/user/liquid-glass-theme',
+                    ),
+                    onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(tr('cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+                child: const Text('Установить'),
+              ),
+            ],
+          ),
+    );
+    ctrl.dispose();
+    if (url == null || url.isEmpty) return;
+
+    setState(() => _importing = true);
+    try {
+      final pack = await ThemeManager.instance.importFromUrl(url);
+      if (mounted) snack(context, 'Тема «${pack.name}» установлена');
+    } catch (e) {
+      if (mounted) snack(context, formatUserError(e));
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  Future<void> _importFromZipDialog() async {
+    final localFiles = await ThemeManager.instance.findLocalThemeFiles();
+    if (!mounted) return;
+    final pathCtrl = TextEditingController();
+
+    final pickedPath = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) {
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(ctx).viewInsets.bottom,
+          ),
+          child: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Импорт темы из .zip или .json',
+                    style: Theme.of(ctx).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: pathCtrl,
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            labelText: 'Путь к .zip / theme.json',
+                            hintText: '/storage/emulated/0/Download/theme.zip',
+                          ),
+                          onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed:
+                            () => Navigator.of(ctx).pop(pathCtrl.text.trim()),
+                        child: const Text('Открыть'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (localFiles.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                        'Положите .zip архив темы в папку Загрузки (Downloads) или введите путь вручную.',
+                        style: Theme.of(ctx).textTheme.bodySmall,
+                      ),
+                    )
+                  else ...[
+                    Text(
+                      'Найденные файлы в Загрузках (${localFiles.length}):',
+                      style: Theme.of(ctx).textTheme.labelMedium,
+                    ),
+                    const SizedBox(height: 6),
+                    for (final File f in localFiles.take(12))
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          f.path.toLowerCase().endsWith('.zip')
+                              ? Icons.folder_zip_outlined
+                              : Icons.data_object,
+                        ),
+                        title: Text(
+                          f.uri.pathSegments.last,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          f.parent.path,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(ctx).textTheme.labelSmall,
+                        ),
+                        onTap: () => Navigator.of(ctx).pop(f.path),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    pathCtrl.dispose();
+    if (pickedPath == null || pickedPath.isEmpty) return;
+
+    setState(() => _importing = true);
+    try {
+      final pack = await ThemeManager.instance.importFromFile(pickedPath);
+      if (mounted) snack(context, 'Тема «${pack.name}» установлена');
+    } catch (e) {
+      if (mounted) snack(context, formatUserError(e));
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  Future<void> _jsonImportExportDialog() async {
+    final currentJson = ThemeManager.instance.effectivePack.toPrettyJson();
+    final ctrl = TextEditingController(text: currentJson);
+    final action = await showDialog<String>(
+      context: context,
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('JSON темы (экспорт / импорт)'),
+            content: SizedBox(
+              width: 480,
+              child: TextField(
+                controller: ctrl,
+                minLines: 8,
+                maxLines: 14,
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  hintText: 'Вставьте theme.json или скопируйте текущую тему',
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(tr('cancel')),
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.copy, size: 16),
+                label: const Text('Копировать'),
+                onPressed: () {
+                  copyText(ctx, ctrl.text, 'theme.json скопирован');
+                },
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop('import'),
+                child: const Text('Применить JSON'),
+              ),
+            ],
+          ),
+    );
+    final text = ctrl.text.trim();
+    ctrl.dispose();
+    if (action != 'import' || text.isEmpty) return;
+
+    setState(() => _importing = true);
+    try {
+      final pack = await ThemeManager.instance.importFromJsonString(text);
+      if (mounted) snack(context, 'Тема «${pack.name}» применена');
+    } catch (e) {
+      if (mounted) snack(context, formatUserError(e));
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  Future<void> _customHexColorDialog() async {
+    final cur =
+        ThemeManager.instance.overrides.customSeedArgb ??
+        widget.layout.value.seedColorArgb;
+    final hex = (cur & 0xFFFFFF)
+        .toRadixString(16)
+        .toUpperCase()
+        .padLeft(6, '0');
+    final ctrl = TextEditingController(text: '#$hex');
+    final picked = await showDialog<int>(
+      context: context,
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('Свой HEX-цвет'),
+            content: TextField(
+              controller: ctrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Цвет (#RRGGBB)',
+                hintText: '#4355B9',
+              ),
+              onSubmitted:
+                  (v) => Navigator.of(ctx).pop(parseThemeColor(v.trim())),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(tr('cancel')),
+              ),
+              FilledButton(
+                onPressed:
+                    () => Navigator.of(
+                      ctx,
+                    ).pop(parseThemeColor(ctrl.text.trim())),
+                child: Text(tr('save')),
+              ),
+            ],
+          ),
+    );
+    ctrl.dispose();
+    if (picked != null) {
+      ThemeManager.instance.updateOverrides(
+        ThemeManager.instance.overrides.copyWith(customSeedArgb: picked),
+      );
+      widget.layout.value = widget.layout.value.copyWith(seedColorArgb: picked);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: ThemeManager.instance,
+      builder: (context, _) {
+        final tm = ThemeManager.instance;
+        final eff = tm.effectivePack;
+        final ov = tm.overrides;
+        final isGlass = eff.effect == ThemeEffect.liquidGlass;
+        final t = Theme.of(context);
+        final cs = t.colorScheme;
+
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Темы и кастомизация'),
+            actions: [
+              if (!ov.isEmpty)
+                IconButton(
+                  tooltip: 'Сбросить правки темы',
+                  icon: const Icon(Icons.restore),
+                  onPressed: () {
+                    tm.resetOverrides();
+                    snack(context, 'Правки темы сброшены');
+                  },
+                ),
+            ],
+          ),
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (_importing) const LinearProgressIndicator(),
+              // 1. Кнопки импорта пользовательских тем (.zip / GitHub / JSON)
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _importing ? null : _importFromZipDialog,
+                    icon: const Icon(Icons.folder_zip_outlined, size: 18),
+                    label: const Text('Из .zip архива'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: _importing ? null : _importFromUrlDialog,
+                    icon: const Icon(Icons.link, size: 18),
+                    label: const Text('GitHub / URL'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _importing ? null : _jsonImportExportDialog,
+                    icon: const Icon(Icons.code, size: 18),
+                    label: const Text('JSON / Экспорт'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              // 2. Установленные пользовательские темы
+              if (tm.customThemes.isNotEmpty) ...[
+                Text('Установленные темы', style: t.textTheme.titleMedium),
+                const SizedBox(height: 8),
+                for (final rec in tm.customThemes)
+                  _ThemePackCard(
+                    pack: rec.pack,
+                    selected: tm.activeId == rec.pack.id,
+                    onSelect: () => tm.selectTheme(rec.pack.id),
+                    onDelete: () => tm.deleteCustomTheme(rec.pack.id),
+                  ),
+                const SizedBox(height: 12),
+              ],
+
+              // 3. Встроенные пресеты (Liquid Glass, AMOLED, Sakura Glass, Nord, Emerald)
+              Text('Встроенные темы', style: t.textTheme.titleMedium),
+              const SizedBox(height: 8),
+              for (final pack in builtInThemePacks)
+                _ThemePackCard(
+                  pack: pack,
+                  selected: tm.activeId == pack.id,
+                  onSelect: () => tm.selectTheme(pack.id),
+                ),
+
+              const SizedBox(height: 20),
+
+              // 4. Тонкая настройка визуальных эффектов (Liquid Glass, углы, обводки, цвета)
+              Text('Тонкая настройка', style: t.textTheme.titleMedium),
+              const SizedBox(height: 8),
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        secondary: const Icon(Icons.blur_on),
+                        title: const Text('Эффект Liquid Glass'),
+                        subtitle: const Text(
+                          'Полупрозрачные карточки, размытие BackdropFilter и стеклянные грани',
+                        ),
+                        value: isGlass,
+                        onChanged:
+                            (v) => tm.updateOverrides(
+                              ov.copyWith(
+                                liquidGlass: v,
+                                blurSigma: v ? (ov.blurSigma ?? 20.0) : 0.0,
+                                surfaceOpacity:
+                                    v ? (ov.surfaceOpacity ?? 0.25) : 1.0,
+                                floatingDock: v,
+                              ),
+                            ),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        secondary: const Icon(Icons.dock_outlined),
+                        title: const Text('Плавающая панель навигации'),
+                        subtitle: const Text(
+                          'Закруглённая капсула дока с отступами от краёв',
+                        ),
+                        value: eff.floatingDock,
+                        onChanged:
+                            (v) => tm.updateOverrides(
+                              ov.copyWith(floatingDock: v),
+                            ),
+                      ),
+                      const Divider(),
+                      if (isGlass) ...[
+                        _SliderRow(
+                          label: 'Размытие стекла (Blur)',
+                          valueLabel: '${eff.blurSigma.round()} px',
+                          value: eff.blurSigma.clamp(0, 30),
+                          min: 0,
+                          max: 30,
+                          divisions: 15,
+                          onChanged:
+                              (v) =>
+                                  tm.updateOverrides(ov.copyWith(blurSigma: v)),
+                        ),
+                      ],
+                      _SliderRow(
+                        label: 'Непрозрачность карточек',
+                        valueLabel: '${(eff.surfaceOpacity * 100).round()}%',
+                        value: eff.surfaceOpacity.clamp(0.15, 1.0),
+                        min: 0.15,
+                        max: 1.0,
+                        divisions: 17,
+                        onChanged:
+                            (v) => tm.updateOverrides(
+                              ov.copyWith(surfaceOpacity: v),
+                            ),
+                      ),
+                      _SliderRow(
+                        label: 'Скругление углов',
+                        valueLabel: '${eff.borderRadius.round()} px',
+                        value: eff.borderRadius.clamp(0, 28),
+                        min: 0,
+                        max: 28,
+                        divisions: 14,
+                        onChanged:
+                            (v) => tm.updateOverrides(
+                              ov.copyWith(borderRadius: v),
+                            ),
+                      ),
+                      _SliderRow(
+                        label: 'Толщина обводки',
+                        valueLabel: eff.borderWidth.toStringAsFixed(1),
+                        value: eff.borderWidth.clamp(0, 2.5),
+                        min: 0,
+                        max: 2.5,
+                        divisions: 10,
+                        onChanged:
+                            (v) =>
+                                tm.updateOverrides(ov.copyWith(borderWidth: v)),
+                      ),
+                      _SliderRow(
+                        label: 'Плотность постов',
+                        valueLabel:
+                            eff.postDensity < 0.9
+                                ? 'Компактно'
+                                : eff.postDensity > 1.1
+                                ? 'Свободно'
+                                : 'Стандартно',
+                        value: eff.postDensity.clamp(0.75, 1.35),
+                        min: 0.75,
+                        max: 1.35,
+                        divisions: 6,
+                        onChanged:
+                            (v) =>
+                                tm.updateOverrides(ov.copyWith(postDensity: v)),
+                      ),
+                      const Divider(),
+                      Text('Акцентный цвет', style: t.textTheme.titleSmall),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          for (final c in _extendedSeeds)
+                            GestureDetector(
+                              onTap: () {
+                                tm.updateOverrides(
+                                  ov.copyWith(customSeedArgb: c),
+                                );
+                                widget.layout.value = widget.layout.value
+                                    .copyWith(seedColorArgb: c);
+                              },
+                              child: CircleAvatar(
+                                radius: 17,
+                                backgroundColor: Color(c),
+                                child:
+                                    (ov.customSeedArgb ??
+                                                eff.dark.seedColor ??
+                                                widget
+                                                    .layout
+                                                    .value
+                                                    .seedColorArgb) ==
+                                            c
+                                        ? const Icon(
+                                          Icons.check,
+                                          size: 18,
+                                          color: Colors.white,
+                                        )
+                                        : null,
+                              ),
+                            ),
+                          ActionChip(
+                            avatar: Icon(
+                              Icons.colorize,
+                              size: 16,
+                              color: cs.primary,
+                            ),
+                            label: const Text('#HEX'),
+                            onPressed: _customHexColorDialog,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(
+                    'Формат тем: создайте .zip с файлом theme.json (опционально bg.png/jpg и font.ttf) вручную или генератором на Rust/Python и загрузите на GitHub — клиент умеет импортировать прямо по ссылке на репозиторий!',
+                    style: t.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SliderRow extends StatelessWidget {
+  const _SliderRow({
+    required this.label,
+    required this.valueLabel,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.divisions,
+    required this.onChanged,
+  });
+
+  final String label, valueLabel;
+  final double value, min, max;
+  final int divisions;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(label, style: t.textTheme.bodyMedium)),
+            Text(
+              valueLabel,
+              style: t.textTheme.labelMedium?.copyWith(
+                color: t.colorScheme.primary,
+              ),
+            ),
+          ],
+        ),
+        Slider(
+          value: value,
+          min: min,
+          max: max,
+          divisions: divisions,
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+}
+
+class _ThemePackCard extends StatelessWidget {
+  const _ThemePackCard({
+    required this.pack,
+    required this.selected,
+    required this.onSelect,
+    this.onDelete,
+  });
+
+  final AppThemePack pack;
+  final bool selected;
+  final VoidCallback onSelect;
+  final VoidCallback? onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    final dark = t.brightness == Brightness.dark;
+    final pal = dark ? pack.dark : pack.light;
+    final seed = Color(pal.seedColor ?? 0xFF4355B9);
+    final grad = [for (final c in pal.gradientColors) Color(c)];
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color:
+              selected ? cs.primary : cs.outlineVariant.withValues(alpha: 0.4),
+          width: selected ? 2.0 : 1.0,
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onSelect,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              // Мини-превью темы (градиент / стекло / цвет)
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(
+                    (pack.borderRadius * 0.6).clamp(6, 16),
+                  ),
+                  gradient:
+                      grad.length >= 2
+                          ? LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: grad,
+                          )
+                          : null,
+                  color:
+                      grad.length < 2
+                          ? Color(pal.background ?? pal.seedColor ?? 0xFF4355B9)
+                          : null,
+                  border: Border.all(
+                    color: seed.withValues(alpha: 0.7),
+                    width: 1.5,
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  pack.effect == ThemeEffect.liquidGlass
+                      ? Icons.blur_on
+                      : selected
+                      ? Icons.check
+                      : Icons.palette_outlined,
+                  color:
+                      ThemeData.estimateBrightnessForColor(
+                                grad.isNotEmpty ? grad.first : seed,
+                              ) ==
+                              Brightness.dark
+                          ? Colors.white
+                          : Colors.black87,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            pack.name,
+                            style: t.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (pack.effect == ThemeEffect.liquidGlass) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cs.primaryContainer,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              'GLASS',
+                              style: t.textTheme.labelSmall?.copyWith(
+                                fontSize: 10,
+                                color: cs.onPrimaryContainer,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (pack.description.isNotEmpty)
+                      Text(
+                        pack.description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    if (pack.author.isNotEmpty && !pack.builtIn)
+                      Text(
+                        '${pack.author} · v${pack.version}',
+                        style: t.textTheme.labelSmall?.copyWith(
+                          color: cs.outline,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (selected)
+                Icon(Icons.check_circle, color: cs.primary)
+              else if (onDelete != null)
+                IconButton(
+                  tooltip: 'Удалить тему',
+                  icon: Icon(Icons.delete_outline, color: cs.error),
+                  onPressed: onDelete,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
