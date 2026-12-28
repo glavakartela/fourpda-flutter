@@ -88,7 +88,13 @@ class FourpdaClient {
     final c = Completer<Response>();
     _pending[id] = c;
     final pkt = <Object>[(id | (flags << 28)) & 0x7FFFFFFF, cmd, ...params];
-    _t.send(buildFrame(encodeU(pkt), mask: mask));
+    try {
+      _t.send(buildFrame(encodeU(pkt), mask: mask));
+    } catch (e) {
+      _pending.remove(id);
+      _fail(e);
+      return Future.error(e);
+    }
     return c.future.timeout(
       timeout,
       onTimeout: () {
@@ -113,9 +119,13 @@ class FourpdaClient {
   void _handle(Frame f) {
     switch (f.opcode) {
       case opPing:
-        _t.send(
-          buildFrame(f.payload, opcode: opPong, compress: false, mask: mask),
-        );
+        try {
+          _t.send(
+            buildFrame(f.payload, opcode: opPong, compress: false, mask: mask),
+          );
+        } catch (e) {
+          _fail(e);
+        }
       case opClose:
         _fail(TransportException('сервер прислал close'));
       case opText:
@@ -187,9 +197,9 @@ class _Opened {
 
 /// Подключение «как в приложении»: выбрать рабочий путь (проверка = `ah`),
 /// затем, если есть [sessionHash], войти по сохранённой сессии (`ma`).
-/// Без [sessionHash] соединение остаётся неавторизованным: на нём можно
-/// выполнить вход по паролю ([loginWithPassword]). Сохрани
-/// [Session.endpoint] и передай в [preferred] при следующем запуске.
+/// Если прямые серверы `app.4pda.to` заблокированы мобильным оператором
+/// (4G/LTE) и [allowHttpsFallback] включён, автоматически переключается на
+/// запасной HTTPS-транспорт `https://4pda.to` (Cloudflare).
 Future<Session> connectSession({
   int memberId = 0,
   String? sessionHash,
@@ -197,42 +207,47 @@ Future<Session> connectSession({
   String installer = 'com.android.shell',
   List<Endpoint> candidates = stockEndpoints,
   Endpoint? preferred,
-  Duration perAttempt = const Duration(seconds: 12),
-  Duration stagger = const Duration(milliseconds: 450),
-  int retries = 1,
+  Duration perAttempt = const Duration(seconds: 7),
+  Duration stagger = const Duration(milliseconds: 350),
+  int retries = 0,
+  bool allowHttpsFallback = true,
   Future<Transport> Function(Endpoint, Duration)? opener,
   bool mask = false,
 }) async {
+  Future<_Opened> openAndHandshake(Endpoint e, Duration timeout) async {
+    final t = await (opener ?? openEndpoint)(e, timeout);
+    final c = FourpdaClient(t, mask: mask);
+    try {
+      final r = await c.call(
+        'ah',
+        [appVersion, '', installer, 0, memberId],
+        0,
+        timeout,
+      );
+      if (!r.ok) {
+        throw ProtocolException('ah отклонён, статус ${r.status}');
+      }
+      final v =
+          r.body.isNotEmpty && r.body[0] is String ? r.body[0] as String : '?';
+      return _Opened(c, v);
+    } catch (_) {
+      await c.close();
+      rethrow;
+    }
+  }
+
   ConnectResult<_Opened>? res;
   Object? lastError;
+  // Не закрепляем httpsWeb как preferred для первой попытки, чтобы при
+  // возвращении на Wi-Fi клиент снова быстро подключался по бинарному TCP.
+  final binaryPreferred =
+      preferred?.kind == TransportKind.httpsWeb ? null : preferred;
   for (var attempt = 0; attempt <= retries; attempt++) {
     try {
       res = await connectBest<_Opened>(
         candidates,
-        (e, timeout) async {
-          final t = await (opener ?? openEndpoint)(e, timeout);
-          final c = FourpdaClient(t, mask: mask);
-          try {
-            final r = await c.call(
-              'ah',
-              [appVersion, '', installer, 0, memberId],
-              0,
-              timeout,
-            );
-            if (!r.ok) {
-              throw ProtocolException('ah отклонён, статус ${r.status}');
-            }
-            final v =
-                r.body.isNotEmpty && r.body[0] is String
-                    ? r.body[0] as String
-                    : '?';
-            return _Opened(c, v);
-          } catch (_) {
-            await c.close();
-            rethrow;
-          }
-        },
-        preferred: attempt == 0 ? preferred : null,
+        openAndHandshake,
+        preferred: attempt == 0 ? binaryPreferred : null,
         perAttempt: perAttempt,
         stagger: stagger,
         discard: (o) => o.client.close(),
@@ -241,7 +256,33 @@ Future<Session> connectSession({
     } catch (e) {
       lastError = e;
       if (attempt < retries) {
-        await Future<void>.delayed(const Duration(milliseconds: 700));
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    }
+  }
+  final useWebFallback =
+      allowHttpsFallback &&
+      opener == null &&
+      candidates.any(
+        (e) => e.host.contains('4pda') || e.host == '31.131.253.250',
+      ) &&
+      !candidates.any((e) => e.kind == TransportKind.httpsWeb);
+  if (res == null && useWebFallback) {
+    try {
+      final sw = Stopwatch()..start();
+      final opened = await openAndHandshake(
+        httpsWebEndpoint,
+        const Duration(seconds: 12),
+      );
+      res = ConnectResult<_Opened>(httpsWebEndpoint, opened, sw.elapsed);
+    } catch (webErr) {
+      if (lastError is ConnectException) {
+        lastError = ConnectException([
+          ...lastError.errors,
+          '${httpsWebEndpoint.label}: $webErr',
+        ]);
+      } else {
+        lastError = webErr;
       }
     }
   }

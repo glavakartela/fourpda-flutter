@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
@@ -21,6 +23,19 @@ import 'translator.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Защита от падения приложения на Android при резком обрыве TCP/TLS сокета
+  // во время переключения Wi-Fi <-> 4G/LTE или потери сотового сигнала.
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    if (error is SocketException ||
+        error is HttpException ||
+        error is HandshakeException ||
+        error is TransportException ||
+        error is TimeoutException) {
+      debugPrint('transient network error suppressed: $error');
+      return true;
+    }
+    return false;
+  };
   await initLocalStore();
   LocalFavorites.instance.load();
   DownloadManager.instance.load();
@@ -108,8 +123,10 @@ class _FourpdaAppState extends State<FourpdaApp> with WidgetsBindingObserver {
         await fresh.client.close();
         return;
       }
-      EndpointStore.save(fresh.endpoint);
-      _preferredEndpoint = fresh.endpoint;
+      if (fresh.endpoint.kind != TransportKind.httpsWeb) {
+        EndpointStore.save(fresh.endpoint);
+        _preferredEndpoint = fresh.endpoint;
+      }
       NotificationCenter.instance.attach(fresh);
       setState(() => session = fresh);
     } catch (_) {
@@ -153,12 +170,14 @@ class _FourpdaAppState extends State<FourpdaApp> with WidgetsBindingObserver {
         await s.client.close();
         return;
       }
-      EndpointStore.save(s.endpoint);
+      if (s.endpoint.kind != TransportKind.httpsWeb) {
+        EndpointStore.save(s.endpoint);
+        _preferredEndpoint = s.endpoint;
+      }
       NotificationCenter.instance.attach(s);
       _startHealthMonitor();
       setState(() {
         session = s;
-        _preferredEndpoint = s.endpoint;
         _restoreError = null;
         _restoring = false;
       });
@@ -185,8 +204,10 @@ class _FourpdaAppState extends State<FourpdaApp> with WidgetsBindingObserver {
   }
 
   void _onConnected(Session s, bool remember) {
-    EndpointStore.save(s.endpoint);
-    _preferredEndpoint = s.endpoint;
+    if (s.endpoint.kind != TransportKind.httpsWeb) {
+      EndpointStore.save(s.endpoint);
+      _preferredEndpoint = s.endpoint;
+    }
     if (remember && s.memberId != null && s.loginKey != null) {
       SessionStore.save(s.memberId!, s.loginKey!);
     }
@@ -291,6 +312,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   bool _hidden = false;
   bool _remember = true;
   bool _obscurePass = true;
+  bool _preferHttps = false;
   bool _busy = false;
   String? _error;
 
@@ -302,13 +324,18 @@ class _ConnectScreenState extends State<ConnectScreen> {
     });
   }
 
+  Future<Session> _openSession() => connectSession(
+    candidates: _preferHttps ? const [httpsWebEndpoint] : stockEndpoints,
+    preferred: _preferHttps ? null : widget.preferredEndpoint,
+  );
+
   Future<void> _connectGuest() async {
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final s = await connectSession(preferred: widget.preferredEndpoint);
+      final s = await _openSession();
       if (!mounted) {
         await s.client.close();
         return;
@@ -327,7 +354,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       _fail('Введите логин и пароль');
       return;
     }
-    final s = await connectSession(preferred: widget.preferredEndpoint);
+    final s = await _openSession();
     var captcha = 0;
     while (true) {
       // Основной мобильный сервер 4PDA (`app.4pda.to:993`) работает по
@@ -480,6 +507,17 @@ class _ConnectScreenState extends State<ConnectScreen> {
                         : (v) => setState(() => _remember = v ?? false),
                 title: Text(tr('remember_login')),
                 subtitle: Text(tr('remember_login_sub')),
+              ),
+              SwitchListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Режим HTTPS (4pda.to)'),
+                subtitle: const Text(
+                  'Для мобильных данных 4G/LTE, если порт 993 заблокирован',
+                ),
+                value: _preferHttps,
+                onChanged:
+                    _busy ? null : (v) => setState(() => _preferHttps = v),
               ),
               if (widget.notice != null)
                 Padding(

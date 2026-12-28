@@ -54,5 +54,19 @@ void main() {
     c.r = sampleAt(frag + off * (1.0 + uChroma)).r;
     c.b = sampleAt(frag + off * (1.0 - uChroma)).b;
   }
+
+  // Оптика «толстой капли стекла» (по мотивам IconRecolorLiquid/engine.rs):
+  // свет сверху-слева (-0.5609, -0.8279) даёт освещённую грань (`lit`) и
+  // внутреннюю каустику на противоположной грани (`away^2`).
+  if (k > 0.01 && uStrength > 0.05) {
+    vec2 lightDir = vec2(-0.5609, -0.8279);
+    float ndl = dot(n, lightDir);
+    float lit = max(ndl, 0.0);
+    float away = max(-ndl, 0.0);
+    float bevel = k * k;
+    float caustic = bevel * (0.045 * lit + 0.055 * away * away);
+    c.rgb = clamp(c.rgb + vec3(caustic), 0.0, 1.0);
+  }
+
   fragColor = c;
 }

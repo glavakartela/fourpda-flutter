@@ -2847,6 +2847,114 @@ Future<void> main() async {
     );
   });
 
+  test(
+    'HTTPS-режим (WebFallbackTransport): парсеры новостей, форума, auth и протокол',
+    () async {
+      expectEq(httpsWebEndpoint.kind, TransportKind.httpsWeb);
+      expectEq(
+        Endpoint.tryFromJson(httpsWebEndpoint.toJson()),
+        httpsWebEndpoint,
+      );
+
+      // 1. Внутренний транспорт `WebFallbackTransport` отвечает на `ah`, `ea`, `mb`
+      final wt = WebFallbackTransport();
+      final client = FourpdaClient(wt);
+      final ah = await client.call('ah', ['1.9.43', '', 'test', 0, 0]);
+      expect(ah.ok, 'ah ok');
+      expectEq(ah.body.first, 'https-web');
+      final ea = await client.call('ea', ['u1']);
+      expect(ea.ok, 'ea ok');
+      client.ping();
+      await client.close();
+
+      // 2. Парсер ленты новостей `parseWebNewsList`
+      final newsHtml = '''
+      <article class="post ad" itemid="999999"></article>
+      <article class="post" itemid="464975">
+        <a href="https://4pda.to/2026/12/28/464975/galax/">
+          <img itemprop="image" src="https://4pda.to/s/pic.jpg"/>
+        </a>
+        <a class="v-count">7</a>
+        <span class="autor"><a href="https://4pda.to/forum/index.php?showuser=42">Автор</a></span>
+        <meta itemprop="datePublished" content="2026-12-28T18:00:00+00:00"/>
+        <h2 class="list-post-title"><a href="https://4pda.to/2026/12/28/464975/galax/">Galax ENT A1</a></h2>
+        <div itemprop="description"><p>Компактный мини-ПК</p></div>
+      </article>
+    ''';
+      final news = parseWebNewsList(newsHtml);
+      expectEq(news.items.length, 1);
+      expectEq(news.items.first.id, 464975);
+      expectEq(news.items.first.title, 'Galax ENT A1');
+      expectEq(news.items.first.author, 'Автор');
+      expectEq(news.items.first.commentsCount, 7);
+
+      // 3. Парсер статьи и комментариев `parseWebNewsArticle`
+      final artHtml = '''
+      <meta property="og:image" content="https://4pda.to/s/hero.webp"/>
+      <div class="article">
+        <div class="article-header"><h1>Заголовок статьи</h1>
+        <div class="article-anons"><div class="article-meta"><time datatime="2026-12-28 18:00:00">28.12.26</time></div>
+        <p>Вводный абзац.</p></div></div>
+        <p>Основной <b>жирный</b> текст.</p>
+      </div>
+      <ul class="comment-list level-0">
+        <li data-author-id="77"><div id="comment-500">
+          <div class="heading"><span class="nickname">Alice</span><a class="date">28.12.26</a></div>
+          <div class="content">Отлично!</div>
+        </div></li>
+      </ul>
+    ''';
+      final art = parseWebNewsArticle(artHtml, fallbackId: 464975);
+      expectEq(art.title, 'Заголовок статьи');
+      expect(art.text.contains('[b]жирный[/b]'), 'BBCode сохранён');
+      expectEq(art.comments.length, 1);
+      expectEq(art.comments.first.author, 'Alice');
+      expectEq(art.comments.first.text, 'Отлично!');
+
+      // 4. Парсер форума (`parseWebForumIndex`, `parseWebForumPage`)
+      final idxHtml = '''
+      <div id="fo_281"><div class="cat_name"><a href="https://4pda.to/forum/index.php?showforum=281">Android</a></div>
+      <div class="board_forum_row"><div class="board_forum_name"><a href="https://4pda.to/forum/index.php?showforum=212">Программы</a></div></div></div>
+    ''';
+      final idx = parseWebForumIndex(idxHtml);
+      expectEq(idx.length, 2);
+      expect(idx[0].isHeader, 'категория');
+      expectEq(idx[0].name, 'Android');
+      expectEq(idx[1].id, 212);
+
+      final forumHtml = '''
+      <div id="navstrip"><a href="https://4pda.to/forum/index.php?showforum=281">Android</a> &gt; <a href="https://4pda.to/forum/index.php?showforum=212">Программы</a></div>
+      <script>var pages = parseInt(5);</script>
+      <div class="board_forum_name"><a href="/forum/index.php?showforum=1143">Важные</a></div>
+      <div data-topic="205839"><div class="topic_title">(!)<a href="https://4pda.to/forum/index.php?showtopic=205839">Новости ПО</a><a onclick="return tpg(205839,5015);" href="#">*</a></div>
+      <div class="topic_body"><span class="topic_desc">Описание темы</span><a href="...view=getlastpost">Послед.:</a> <a href="https://4pda.to/forum/index.php?showuser=99">Tester</a></div></div>
+    ''';
+      final fp = parseWebForumPage(forumHtml, forumId: 212);
+      expectEq(fp.title, 'Программы');
+      expectEq(fp.subforums.length, 1);
+      expectEq(fp.topics.length, 1);
+      expectEq(fp.topics.first.id, 205839);
+      expectEq(fp.topics.first.replies, 5015);
+      expectEq(fp.topics.first.lastAuthor, 'Tester');
+      expectEq(fp.totalTopics, 150);
+
+      // 5. Парсер формы входа `parseWebAuthForm`
+      final authHtml = '''
+      <form id="auth" method="POST">
+        <div class="captcha">
+          <input name="captcha-time" value="1700000" type="hidden"/>
+          <input name="captcha-sig" value="abc123" type="hidden"/>
+          <img src="https://4pda.to/s/cap.gif" data-captcha="renew-login"/>
+        </div>
+      </form>
+    ''';
+      final form = parseWebAuthForm(authHtml)!;
+      expectEq(form.captchaTime, '1700000');
+      expectEq(form.captchaSig, 'abc123');
+      expectEq(form.captchaUrl, 'https://4pda.to/s/cap.gif');
+    },
+  );
+
   var failed = 0;
   for (final (name, body) in _tests) {
     try {

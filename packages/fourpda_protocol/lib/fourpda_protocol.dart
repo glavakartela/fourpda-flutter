@@ -16,5 +16,6 @@ export 'src/search.dart';
 export 'src/explore.dart';
 export 'src/links.dart';
 export 'src/web.dart';
+export 'src/web_transport.dart';
 export 'src/topic_web.dart';
 export 'src/theme_pack.dart';

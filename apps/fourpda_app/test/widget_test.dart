@@ -14,6 +14,7 @@ import 'package:fourpda_protocol/fourpda_protocol.dart';
 import 'package:fourpda_app/bbcode_view.dart';
 import 'package:fourpda_app/downloads.dart';
 import 'package:fourpda_app/l10n.dart';
+import 'package:fourpda_app/liquid_thumb.dart';
 import 'package:fourpda_app/main.dart';
 import 'package:fourpda_app/pages/customization.dart';
 import 'package:fourpda_app/pages/news.dart';
@@ -491,8 +492,46 @@ void main() {
     },
   );
 
+  test(
+    'LiquidThumbEngine (IconRecolorLiquid): растяжение в полёте, резиновые границы и снэп',
+    () {
+      final thumb = LiquidThumbEngine(count: 4, selected: 0);
+      expect(thumb.left, 0.0);
+      expect(thumb.right, 1.0);
+      expect(thumb.isSettled, isTrue);
+
+      thumb.select(3);
+      expect(thumb.isSettled, isFalse);
+      var maxWidth = 1.0;
+      for (var i = 0; i < 60; i++) {
+        thumb.step(1.0 / 120.0);
+        final w = thumb.right - thumb.left;
+        if (w > maxWidth) maxWidth = w;
+      }
+      expect(maxWidth, greaterThan(1.12));
+
+      // Доводим до полного успокоения
+      for (var i = 0; i < 400 && !thumb.isSettled; i++) {
+        thumb.step(1.0 / 120.0);
+      }
+      expect(thumb.isSettled, isTrue);
+      expect(thumb.left, closeTo(3.0, 0.01));
+      expect(thumb.right, closeTo(4.0, 0.01));
+
+      // Перетаскивание и резиновый упор за границей
+      thumb.drag(-1.5);
+      for (var i = 0; i < 40; i++) {
+        thumb.step(1.0 / 120.0);
+      }
+      expect(thumb.left, greaterThan(-0.4));
+      final picked = thumb.release();
+      expect(picked, 0);
+      thumb.dispose();
+    },
+  );
+
   testWidgets(
-    'экран «Движок кастомизации» и InteractiveButtonGroup работают с реакцией соседних кнопок',
+    'экран «Движок кастомизации»: инспектор элементов, живой код Flutter и реакции кнопок',
     (tester) async {
       await tester.runAsync(
         () => ThemeManager.instance.selectTheme('default_indigo'),
@@ -524,19 +563,31 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Движок кастомизации'), findsOneWidget);
+      expect(find.text('Инспектор'), findsOneWidget);
+      expect(find.text('Код Live'), findsOneWidget);
       expect(find.text('Интеракции'), findsOneWidget);
-      expect(find.text('Стиль и Линза'), findsOneWidget);
-      expect(find.text('Раздвигать'), findsOneWidget);
 
-      await tester.tap(find.text('Раздвигать'));
+      // Переходим во вкладку «Код Live» и применяем шаблон Liquid Glass
+      await tester.tap(find.text('Код Live'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Шаблон Liquid Glass'));
+      await tester.pumpAndSettle();
+      expect(
+        ThemeManager.instance.effectivePack.effect,
+        ThemeEffect.liquidGlass,
+      );
+
+      // Переходим во вкладку «Интеракции» и проверяем переключение реакции
+      await tester.tap(find.text('Интеракции'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Притягивать'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Притягивать'));
       await tester.pumpAndSettle();
       expect(
         ThemeManager.instance.effectivePack.interaction.neighborReaction,
-        ThemeNeighborReaction.repel,
+        ThemeNeighborReaction.magnetic,
       );
-
-      await tester.tap(find.text('Кнопка 2'));
-      await tester.pumpAndSettle();
     },
   );
 }

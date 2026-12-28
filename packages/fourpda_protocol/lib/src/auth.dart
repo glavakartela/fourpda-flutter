@@ -52,7 +52,10 @@ Future<LoginOutcome> loginWithPassword(
   int captcha = 0,
   bool allowPlaintext = false,
 }) async {
-  if (!allowPlaintext && session.endpoint.kind != TransportKind.tlsWebSocket) {
+  final isTls =
+      session.endpoint.kind == TransportKind.tlsWebSocket ||
+      session.endpoint.kind == TransportKind.httpsWeb;
+  if (!allowPlaintext && !isTls) {
     throw InsecureTransportException(session.endpoint);
   }
   final r = await session.client.call('ml', [

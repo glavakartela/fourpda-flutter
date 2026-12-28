@@ -38,8 +38,17 @@ docs/PROTOCOL.md             4PDA mobile protocol specification
   in **guest mode**. Layout preferences, favorites, saved login key, and
   preferred endpoint persist locally across restarts, with automatic socket
   reconnection.
-- **Customizable UI**: System/Light/Dark themes, Material 3 seed colors, text
-  scale, dock position (bottom/top/left/right), and drag-to-reorder dock items.
+- **Mobile-Resilient Networking**: Automatic failover across raw TCP
+  (`app.4pda.to:993`), TLS WebSocket, and an automatic **HTTPS web fallback
+  (`4pda.to:443`)** when cellular 4G/LTE carriers block port 993, with
+  IPv4-first socket resolution and crash-safe handover handling.
+- **Interactive Theme Studio & Liquid Glass**: Default Material You theme plus
+  an in-app **Customization Engine** with tap-to-inspect per-element editing
+  (AppBar, cards, quotes, code blocks, spoilers, buttons, inputs, dock),
+  live Flutter `.dart` / JSON code editor with instant preview, Impeller
+  `ThemeLens` refraction shader, and a dual-spring draggable liquid dock thumb.
+  Import custom themes from `.zip`, `.dart`, `.json`, or GitHub repositories
+  (see [docs/THEMES.md](docs/THEMES.md)).
 
 ## Getting Started
 

@@ -7,11 +7,13 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'liquid_lens.dart';
+import 'liquid_thumb.dart';
 import 'local_store.dart';
 
 /// Полное расширение Material [ThemeData] с пиксельными токенами темы:
@@ -354,6 +356,13 @@ class ThemeOverrides {
     this.springStiffness,
     this.springDamping,
     this.staggerMs,
+    this.dockRadius,
+    this.quoteRadius,
+    this.codeRadius,
+    this.inputRadius,
+    this.dockHeight,
+    this.appBarHeight,
+    this.paletteColors = const {},
   });
 
   final ThemeEffect? effect;
@@ -396,8 +405,30 @@ class ThemeOverrides {
   final double? springStiffness;
   final double? springDamping;
   final int? staggerMs;
+  final double? dockRadius;
+  final double? quoteRadius;
+  final double? codeRadius;
+  final double? inputRadius;
+  final double? dockHeight;
+  final double? appBarHeight;
+
+  /// Точечные переопределения цветов отдельных элементов интерфейса
+  /// (`scaffoldBackground`, `appBarBackground`, `cardBackground`,
+  /// `quoteBackground`, `quoteBorderColor`, `codeBackground`, `dockBackground`,
+  /// `dockActiveColor`, `dockIndicatorColor`, `buttonBackground`, `gradientStart` и др.).
+  final Map<String, int> paletteColors;
 
   bool get isEmpty => toJson().isEmpty;
+
+  ThemeOverrides withPaletteColor(String key, int? argb) {
+    final next = Map<String, int>.from(paletteColors);
+    if (argb == null) {
+      next.remove(key);
+    } else {
+      next[key] = argb;
+    }
+    return copyWith(paletteColors: next);
+  }
 
   ThemeOverrides copyWith({
     ThemeEffect? effect,
@@ -440,6 +471,13 @@ class ThemeOverrides {
     double? springStiffness,
     double? springDamping,
     int? staggerMs,
+    double? dockRadius,
+    double? quoteRadius,
+    double? codeRadius,
+    double? inputRadius,
+    double? dockHeight,
+    double? appBarHeight,
+    Map<String, int>? paletteColors,
     bool clearSeed = false,
   }) => ThemeOverrides(
     effect: effect ?? this.effect,
@@ -482,6 +520,13 @@ class ThemeOverrides {
     springStiffness: springStiffness ?? this.springStiffness,
     springDamping: springDamping ?? this.springDamping,
     staggerMs: staggerMs ?? this.staggerMs,
+    dockRadius: dockRadius ?? this.dockRadius,
+    quoteRadius: quoteRadius ?? this.quoteRadius,
+    codeRadius: codeRadius ?? this.codeRadius,
+    inputRadius: inputRadius ?? this.inputRadius,
+    dockHeight: dockHeight ?? this.dockHeight,
+    appBarHeight: appBarHeight ?? this.appBarHeight,
+    paletteColors: paletteColors ?? this.paletteColors,
   );
 
   Map<String, Object> toJson() => {
@@ -525,6 +570,13 @@ class ThemeOverrides {
     if (springStiffness != null) 'springStiffness': springStiffness!,
     if (springDamping != null) 'springDamping': springDamping!,
     if (staggerMs != null) 'staggerMs': staggerMs!,
+    if (dockRadius != null) 'dockRadius': dockRadius!,
+    if (quoteRadius != null) 'quoteRadius': quoteRadius!,
+    if (codeRadius != null) 'codeRadius': codeRadius!,
+    if (inputRadius != null) 'inputRadius': inputRadius!,
+    if (dockHeight != null) 'dockHeight': dockHeight!,
+    if (appBarHeight != null) 'appBarHeight': appBarHeight!,
+    if (paletteColors.isNotEmpty) 'paletteColors': paletteColors,
   };
 
   static ThemeOverrides fromJson(Object? j) {
@@ -584,7 +636,25 @@ class ThemeOverrides {
       springStiffness: d(j['springStiffness']),
       springDamping: d(j['springDamping']),
       staggerMs: j['staggerMs'] is num ? (j['staggerMs'] as num).round() : null,
+      dockRadius: d(j['dockRadius']),
+      quoteRadius: d(j['quoteRadius']),
+      codeRadius: d(j['codeRadius']),
+      inputRadius: d(j['inputRadius']),
+      dockHeight: d(j['dockHeight']),
+      appBarHeight: d(j['appBarHeight']),
+      paletteColors: _parseColorMap(j['paletteColors']),
     );
+  }
+
+  static Map<String, int> _parseColorMap(Object? raw) {
+    if (raw is! Map) return const {};
+    final out = <String, int>{};
+    for (final e in raw.entries) {
+      if (e.key is String && e.value is int) {
+        out[e.key as String] = e.value as int;
+      }
+    }
+    return out;
   }
 }
 
@@ -613,9 +683,11 @@ class ThemeManager extends ChangeNotifier {
   final Set<String> _loadedFontFamilies = {};
   String _activeId = 'default_indigo';
   ThemeOverrides _overrides = const ThemeOverrides();
+  AppThemePack? _draftPack;
 
   String get activeId => _activeId;
   ThemeOverrides get overrides => _overrides;
+  bool get hasDraft => _draftPack != null;
   List<InstalledThemeRecord> get customThemes => List.unmodifiable(_custom);
   List<AppThemePack> get allPacks => [
     ...builtInThemePacks,
@@ -630,10 +702,87 @@ class ThemeManager extends ChangeNotifier {
   }
 
   AppThemePack get activeBasePack {
+    if (_draftPack != null) return _draftPack!;
     for (final b in builtInThemePacks) {
       if (b.id == _activeId) return b;
     }
     return _activeCustom?.pack ?? builtInThemePacks.first;
+  }
+
+  /// Разбирает код темы (`theme.dart` или `theme.json`) и мгновенно применяет
+  /// его в живой предпросмотр без перезаписи сохранённых тем.
+  AppThemePack applyLiveCode(String source, {bool preferDart = true}) {
+    final trimmed = source.trim();
+    if (trimmed.isEmpty) {
+      throw const FormatException('Код темы пуст');
+    }
+    final AppThemePack parsed;
+    final looksJson = trimmed.startsWith('{');
+    if (looksJson && !preferDart) {
+      parsed = AppThemePack.fromJson(jsonDecode(trimmed));
+    } else if (!looksJson) {
+      parsed = parseFlutterThemeSource(trimmed);
+    } else {
+      parsed = AppThemePack.fromJson(jsonDecode(trimmed));
+    }
+    _draftPack = parsed.copyWith(builtIn: false);
+    _overrides = const ThemeOverrides();
+    notifyListeners();
+    return _draftPack!;
+  }
+
+  static ThemePalette _applyPaletteOverrides(
+    ThemePalette base,
+    ThemeOverrides o,
+  ) {
+    final m = o.paletteColors;
+    if (o.customSeedArgb == null && m.isEmpty) return base;
+    final gradStart = m['gradientStart'];
+    final gradEnd = m['gradientEnd'];
+    final nextGrad =
+        (gradStart != null || gradEnd != null)
+            ? <int>[
+              gradStart ??
+                  (base.gradientColors.isNotEmpty
+                      ? base.gradientColors.first
+                      : 0xFF1E3A5F),
+              gradEnd ??
+                  (base.gradientColors.length > 1
+                      ? base.gradientColors.last
+                      : 0xFF3D2C8D),
+            ]
+            : null;
+    return base.copyWith(
+      seedColor: o.customSeedArgb ?? m['seedColor'],
+      accentColor: m['primary'] ?? m['accentColor'],
+      tertiaryColor: m['tertiary'] ?? m['tertiaryColor'],
+      background: m['scaffoldBackground'] ?? m['background'],
+      appBarColor: m['appBarBackground'] ?? m['appBarColor'],
+      appBarTextColor: m['appBarForeground'] ?? m['appBarTextColor'],
+      cardColor: m['cardBackground'] ?? m['cardColor'],
+      borderColor: m['cardBorderColor'] ?? m['borderColor'],
+      dockColor: m['dockBackground'] ?? m['dockColor'],
+      dockActiveColor: m['dockActiveColor'],
+      dockInactiveColor: m['dockInactiveColor'],
+      dockIndicatorColor: m['dockIndicatorColor'],
+      quoteBackground: m['quoteBackground'],
+      quoteBorderColor: m['quoteBorderColor'],
+      quoteTextColor: m['quoteTextColor'],
+      codeBackground: m['codeBackground'],
+      codeBorderColor: m['codeBorderColor'],
+      codeTextColor: m['codeTextColor'],
+      spoilerBackground: m['spoilerBackground'],
+      spoilerBorderColor: m['spoilerBorderColor'],
+      spoilerHeaderColor: m['spoilerHeaderColor'],
+      linkColor: m['linkColor'],
+      buttonBackground: m['buttonBackground'],
+      buttonTextColor: m['buttonForeground'] ?? m['buttonTextColor'],
+      inputBackground: m['inputBackground'],
+      inputBorderColor: m['inputBorderColor'],
+      badgeBackground: m['badgeBackground'],
+      shadowColor: m['shadowColor'],
+      gradientColors: nextGrad,
+    );
   }
 
   /// Итоговая тема с применёнными пользовательскими ползунками и флагами.
@@ -672,18 +821,18 @@ class ThemeManager extends ChangeNotifier {
       ambientMotion: o.ambientMotion ?? (isGlass ? base.ambientMotion : false),
       floatingDock: o.floatingDock ?? base.floatingDock,
       postDensity: o.postDensity ?? base.postDensity,
-      light:
-          o.customSeedArgb != null
-              ? base.light.copyWith(seedColor: o.customSeedArgb)
-              : base.light,
-      dark:
-          o.customSeedArgb != null
-              ? base.dark.copyWith(seedColor: o.customSeedArgb)
-              : base.dark,
+      light: _applyPaletteOverrides(base.light, o),
+      dark: _applyPaletteOverrides(base.dark, o),
       geometry: base.geometry.copyWith(
         avatarRadius: o.avatarRadius,
         buttonRadius: o.buttonRadius,
         quoteBorderWidth: o.quoteBorderWidth,
+        dockRadius: o.dockRadius,
+        quoteRadius: o.quoteRadius,
+        codeRadius: o.codeRadius,
+        inputRadius: o.inputRadius,
+        dockHeight: o.dockHeight,
+        appBarHeight: o.appBarHeight,
       ),
       typography: base.typography.copyWith(
         fontScale: o.fontScale,
@@ -774,6 +923,7 @@ class ThemeManager extends ChangeNotifier {
       author: 'Custom',
       builtIn: false,
     );
+    _draftPack = null;
     return _installExtracted(ExtractedThemeArchive(pack: pack));
   }
 
@@ -881,6 +1031,7 @@ class ThemeManager extends ChangeNotifier {
 
   Future<void> selectTheme(String id, {bool clearOverrides = true}) async {
     _activeId = id;
+    _draftPack = null;
     if (clearOverrides) _overrides = const ThemeOverrides();
     await _ensureActiveFontLoaded();
     notifyListeners();
@@ -894,6 +1045,7 @@ class ThemeManager extends ChangeNotifier {
   }
 
   void resetOverrides() {
+    _draftPack = null;
     _overrides = const ThemeOverrides();
     notifyListeners();
     _saveState();
@@ -2010,25 +2162,46 @@ class _LiquidGlassRimPainter extends CustomPainter {
     final begin = Alignment(-dx, -dy);
     final end = Alignment(dx, dy);
 
+    // Двойной блик по оптике `IconRecolorLiquid/engine.rs`:
+    // 1) мягкий верхний глянец (top sheen),
+    // 2) яркая освещённая грань + прозрачная середина + противоположная каустика,
+    // 3) внутренняя тонкая световая линия (hairline).
+    if (spec > 0.08) {
+      final sheenPaint =
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.white.withValues(alpha: (dark ? 0.08 : 0.20) * spec),
+                Colors.transparent,
+              ],
+              stops: const [0.0, 0.58],
+            ).createShader(rect);
+      canvas.drawRRect(rrect, sheenPaint);
+    }
+
     final topBright =
         dark
             ? Colors.white.withValues(
-              alpha: (0.18 + 0.44 * spec).clamp(0, 0.72),
+              alpha: (0.22 + 0.48 * spec).clamp(0, 0.78),
             )
             : Colors.white.withValues(
-              alpha: (0.45 + 0.45 * spec).clamp(0, 0.95),
+              alpha: (0.50 + 0.45 * spec).clamp(0, 0.96),
             );
     final sideSoft = borderColor.withValues(
-      alpha: (borderColor.a * (0.35 + 0.35 * spec)).clamp(0.04, 0.45),
+      alpha: (borderColor.a * (0.20 + 0.25 * spec)).clamp(0.03, 0.36),
     );
-    final bottomCatch =
+    final oppositeCaustic =
         dark
-            ? borderColor.withValues(alpha: (0.12 + 0.24 * spec).clamp(0, 0.42))
+            ? Colors.white.withValues(
+              alpha: (0.14 + 0.28 * spec).clamp(0, 0.46),
+            )
             : Colors.white.withValues(
-              alpha: (0.20 + 0.30 * spec).clamp(0, 0.65),
+              alpha: (0.26 + 0.38 * spec).clamp(0, 0.74),
             );
 
-    final midStop = (0.12 + 0.72 * hw).clamp(0.12, 0.88);
+    final midStop = (0.14 + 0.68 * hw).clamp(0.14, 0.86);
     final rimPaint =
         Paint()
           ..style = PaintingStyle.stroke
@@ -2036,26 +2209,27 @@ class _LiquidGlassRimPainter extends CustomPainter {
           ..shader = LinearGradient(
             begin: begin,
             end: end,
-            colors: [topBright, sideSoft, bottomCatch],
+            colors: [topBright, sideSoft, oppositeCaustic],
             stops: [0.0, midStop, 1.0],
           ).createShader(rect);
     canvas.drawRRect(rrect, rimPaint);
 
     if (spec > 0.08 && hw > 0.01) {
-      final innerRect = rrect.deflate(strokeW * 0.9);
-      final innerStop = (0.06 + 0.84 * hw).clamp(0.06, 0.92);
+      final innerRect = rrect.deflate(strokeW * 0.95);
+      final innerStop = (0.08 + 0.82 * hw).clamp(0.08, 0.92);
       final innerPaint =
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 0.7
+            ..strokeWidth = 0.75
             ..shader = LinearGradient(
               begin: begin,
               end: end,
               colors: [
-                Colors.white.withValues(alpha: (dark ? 0.20 : 0.42) * spec),
+                Colors.white.withValues(alpha: (dark ? 0.24 : 0.46) * spec),
                 Colors.transparent,
+                Colors.white.withValues(alpha: (dark ? 0.08 : 0.18) * spec),
               ],
-              stops: [0.0, innerStop],
+              stops: [0.0, innerStop, 1.0],
             ).createShader(rect);
       canvas.drawRRect(innerRect, innerPaint);
     }
@@ -2851,26 +3025,66 @@ class LiquidGlassNavBar extends StatefulWidget {
   State<LiquidGlassNavBar> createState() => _LiquidGlassNavBarState();
 }
 
-class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
+class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
+    with SingleTickerProviderStateMixin {
   int? _pressedIdx;
-  bool _stretching = false;
-  Timer? _stretchTimer;
+  late final LiquidThumbEngine _thumb;
+  late final Ticker _ticker;
+  Duration _lastTick = Duration.zero;
+  double _dragStartX = 0.0;
+  double _dragStartCenter = 0.5;
+
+  @override
+  void initState() {
+    super.initState();
+    final count = math.max(1, widget.destinations.length);
+    _thumb = LiquidThumbEngine(
+      count: count,
+      selected: widget.selectedIndex.clamp(0, count - 1),
+    );
+    _ticker = createTicker(_onTick);
+  }
+
+  void _wakeTicker() {
+    if (!_ticker.isActive) {
+      _lastTick = Duration.zero;
+      _ticker.start();
+    }
+  }
+
+  void _onTick(Duration elapsed) {
+    final dt =
+        _lastTick == Duration.zero
+            ? 1.0 / 120.0
+            : ((elapsed - _lastTick).inMicroseconds / 1000000.0).clamp(
+              0.0,
+              0.05,
+            );
+    _lastTick = elapsed;
+    final active = _thumb.step(dt);
+    if (!active && _ticker.isActive) {
+      _ticker.stop();
+    }
+  }
 
   @override
   void didUpdateWidget(LiquidGlassNavBar old) {
     super.didUpdateWidget(old);
-    if (old.selectedIndex != widget.selectedIndex) {
-      _stretchTimer?.cancel();
-      setState(() => _stretching = true);
-      _stretchTimer = Timer(const Duration(milliseconds: 160), () {
-        if (mounted) setState(() => _stretching = false);
-      });
+    final count = math.max(1, widget.destinations.length);
+    if (old.destinations.length != widget.destinations.length) {
+      _thumb.configure(count: count);
+    }
+    if (old.selectedIndex != widget.selectedIndex && !_thumb.isDragging) {
+      final reduced = MediaQuery.disableAnimationsOf(context);
+      _thumb.select(widget.selectedIndex.clamp(0, count - 1), snap: reduced);
+      if (!reduced) _wakeTicker();
     }
   }
 
   @override
   void dispose() {
-    _stretchTimer?.cancel();
+    _ticker.dispose();
+    _thumb.dispose();
     super.dispose();
   }
 
@@ -2886,6 +3100,12 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
 
     final idx = widget.selectedIndex.clamp(0, count - 1);
     final inter = ext.interaction.clamped();
+    _thumb.configure(
+      count: count,
+      stiffnessScale: (inter.springStiffness / 420.0).clamp(0.45, 2.2),
+      dampingScale: (inter.springDamping / 22.0).clamp(0.5, 2.0),
+    );
+
     final height = ext.resolvedDockHeight;
     final capsuleRadius = BorderRadius.circular(
       ext.geometry.dockRadius ??
@@ -2909,164 +3129,6 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
     final indStyle = ext.chrome.dockIndicator;
     final morph = inter.dockMorph;
 
-    Widget buildIndicator(double slotW) {
-      if (indStyle == ThemeDockIndicator.none) return const SizedBox.shrink();
-      final dur = ext.scaleDuration(
-        const Duration(milliseconds: 320),
-        reducedMotion: reduced,
-      );
-      final stretchExtra =
-          (!reduced && morph == ThemeDockMorph.stretch && _stretching)
-              ? slotW * 0.16
-              : 0.0;
-      final popScale =
-          (!reduced && morph == ThemeDockMorph.pop && _stretching) ? 1.12 : 1.0;
-
-      if (indStyle == ThemeDockIndicator.line) {
-        return AnimatedPositioned(
-          duration: dur,
-          curve: ext.resolvedCurve,
-          left: (idx * slotW + slotW * 0.24 - stretchExtra * 0.5).clamp(
-            0,
-            slotW * count,
-          ),
-          bottom: 2,
-          width: slotW * 0.52 + stretchExtra,
-          height: 3.2,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: indicatorBase,
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-          ),
-        );
-      }
-      if (indStyle == ThemeDockIndicator.dot) {
-        return AnimatedPositioned(
-          duration: dur,
-          curve: ext.resolvedCurve,
-          left: idx * slotW + slotW * 0.5 - 3,
-          bottom: 3,
-          width: 6,
-          height: 6,
-          child: IgnorePointer(
-            child: AnimatedScale(
-              scale: popScale,
-              duration: dur,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: indicatorBase,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: indicatorBase.withValues(alpha: 0.6),
-                      blurRadius: 8,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      }
-      if (indStyle == ThemeDockIndicator.glow) {
-        return AnimatedPositioned(
-          duration: dur,
-          curve: ext.resolvedCurve,
-          left: (idx * slotW - stretchExtra * 0.5).clamp(0, slotW * count),
-          top: 0,
-          bottom: 0,
-          width: slotW + stretchExtra,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: pillRadius,
-                gradient: RadialGradient(
-                  colors: [
-                    indicatorBase.withValues(alpha: dark ? 0.34 : 0.24),
-                    indicatorBase.withValues(alpha: 0),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      }
-      // ThemeDockIndicator.pill
-      final pillBox = AnimatedScale(
-        scale: popScale,
-        duration: dur,
-        curve: ext.resolvedCurve,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: pillRadius,
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors:
-                  dark
-                      ? [
-                        Colors.white.withValues(
-                          alpha: (0.14 + 0.08 * spec).clamp(0, 0.28),
-                        ),
-                        indicatorBase.withValues(alpha: 0.18),
-                      ]
-                      : [
-                        Colors.white.withValues(
-                          alpha: (0.68 + 0.20 * spec).clamp(0, 0.92),
-                        ),
-                        indicatorBase.withValues(alpha: 0.16),
-                      ],
-            ),
-            border: Border.all(
-              color: Colors.white.withValues(
-                alpha:
-                    dark
-                        ? (0.16 + 0.18 * spec).clamp(0, 0.42)
-                        : (0.55 + 0.30 * spec).clamp(0, 0.90),
-              ),
-              width: 0.85,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: indicatorBase.withValues(alpha: dark ? 0.20 : 0.12),
-                blurRadius: 12,
-                spreadRadius: -3,
-              ),
-            ],
-          ),
-        ),
-      );
-      if (morph == ThemeDockMorph.fade) {
-        return Positioned(
-          left: idx * slotW,
-          top: 0,
-          bottom: 0,
-          width: slotW,
-          child: IgnorePointer(
-            child: AnimatedSwitcher(
-              duration: dur,
-              child: SizedBox.expand(key: ValueKey(idx), child: pillBox),
-            ),
-          ),
-        );
-      }
-      return AnimatedPositioned(
-        duration: dur,
-        curve: ext.resolvedCurve,
-        left: (idx * slotW - stretchExtra * 0.5).clamp(
-          0,
-          math.max(0.0, slotW * (count - 1)),
-        ),
-        top: 0,
-        bottom: 0,
-        width: (slotW + stretchExtra).clamp(slotW, slotW * count),
-        child: IgnorePointer(child: pillBox),
-      );
-    }
-
     final innerContent = SizedBox(
       height: height,
       child: Padding(
@@ -3074,10 +3136,54 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final slotW = constraints.maxWidth / count;
-            return Stack(
-              children: [
-                buildIndicator(slotW),
-                Row(
+            return GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragStart: (d) {
+                if (reduced) return;
+                _dragStartX = d.localPosition.dx;
+                _dragStartCenter = 0.5 * (_thumb.left + _thumb.right);
+                _thumb.drag(_dragStartCenter);
+                _wakeTicker();
+                triggerThemeHaptic(inter.haptics);
+              },
+              onHorizontalDragUpdate: (d) {
+                if (reduced || slotW <= 1) return;
+                final nextCenter =
+                    _dragStartCenter +
+                    (d.localPosition.dx - _dragStartX) / slotW;
+                _thumb.drag(nextCenter);
+                _wakeTicker();
+              },
+              onHorizontalDragEnd: (_) {
+                if (reduced) return;
+                final picked = _thumb.release();
+                _wakeTicker();
+                if (picked != idx) {
+                  triggerThemeHaptic(inter.haptics);
+                  widget.onSelected(picked);
+                }
+              },
+              onHorizontalDragCancel: () {
+                if (reduced) return;
+                final picked = _thumb.release();
+                _wakeTicker();
+                if (picked != idx) widget.onSelected(picked);
+              },
+              child: CustomPaint(
+                painter:
+                    indStyle == ThemeDockIndicator.none
+                        ? null
+                        : _LiquidThumbPainter(
+                          thumb: _thumb,
+                          count: count,
+                          indicatorStyle: indStyle,
+                          morph: morph,
+                          accent: indicatorBase,
+                          specular: spec,
+                          dark: dark,
+                          pillRadius: pillRadius.topLeft.x,
+                        ),
+                child: Row(
                   children: [
                     for (var i = 0; i < count; i++)
                       Expanded(
@@ -3093,22 +3199,33 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
                             selected: i == idx,
                             showLabel: widget.showLabels || i == idx,
                             pillRadius: pillRadius,
-                            onPressStateChanged:
-                                (down) => setState(() {
-                                  _pressedIdx =
-                                      down
-                                          ? i
-                                          : (_pressedIdx == i
-                                              ? null
-                                              : _pressedIdx);
-                                }),
-                            onTap: () => widget.onSelected(i),
+                            onPressStateChanged: (down) {
+                              setState(() {
+                                _pressedIdx =
+                                    down
+                                        ? i
+                                        : (_pressedIdx == i
+                                            ? null
+                                            : _pressedIdx);
+                              });
+                              if (!reduced) {
+                                _thumb.setPressed(down);
+                                _wakeTicker();
+                              }
+                            },
+                            onTap: () {
+                              if (!reduced) {
+                                _thumb.select(i);
+                                _wakeTicker();
+                              }
+                              widget.onSelected(i);
+                            },
                           ),
                         ),
                       ),
                   ],
                 ),
-              ],
+              ),
             );
           },
         ),
@@ -3188,6 +3305,178 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
       ),
     );
   }
+}
+
+/// Рисует «жидкую каплю» индикатора дока (порт `drawLiquidThumb` из
+/// `IconRecolorLiquid/GlassUi.kt`), читая состояние [LiquidThumbEngine]
+/// напрямую в `paint` без пересборки виджетов на каждом кадре.
+class _LiquidThumbPainter extends CustomPainter {
+  _LiquidThumbPainter({
+    required this.thumb,
+    required this.count,
+    required this.indicatorStyle,
+    required this.morph,
+    required this.accent,
+    required this.specular,
+    required this.dark,
+    required this.pillRadius,
+  }) : super(repaint: thumb);
+
+  final LiquidThumbEngine thumb;
+  final int count;
+  final ThemeDockIndicator indicatorStyle;
+  final ThemeDockMorph morph;
+  final Color accent;
+  final double specular;
+  final bool dark;
+  final double pillRadius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (count <= 0 || size.width <= 1 || size.height <= 1) return;
+    final slotW = size.width / count;
+
+    double left = thumb.left * slotW;
+    double right = thumb.right * slotW;
+    final glow = thumb.glow.clamp(0.0, 1.0);
+    double scaleY = thumb.scaleY;
+
+    // Для режимов `slide` и `fade` оставляем аккуратную фиксированную ширину,
+    // а для `stretch` (по умолчанию) и `pop` используем полное растяжение двух пружин.
+    if (morph == ThemeDockMorph.slide || morph == ThemeDockMorph.fade) {
+      final mid = 0.5 * (left + right);
+      left = mid - slotW * 0.5;
+      right = mid + slotW * 0.5;
+      scaleY = 1.0;
+    } else if (morph == ThemeDockMorph.pop) {
+      scaleY = (scaleY + 0.08 * glow).clamp(0.86, 1.14);
+    }
+
+    final w = right - left;
+    if (w <= 1.0) return;
+
+    if (indicatorStyle == ThemeDockIndicator.line) {
+      final barW = w * 0.56;
+      final barLeft = left + (w - barW) * 0.5;
+      final rrect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(barLeft, size.height - 4.2, barW, 3.2),
+        const Radius.circular(999),
+      );
+      canvas.drawRRect(rrect, Paint()..color = accent);
+      return;
+    }
+
+    if (indicatorStyle == ThemeDockIndicator.dot) {
+      final cx = 0.5 * (left + right);
+      final cy = size.height - 5.5;
+      final r = 3.0 + 1.2 * glow;
+      canvas.drawCircle(
+        Offset(cx, cy),
+        r + 2.5,
+        Paint()
+          ..color = accent.withValues(alpha: 0.35 + 0.25 * glow)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+      );
+      canvas.drawCircle(Offset(cx, cy), r, Paint()..color = accent);
+      return;
+    }
+
+    final h = (size.height * scaleY).clamp(8.0, size.height);
+    final top = (size.height - h) * 0.5;
+    final rect = Rect.fromLTWH(left, top, w, h);
+    final rad = Radius.circular(math.min(pillRadius, h * 0.5));
+    final rrect = RRect.fromRectAndRadius(rect, rad);
+
+    if (indicatorStyle == ThemeDockIndicator.glow) {
+      final paint =
+          Paint()
+            ..shader = RadialGradient(
+              colors: [
+                accent.withValues(alpha: (dark ? 0.36 : 0.26) + 0.16 * glow),
+                accent.withValues(alpha: 0),
+              ],
+            ).createShader(rect);
+      canvas.drawRRect(rrect, paint);
+      return;
+    }
+
+    // ThemeDockIndicator.pill — стеклянная капля из IconRecolorLiquid
+    if (!dark) {
+      canvas.drawRRect(
+        rrect.shift(const Offset(0, 1.5)),
+        Paint()..color = Colors.black.withValues(alpha: 0.06 + 0.04 * glow),
+      );
+    }
+
+    final fillAlpha =
+        dark
+            ? (0.14 + 0.18 * glow + 0.06 * specular).clamp(0.0, 0.42)
+            : (0.48 + 0.24 * glow + 0.12 * specular).clamp(0.0, 0.88);
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withValues(alpha: fillAlpha),
+            accent.withValues(alpha: (dark ? 0.20 : 0.14) + 0.10 * glow),
+          ],
+        ).createShader(rect),
+    );
+
+    // Верхний глянцевый блик капли (как в `drawLiquidThumb`)
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withValues(
+              alpha: (0.10 + 0.16 * glow + 0.08 * specular).clamp(0.0, 0.42),
+            ),
+            Colors.transparent,
+          ],
+          stops: const [0.0, 0.65],
+        ).createShader(rect),
+    );
+
+    // Стеклянная фаска с диагональным бликом и противоположной каустикой
+    canvas.drawRRect(
+      rrect.deflate(0.6),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.15
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white.withValues(
+              alpha:
+                  (dark ? 0.56 : 0.82) *
+                  (0.6 + 0.4 * specular + 0.25 * glow).clamp(0.0, 1.0),
+            ),
+            Colors.white.withValues(alpha: 0.04),
+            Colors.white.withValues(
+              alpha:
+                  (dark ? 0.34 : 0.52) *
+                  (0.5 + 0.5 * specular + 0.2 * glow).clamp(0.0, 1.0),
+            ),
+          ],
+        ).createShader(rect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LiquidThumbPainter old) =>
+      old.count != count ||
+      old.indicatorStyle != indicatorStyle ||
+      old.morph != morph ||
+      old.accent != accent ||
+      old.specular != specular ||
+      old.dark != dark ||
+      old.pillRadius != pillRadius;
 }
 
 class _LiquidNavTab extends StatelessWidget {
