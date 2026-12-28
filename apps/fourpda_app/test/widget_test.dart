@@ -15,6 +15,7 @@ import 'package:fourpda_app/bbcode_view.dart';
 import 'package:fourpda_app/downloads.dart';
 import 'package:fourpda_app/l10n.dart';
 import 'package:fourpda_app/main.dart';
+import 'package:fourpda_app/pages/customization.dart';
 import 'package:fourpda_app/pages/news.dart';
 import 'package:fourpda_app/pages/profile.dart';
 import 'package:fourpda_app/pages/themes.dart';
@@ -487,6 +488,55 @@ void main() {
       expect(find.text('Пиксельная цитата'), findsOneWidget);
       expect(find.text('print(42);'), findsOneWidget);
       expect(find.text('Детали'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'экран «Движок кастомизации» и InteractiveButtonGroup работают с реакцией соседних кнопок',
+    (tester) async {
+      await tester.runAsync(
+        () => ThemeManager.instance.selectTheme('default_indigo'),
+      );
+      addTearDown(
+        () => tester.runAsync(() async {
+          ThemeManager.instance.resetOverrides();
+          await ThemeManager.instance.selectTheme('default_indigo');
+        }),
+      );
+      final layout = ValueNotifier(const AppLayout());
+      addTearDown(layout.dispose);
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(412, 915),
+            disableAnimations: true,
+          ),
+          child: MaterialApp(
+            theme: ThemeManager.instance.buildTheme(
+              Brightness.dark,
+              layout.value,
+            ),
+            home: CustomizationEnginePage(layout: layout),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Движок кастомизации'), findsOneWidget);
+      expect(find.text('Интеракции'), findsOneWidget);
+      expect(find.text('Стиль и Линза'), findsOneWidget);
+      expect(find.text('Раздвигать'), findsOneWidget);
+
+      await tester.tap(find.text('Раздвигать'));
+      await tester.pumpAndSettle();
+      expect(
+        ThemeManager.instance.effectivePack.interaction.neighborReaction,
+        ThemeNeighborReaction.repel,
+      );
+
+      await tester.tap(find.text('Кнопка 2'));
+      await tester.pumpAndSettle();
     },
   );
 }

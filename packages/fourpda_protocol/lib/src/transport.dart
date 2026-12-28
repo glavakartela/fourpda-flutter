@@ -46,10 +46,15 @@ class Endpoint {
   String toString() => label;
 }
 
-/// Пути, зашитые в официальном клиенте 1.9.43, в его порядке: сначала
-/// обычный TCP на 993, при неудаче TLS на 443.
+/// Пути подключения к мобильному серверу 4PDA:
+/// 1) `app.4pda.to:993` (основной TCP из официального клиента),
+/// 2) `app.4pda.to:443` (TLS WebSocket на случай блокировки порта 993),
+/// 3) прямой IP `31.131.253.250:993` (обход битого/блокирующего DNS мобильных операторов),
+/// 4) `app.4pda.ru:443` (запасной TLS WebSocket).
 const List<Endpoint> stockEndpoints = [
   Endpoint('app.4pda.to', 993, TransportKind.rawTcp),
+  Endpoint('app.4pda.to', 443, TransportKind.tlsWebSocket),
+  Endpoint('31.131.253.250', 993, TransportKind.rawTcp),
   Endpoint('app.4pda.ru', 443, TransportKind.tlsWebSocket),
 ];
 
@@ -186,13 +191,62 @@ class SocketTransport implements Transport {
   }
 }
 
+/// Открывает TCP-сокет с приоритетом IPv4 (устойчиво к «сломанному» IPv6
+/// у мобильных 4G/LTE-операторов, где `Socket.connect` иначе падает с
+/// `errno = 101 Network is unreachable`).
+Future<Socket> _connectSocketSmart(
+  String host,
+  int port,
+  Duration timeout,
+) async {
+  final literal = InternetAddress.tryParse(host);
+  if (literal != null) {
+    return Socket.connect(literal, port, timeout: timeout);
+  }
+  List<InternetAddress> addrs;
+  try {
+    addrs = await InternetAddress.lookup(host).timeout(timeout);
+  } catch (_) {
+    return Socket.connect(host, port, timeout: timeout);
+  }
+  if (addrs.isEmpty) {
+    return Socket.connect(host, port, timeout: timeout);
+  }
+  final v4 = addrs.where((a) => a.type == InternetAddressType.IPv4).toList();
+  final v6 = addrs.where((a) => a.type == InternetAddressType.IPv6).toList();
+  final ordered = [...v4, ...v6];
+  if (ordered.length == 1) {
+    return Socket.connect(ordered.first, port, timeout: timeout);
+  }
+
+  Object? lastError;
+  final perAddrMs = (timeout.inMilliseconds / ordered.length).round().clamp(
+    3000,
+    timeout.inMilliseconds,
+  );
+  final perAddr = Duration(milliseconds: perAddrMs);
+  for (final addr in ordered) {
+    try {
+      return await Socket.connect(addr, port, timeout: perAddr);
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  throw lastError ?? SocketException('Не удалось подключиться к $host:$port');
+}
+
 /// Открывает транспорт к [e] (TCP/TLS + при необходимости upgrade).
 Future<SocketTransport> openEndpoint(Endpoint e, Duration timeout) async {
-  final Socket sock =
-      e.kind == TransportKind.tlsWebSocket
-          ? await SecureSocket.connect(e.host, e.port, timeout: timeout)
-          : await Socket.connect(e.host, e.port, timeout: timeout);
+  Socket sock = await _connectSocketSmart(e.host, e.port, timeout);
   sock.setOption(SocketOption.tcpNoDelay, true);
+  if (e.kind == TransportKind.tlsWebSocket) {
+    try {
+      sock = await SecureSocket.secure(sock, host: e.host).timeout(timeout);
+    } catch (_) {
+      sock.destroy();
+      rethrow;
+    }
+  }
   final t = SocketTransport(sock);
   if (e.kind != TransportKind.rawTcp) {
     try {

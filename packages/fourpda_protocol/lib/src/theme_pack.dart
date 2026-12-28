@@ -38,6 +38,18 @@ enum ThemePageTransition { system, fade, slide, zoom, none }
 
 enum ThemeMotionCurve { standard, spring, snappy, linear }
 
+enum ThemeButtonFeedback { scale, bounce, glow, lift, wiggle, ripple, none }
+
+enum ThemeNeighborReaction { none, repel, magnetic, dim, wave }
+
+enum ThemeDockMorph { slide, stretch, fade, pop }
+
+enum ThemeListEntrance { none, fade, slideUp, scale, staggerWave }
+
+enum ThemeTabTransition { none, fade, slide, scaleFade }
+
+enum ThemeHapticStyle { none, light, medium, heavy, selection }
+
 /// Полная цветовая палитра (все значения опциональны; ARGB int или `#RRGGBB`/`#AARRGGBB`).
 class ThemePalette {
   const ThemePalette({
@@ -983,6 +995,143 @@ class ThemeLens {
   }
 }
 
+/// Настройки интеракций, физики пружин и взаимодействия между кнопками
+/// (отклик нажатия, реакция соседних кнопок, морфинг дока, виброотклик,
+/// анимации списков и переключения вкладок). Все числа жёстко ограничены.
+class ThemeInteraction {
+  const ThemeInteraction({
+    this.buttonFeedback = ThemeButtonFeedback.scale,
+    this.neighborReaction = ThemeNeighborReaction.none,
+    this.neighborShiftPx = defaultNeighborShiftPx,
+    this.dockMorph = ThemeDockMorph.slide,
+    this.listEntrance = ThemeListEntrance.none,
+    this.tabTransition = ThemeTabTransition.none,
+    this.haptics = ThemeHapticStyle.none,
+    this.springStiffness = defaultSpringStiffness,
+    this.springDamping = defaultSpringDamping,
+    this.staggerMs = defaultStaggerMs,
+  });
+
+  static const double defaultNeighborShiftPx = 5.0;
+  static const double defaultSpringStiffness = 380.0;
+  static const double defaultSpringDamping = 24.0;
+  static const int defaultStaggerMs = 35;
+
+  final ThemeButtonFeedback buttonFeedback;
+  final ThemeNeighborReaction neighborReaction;
+  final double neighborShiftPx;
+  final ThemeDockMorph dockMorph;
+  final ThemeListEntrance listEntrance;
+  final ThemeTabTransition tabTransition;
+  final ThemeHapticStyle haptics;
+  final double springStiffness;
+  final double springDamping;
+  final int staggerMs;
+
+  ThemeInteraction clamped() => ThemeInteraction(
+    buttonFeedback: buttonFeedback,
+    neighborReaction: neighborReaction,
+    neighborShiftPx:
+        neighborShiftPx.isFinite
+            ? neighborShiftPx.clamp(0.0, 14.0)
+            : defaultNeighborShiftPx,
+    dockMorph: dockMorph,
+    listEntrance: listEntrance,
+    tabTransition: tabTransition,
+    haptics: haptics,
+    springStiffness:
+        springStiffness.isFinite
+            ? springStiffness.clamp(100.0, 900.0)
+            : defaultSpringStiffness,
+    springDamping:
+        springDamping.isFinite
+            ? springDamping.clamp(6.0, 40.0)
+            : defaultSpringDamping,
+    staggerMs: staggerMs.clamp(0, 120),
+  );
+
+  bool get isEmpty => toJson().isEmpty;
+
+  ThemeInteraction copyWith({
+    ThemeButtonFeedback? buttonFeedback,
+    ThemeNeighborReaction? neighborReaction,
+    double? neighborShiftPx,
+    ThemeDockMorph? dockMorph,
+    ThemeListEntrance? listEntrance,
+    ThemeTabTransition? tabTransition,
+    ThemeHapticStyle? haptics,
+    double? springStiffness,
+    double? springDamping,
+    int? staggerMs,
+  }) =>
+      ThemeInteraction(
+        buttonFeedback: buttonFeedback ?? this.buttonFeedback,
+        neighborReaction: neighborReaction ?? this.neighborReaction,
+        neighborShiftPx: neighborShiftPx ?? this.neighborShiftPx,
+        dockMorph: dockMorph ?? this.dockMorph,
+        listEntrance: listEntrance ?? this.listEntrance,
+        tabTransition: tabTransition ?? this.tabTransition,
+        haptics: haptics ?? this.haptics,
+        springStiffness: springStiffness ?? this.springStiffness,
+        springDamping: springDamping ?? this.springDamping,
+        staggerMs: staggerMs ?? this.staggerMs,
+      ).clamped();
+
+  Map<String, Object> toJson() {
+    final c = clamped();
+    return {
+      if (c.buttonFeedback != ThemeButtonFeedback.scale)
+        'buttonFeedback': c.buttonFeedback.name,
+      if (c.neighborReaction != ThemeNeighborReaction.none)
+        'neighborReaction': c.neighborReaction.name,
+      if ((c.neighborShiftPx - defaultNeighborShiftPx).abs() > 1e-6)
+        'neighborShiftPx': c.neighborShiftPx,
+      if (c.dockMorph != ThemeDockMorph.slide) 'dockMorph': c.dockMorph.name,
+      if (c.listEntrance != ThemeListEntrance.none)
+        'listEntrance': c.listEntrance.name,
+      if (c.tabTransition != ThemeTabTransition.none)
+        'tabTransition': c.tabTransition.name,
+      if (c.haptics != ThemeHapticStyle.none) 'haptics': c.haptics.name,
+      if ((c.springStiffness - defaultSpringStiffness).abs() > 1e-6)
+        'springStiffness': c.springStiffness,
+      if ((c.springDamping - defaultSpringDamping).abs() > 1e-6)
+        'springDamping': c.springDamping,
+      if (c.staggerMs != defaultStaggerMs) 'staggerMs': c.staggerMs,
+    };
+  }
+
+  static ThemeInteraction fromJson(Object? j) {
+    if (j is! Map) return const ThemeInteraction();
+    final stRaw = j['staggerMs'];
+    final st =
+        stRaw is num
+            ? stRaw.round()
+            : (stRaw is String ? int.tryParse(stRaw.trim()) : null);
+    return ThemeInteraction(
+      buttonFeedback: _parseButtonFeedback(_str(j['buttonFeedback'])),
+      neighborReaction: _parseNeighborReaction(_str(j['neighborReaction'])),
+      neighborShiftPx: _dbl(
+        j['neighborShiftPx'],
+        defaultNeighborShiftPx,
+        0.0,
+        14.0,
+      ),
+      dockMorph: _parseDockMorph(_str(j['dockMorph'])),
+      listEntrance: _parseListEntrance(_str(j['listEntrance'])),
+      tabTransition: _parseTabTransition(_str(j['tabTransition'])),
+      haptics: _parseHapticStyle(_str(j['haptics'])),
+      springStiffness: _dbl(
+        j['springStiffness'],
+        defaultSpringStiffness,
+        100.0,
+        900.0,
+      ),
+      springDamping: _dbl(j['springDamping'], defaultSpringDamping, 6.0, 40.0),
+      staggerMs: (st ?? defaultStaggerMs).clamp(0, 120),
+    );
+  }
+}
+
 /// Полное описание темы оформления (`theme.json` или `theme.dart` внутри `.zip` или по URL).
 class AppThemePack {
   const AppThemePack({
@@ -1016,6 +1165,7 @@ class AppThemePack {
     this.typography = const ThemeTypography(),
     this.chrome = const ThemeChrome(),
     this.lens = const ThemeLens(),
+    this.interaction = const ThemeInteraction(),
   });
 
   static const int schemaVersion = 2;
@@ -1068,6 +1218,7 @@ class AppThemePack {
   final ThemeTypography typography;
   final ThemeChrome chrome;
   final ThemeLens lens;
+  final ThemeInteraction interaction;
 
   AppThemePack copyWith({
     String? id,
@@ -1100,6 +1251,7 @@ class AppThemePack {
     ThemeTypography? typography,
     ThemeChrome? chrome,
     ThemeLens? lens,
+    ThemeInteraction? interaction,
   }) => AppThemePack(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -1131,6 +1283,7 @@ class AppThemePack {
     typography: typography ?? this.typography,
     chrome: chrome ?? this.chrome,
     lens: lens ?? this.lens,
+    interaction: interaction ?? this.interaction,
   );
 
   Map<String, Object> toJson() => {
@@ -1166,6 +1319,7 @@ class AppThemePack {
     if (!typography.isEmpty) 'typography': typography.toJson(),
     if (!chrome.isEmpty) 'chrome': chrome.toJson(),
     if (!lens.isEmpty) 'lens': lens.toJson(),
+    if (!interaction.isEmpty) 'interaction': interaction.toJson(),
   };
 
   String toPrettyJson() => const JsonEncoder.withIndent('  ').convert(toJson());
@@ -1212,6 +1366,18 @@ class AppThemePack {
           lines.add('    motionCurve: ThemeMotionCurve.$v,');
         } else if (e.key == 'pageTransition') {
           lines.add('    pageTransition: ThemePageTransition.$v,');
+        } else if (e.key == 'buttonFeedback') {
+          lines.add('    buttonFeedback: ThemeButtonFeedback.$v,');
+        } else if (e.key == 'neighborReaction') {
+          lines.add('    neighborReaction: ThemeNeighborReaction.$v,');
+        } else if (e.key == 'dockMorph') {
+          lines.add('    dockMorph: ThemeDockMorph.$v,');
+        } else if (e.key == 'listEntrance') {
+          lines.add('    listEntrance: ThemeListEntrance.$v,');
+        } else if (e.key == 'tabTransition') {
+          lines.add('    tabTransition: ThemeTabTransition.$v,');
+        } else if (e.key == 'haptics') {
+          lines.add('    haptics: ThemeHapticStyle.$v,');
         } else if (v is List) {
           lines.add('    ${e.key}: [${v.join(', ')}],');
         } else if (v is String) {
@@ -1275,6 +1441,11 @@ class AppThemePack {
     }
     if (!lens.isEmpty) {
       b.writeln('  lens: ${fmtObj('ThemeLens', lens.toJson())},');
+    }
+    if (!interaction.isEmpty) {
+      b.writeln(
+        '  interaction: ${fmtObj('ThemeInteraction', interaction.toJson())},',
+      );
     }
     b.writeln(');');
     return b.toString();
@@ -1404,6 +1575,7 @@ class AppThemePack {
       typography: ThemeTypography.fromJson(typoMap),
       chrome: ThemeChrome.fromJson(chromeMap),
       lens: ThemeLens.fromJson(raw['lens']),
+      interaction: ThemeInteraction.fromJson(raw['interaction']),
     );
   }
 }
@@ -1733,7 +1905,7 @@ AppThemePack parseFlutterThemeSource(
 }) {
   final clean = _stripDartComments(source);
   final looksLikeDart = RegExp(
-    r'\b(?:FourpdaTheme|AppThemePack|ThemeData|ColorScheme|ThemePalette|ThemeGeometry|ThemeTypography|ThemeChrome|ThemeLens|Color\s*\(|Colors\.)',
+    r'\b(?:FourpdaTheme|AppThemePack|ThemeData|ColorScheme|ThemePalette|ThemeGeometry|ThemeTypography|ThemeChrome|ThemeLens|ThemeInteraction|Color\s*\(|Colors\.)',
   ).hasMatch(clean);
   if (!looksLikeDart) {
     throw const FormatException(
@@ -1756,6 +1928,7 @@ AppThemePack parseFlutterThemeSource(
       _extractDartCallBlock(clean, 'effects') ??
       _extractDartCallBlock(clean, 'motion');
   final lensBlock = _extractDartCallBlock(clean, 'lens');
+  final interBlock = _extractDartCallBlock(clean, 'interaction');
 
   var rootOnly = clean;
   for (final b in [
@@ -1765,6 +1938,7 @@ AppThemePack parseFlutterThemeSource(
     typoBlock,
     chromeBlock,
     lensBlock,
+    interBlock,
   ]) {
     if (b != null) rootOnly = rootOnly.replaceFirst(b, '');
   }
@@ -1954,6 +2128,35 @@ AppThemePack parseFlutterThemeSource(
     }
   }
 
+  final interJson = <String, Object>{};
+  if (interBlock != null) {
+    final bf = enumProp(interBlock, 'buttonFeedback', 'ThemeButtonFeedback');
+    if (bf != null && bf.isNotEmpty) interJson['buttonFeedback'] = bf;
+    final nr = enumProp(
+      interBlock,
+      'neighborReaction',
+      'ThemeNeighborReaction',
+    );
+    if (nr != null && nr.isNotEmpty) interJson['neighborReaction'] = nr;
+    final dm = enumProp(interBlock, 'dockMorph', 'ThemeDockMorph');
+    if (dm != null && dm.isNotEmpty) interJson['dockMorph'] = dm;
+    final le = enumProp(interBlock, 'listEntrance', 'ThemeListEntrance');
+    if (le != null && le.isNotEmpty) interJson['listEntrance'] = le;
+    final tt = enumProp(interBlock, 'tabTransition', 'ThemeTabTransition');
+    if (tt != null && tt.isNotEmpty) interJson['tabTransition'] = tt;
+    final hp = enumProp(interBlock, 'haptics', 'ThemeHapticStyle');
+    if (hp != null && hp.isNotEmpty) interJson['haptics'] = hp;
+    for (final k in const [
+      'neighborShiftPx',
+      'springStiffness',
+      'springDamping',
+      'staggerMs',
+    ]) {
+      final v = numProp(interBlock, [k]);
+      if (v != null) interJson[k] = k == 'staggerMs' ? v.round() : v;
+    }
+  }
+
   final name =
       strProp(rootOnly, ['name'])?.trim() ??
       (fallbackId != null && fallbackId.trim().isNotEmpty
@@ -2013,6 +2216,7 @@ AppThemePack parseFlutterThemeSource(
     if (typoJson.isNotEmpty) 'typography': typoJson,
     if (chromeJson.isNotEmpty) 'chrome': chromeJson,
     if (lensJson.isNotEmpty) 'lens': lensJson,
+    if (interJson.isNotEmpty) 'interaction': interJson,
   };
 
   return AppThemePack.fromJson(
@@ -2377,6 +2581,60 @@ ThemeMotionCurve _parseMotionCurve(String raw) => switch (raw.toLowerCase()) {
   'snappy' || 'fast' => ThemeMotionCurve.snappy,
   'linear' => ThemeMotionCurve.linear,
   _ => ThemeMotionCurve.spring,
+};
+
+ThemeButtonFeedback _parseButtonFeedback(String raw) => switch (raw
+    .toLowerCase()) {
+  'bounce' => ThemeButtonFeedback.bounce,
+  'glow' => ThemeButtonFeedback.glow,
+  'lift' => ThemeButtonFeedback.lift,
+  'wiggle' => ThemeButtonFeedback.wiggle,
+  'ripple' => ThemeButtonFeedback.ripple,
+  'none' => ThemeButtonFeedback.none,
+  _ => ThemeButtonFeedback.scale,
+};
+
+ThemeNeighborReaction _parseNeighborReaction(String raw) => switch (raw
+    .toLowerCase()) {
+  'repel' || 'push' => ThemeNeighborReaction.repel,
+  'magnetic' || 'attract' => ThemeNeighborReaction.magnetic,
+  'dim' || 'focus' => ThemeNeighborReaction.dim,
+  'wave' => ThemeNeighborReaction.wave,
+  _ => ThemeNeighborReaction.none,
+};
+
+ThemeDockMorph _parseDockMorph(String raw) => switch (raw.toLowerCase()) {
+  'stretch' || 'liquid' => ThemeDockMorph.stretch,
+  'fade' => ThemeDockMorph.fade,
+  'pop' => ThemeDockMorph.pop,
+  _ => ThemeDockMorph.slide,
+};
+
+ThemeListEntrance _parseListEntrance(String raw) => switch (raw
+    .toLowerCase()
+    .replaceAll('_', '')) {
+  'fade' => ThemeListEntrance.fade,
+  'slideup' || 'slide' => ThemeListEntrance.slideUp,
+  'scale' => ThemeListEntrance.scale,
+  'staggerwave' || 'wave' || 'stagger' => ThemeListEntrance.staggerWave,
+  _ => ThemeListEntrance.none,
+};
+
+ThemeTabTransition _parseTabTransition(String raw) => switch (raw
+    .toLowerCase()
+    .replaceAll('_', '')) {
+  'fade' => ThemeTabTransition.fade,
+  'slide' => ThemeTabTransition.slide,
+  'scalefade' || 'scale' => ThemeTabTransition.scaleFade,
+  _ => ThemeTabTransition.none,
+};
+
+ThemeHapticStyle _parseHapticStyle(String raw) => switch (raw.toLowerCase()) {
+  'light' => ThemeHapticStyle.light,
+  'medium' => ThemeHapticStyle.medium,
+  'heavy' => ThemeHapticStyle.heavy,
+  'selection' => ThemeHapticStyle.selection,
+  _ => ThemeHapticStyle.none,
 };
 
 /// Разбирает цвет из `int` (ARGB) или строки `#RGB` / `#RRGGBB` / `#AARRGGBB`.

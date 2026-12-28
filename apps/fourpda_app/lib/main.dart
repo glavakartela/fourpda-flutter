@@ -8,6 +8,7 @@ import 'downloads.dart';
 import 'l10n.dart';
 import 'local_store.dart';
 import 'notifications.dart';
+import 'pages/customization.dart';
 import 'pages/favorites.dart';
 import 'pages/forum.dart';
 import 'pages/news.dart';
@@ -41,6 +42,7 @@ class _FourpdaAppState extends State<FourpdaApp> with WidgetsBindingObserver {
   bool _restoring = true;
   bool _layoutLoaded = false;
   bool _reconnecting = false;
+  bool _hasSavedSession = false;
   String? _restoreError;
   Timer? _healthTimer;
   int _healthTicks = 0;
@@ -128,13 +130,23 @@ class _FourpdaAppState extends State<FourpdaApp> with WidgetsBindingObserver {
     _preferredEndpoint = await EndpointStore.load();
     final saved = await SessionStore.load();
     if (saved == null) {
-      if (mounted) setState(() => _restoring = false);
+      if (mounted) {
+        setState(() {
+          _hasSavedSession = false;
+          _restoring = false;
+        });
+      }
       return;
     }
+    _hasSavedSession = true;
+    await _trySavedLogin(saved.memberId, saved.loginKey);
+  }
+
+  Future<void> _trySavedLogin(int memberId, String loginKey) async {
     try {
       final s = await connectSession(
-        memberId: saved.memberId,
-        sessionHash: saved.loginKey,
+        memberId: memberId,
+        sessionHash: loginKey,
         preferred: _preferredEndpoint,
       );
       if (!mounted) {
@@ -147,6 +159,7 @@ class _FourpdaAppState extends State<FourpdaApp> with WidgetsBindingObserver {
       setState(() {
         session = s;
         _preferredEndpoint = s.endpoint;
+        _restoreError = null;
         _restoring = false;
       });
     } catch (e) {
@@ -157,6 +170,18 @@ class _FourpdaAppState extends State<FourpdaApp> with WidgetsBindingObserver {
         });
       }
     }
+  }
+
+  Future<void> _retrySavedLogin() async {
+    final saved = await SessionStore.load();
+    if (saved == null) return;
+    if (mounted) {
+      setState(() {
+        _restoring = true;
+        _restoreError = null;
+      });
+    }
+    await _trySavedLogin(saved.memberId, saved.loginKey);
   }
 
   void _onConnected(Session s, bool remember) {
@@ -224,6 +249,8 @@ class _FourpdaAppState extends State<FourpdaApp> with WidgetsBindingObserver {
                         onConnected: _onConnected,
                         notice: _restoreError,
                         preferredEndpoint: _preferredEndpoint,
+                        onRetrySaved:
+                            _hasSavedSession ? _retrySavedLogin : null,
                       )
                       : HomeShell(
                         session: session!,
@@ -247,10 +274,12 @@ class ConnectScreen extends StatefulWidget {
     required this.onConnected,
     this.notice,
     this.preferredEndpoint,
+    this.onRetrySaved,
   });
   final void Function(Session, bool remember) onConnected;
   final String? notice;
   final Endpoint? preferredEndpoint;
+  final Future<void> Function()? onRetrySaved;
 
   @override
   State<ConnectScreen> createState() => _ConnectScreenState();
@@ -462,6 +491,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     ),
                   ),
                 ),
+              if (widget.onRetrySaved != null && widget.notice != null) ...[
+                FilledButton.tonalIcon(
+                  onPressed: _busy ? null : () => widget.onRetrySaved!(),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Повторить автовход'),
+                ),
+                const SizedBox(height: 8),
+              ],
               FilledButton(
                 onPressed: _busy ? null : _connect,
                 child: Text(_busy ? tr('connecting') : tr('login')),
@@ -647,12 +684,13 @@ class _HomeShellState extends State<HomeShell> {
 
   Widget _tabBody(List<DockItem> items, int index) {
     _page(items[index].id);
-    return IndexedStack(
+    final stack = IndexedStack(
       index: index,
       children: [
         for (final it in items) _cachedPages[it.id] ?? const SizedBox.shrink(),
       ],
     );
+    return ThemedTabSwitcher(activeKey: items[index].id, child: stack);
   }
 
   int _badgeCount(String id) {
@@ -1615,28 +1653,58 @@ class SettingsPage extends StatelessWidget {
                 listenable: ThemeManager.instance,
                 builder: (context, _) {
                   final pack = ThemeManager.instance.effectivePack;
-                  return Card(
-                    margin: EdgeInsets.zero,
-                    clipBehavior: Clip.antiAlias,
-                    child: ListTile(
-                      leading: Icon(
-                        pack.effect == ThemeEffect.liquidGlass
-                            ? Icons.blur_on
-                            : Icons.palette_outlined,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                      title: const Text('Темы и кастомизация'),
-                      subtitle: Text(
-                        '${pack.name} · Импорт .zip, Flutter (.dart), GitHub и JSON',
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap:
-                          () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => ThemesStudioPage(layout: layout),
-                            ),
+                  return Column(
+                    children: [
+                      Card(
+                        margin: EdgeInsets.zero,
+                        clipBehavior: Clip.antiAlias,
+                        child: ListTile(
+                          leading: Icon(
+                            pack.effect == ThemeEffect.liquidGlass
+                                ? Icons.blur_on
+                                : Icons.palette_outlined,
+                            color: Theme.of(context).colorScheme.primary,
                           ),
-                    ),
+                          title: const Text('Темы'),
+                          subtitle: Text(
+                            '${pack.name} · Импорт .zip, Flutter (.dart), GitHub и JSON',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap:
+                              () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder:
+                                      (_) => ThemesStudioPage(layout: layout),
+                                ),
+                              ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Card(
+                        margin: EdgeInsets.zero,
+                        clipBehavior: Clip.antiAlias,
+                        child: ListTile(
+                          leading: Icon(
+                            Icons.auto_fix_high_outlined,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          title: const Text('Движок кастомизации'),
+                          subtitle: Text(
+                            'Интеракции (${pack.interaction.buttonFeedback.name} / ${pack.interaction.neighborReaction.name}), пружины, линза и геометрия',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap:
+                              () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder:
+                                      (_) => CustomizationEnginePage(
+                                        layout: layout,
+                                      ),
+                                ),
+                              ),
+                        ),
+                      ),
+                    ],
                   );
                 },
               ),

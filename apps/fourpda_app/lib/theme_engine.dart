@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
 import 'package:path_provider/path_provider.dart';
@@ -42,6 +43,7 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
     this.typography = const ThemeTypography(),
     this.chrome = const ThemeChrome(),
     this.lens = const ThemeLens(),
+    this.interaction = const ThemeInteraction(),
   });
 
   final ThemeEffect effect;
@@ -68,6 +70,7 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
   final ThemeTypography typography;
   final ThemeChrome chrome;
   final ThemeLens lens;
+  final ThemeInteraction interaction;
 
   bool get isGlass => effect == ThemeEffect.liquidGlass && blurSigma > 0.5;
   bool get isBrutalist => effect == ThemeEffect.brutalist;
@@ -213,6 +216,7 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
     ThemeTypography? typography,
     ThemeChrome? chrome,
     ThemeLens? lens,
+    ThemeInteraction? interaction,
   }) => FourpdaThemeExt(
     effect: effect ?? this.effect,
     blurSigma: blurSigma ?? this.blurSigma,
@@ -238,6 +242,7 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
     typography: typography ?? this.typography,
     chrome: chrome ?? this.chrome,
     lens: lens ?? this.lens,
+    interaction: interaction ?? this.interaction,
   );
 
   @override
@@ -281,6 +286,7 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
       typography: t < 0.5 ? typography : other.typography,
       chrome: t < 0.5 ? chrome : other.chrome,
       lens: _lerpLens(lens, other.lens, t),
+      interaction: t < 0.5 ? interaction : other.interaction,
     );
   }
 
@@ -330,6 +336,24 @@ class ThemeOverrides {
     this.uppercaseLabels,
     this.fontScale,
     this.lineHeight,
+    this.pressScale,
+    this.durationScale,
+    this.lensWidth,
+    this.lensStrength,
+    this.lensChromatic,
+    this.lensProfile,
+    this.lensHighlightAngle,
+    this.lensHighlightWidth,
+    this.buttonFeedback,
+    this.neighborReaction,
+    this.neighborShiftPx,
+    this.dockMorph,
+    this.listEntrance,
+    this.tabTransition,
+    this.haptics,
+    this.springStiffness,
+    this.springDamping,
+    this.staggerMs,
   });
 
   final ThemeEffect? effect;
@@ -354,6 +378,24 @@ class ThemeOverrides {
   final bool? uppercaseLabels;
   final double? fontScale;
   final double? lineHeight;
+  final double? pressScale;
+  final double? durationScale;
+  final double? lensWidth;
+  final double? lensStrength;
+  final double? lensChromatic;
+  final List<double>? lensProfile;
+  final double? lensHighlightAngle;
+  final double? lensHighlightWidth;
+  final ThemeButtonFeedback? buttonFeedback;
+  final ThemeNeighborReaction? neighborReaction;
+  final double? neighborShiftPx;
+  final ThemeDockMorph? dockMorph;
+  final ThemeListEntrance? listEntrance;
+  final ThemeTabTransition? tabTransition;
+  final ThemeHapticStyle? haptics;
+  final double? springStiffness;
+  final double? springDamping;
+  final int? staggerMs;
 
   bool get isEmpty => toJson().isEmpty;
 
@@ -380,6 +422,24 @@ class ThemeOverrides {
     bool? uppercaseLabels,
     double? fontScale,
     double? lineHeight,
+    double? pressScale,
+    double? durationScale,
+    double? lensWidth,
+    double? lensStrength,
+    double? lensChromatic,
+    List<double>? lensProfile,
+    double? lensHighlightAngle,
+    double? lensHighlightWidth,
+    ThemeButtonFeedback? buttonFeedback,
+    ThemeNeighborReaction? neighborReaction,
+    double? neighborShiftPx,
+    ThemeDockMorph? dockMorph,
+    ThemeListEntrance? listEntrance,
+    ThemeTabTransition? tabTransition,
+    ThemeHapticStyle? haptics,
+    double? springStiffness,
+    double? springDamping,
+    int? staggerMs,
     bool clearSeed = false,
   }) => ThemeOverrides(
     effect: effect ?? this.effect,
@@ -404,6 +464,24 @@ class ThemeOverrides {
     uppercaseLabels: uppercaseLabels ?? this.uppercaseLabels,
     fontScale: fontScale ?? this.fontScale,
     lineHeight: lineHeight ?? this.lineHeight,
+    pressScale: pressScale ?? this.pressScale,
+    durationScale: durationScale ?? this.durationScale,
+    lensWidth: lensWidth ?? this.lensWidth,
+    lensStrength: lensStrength ?? this.lensStrength,
+    lensChromatic: lensChromatic ?? this.lensChromatic,
+    lensProfile: lensProfile ?? this.lensProfile,
+    lensHighlightAngle: lensHighlightAngle ?? this.lensHighlightAngle,
+    lensHighlightWidth: lensHighlightWidth ?? this.lensHighlightWidth,
+    buttonFeedback: buttonFeedback ?? this.buttonFeedback,
+    neighborReaction: neighborReaction ?? this.neighborReaction,
+    neighborShiftPx: neighborShiftPx ?? this.neighborShiftPx,
+    dockMorph: dockMorph ?? this.dockMorph,
+    listEntrance: listEntrance ?? this.listEntrance,
+    tabTransition: tabTransition ?? this.tabTransition,
+    haptics: haptics ?? this.haptics,
+    springStiffness: springStiffness ?? this.springStiffness,
+    springDamping: springDamping ?? this.springDamping,
+    staggerMs: staggerMs ?? this.staggerMs,
   );
 
   Map<String, Object> toJson() => {
@@ -429,6 +507,24 @@ class ThemeOverrides {
     if (uppercaseLabels != null) 'uppercaseLabels': uppercaseLabels!,
     if (fontScale != null) 'fontScale': fontScale!,
     if (lineHeight != null) 'lineHeight': lineHeight!,
+    if (pressScale != null) 'pressScale': pressScale!,
+    if (durationScale != null) 'durationScale': durationScale!,
+    if (lensWidth != null) 'lensWidth': lensWidth!,
+    if (lensStrength != null) 'lensStrength': lensStrength!,
+    if (lensChromatic != null) 'lensChromatic': lensChromatic!,
+    if (lensProfile != null) 'lensProfile': lensProfile!,
+    if (lensHighlightAngle != null) 'lensHighlightAngle': lensHighlightAngle!,
+    if (lensHighlightWidth != null) 'lensHighlightWidth': lensHighlightWidth!,
+    if (buttonFeedback != null) 'buttonFeedback': buttonFeedback!.name,
+    if (neighborReaction != null) 'neighborReaction': neighborReaction!.name,
+    if (neighborShiftPx != null) 'neighborShiftPx': neighborShiftPx!,
+    if (dockMorph != null) 'dockMorph': dockMorph!.name,
+    if (listEntrance != null) 'listEntrance': listEntrance!.name,
+    if (tabTransition != null) 'tabTransition': tabTransition!.name,
+    if (haptics != null) 'haptics': haptics!.name,
+    if (springStiffness != null) 'springStiffness': springStiffness!,
+    if (springDamping != null) 'springDamping': springDamping!,
+    if (staggerMs != null) 'staggerMs': staggerMs!,
   };
 
   static ThemeOverrides fromJson(Object? j) {
@@ -467,6 +563,27 @@ class ThemeOverrides {
       uppercaseLabels: b(j['uppercaseLabels']),
       fontScale: d(j['fontScale']),
       lineHeight: d(j['lineHeight']),
+      pressScale: d(j['pressScale']),
+      durationScale: d(j['durationScale']),
+      lensWidth: d(j['lensWidth']),
+      lensStrength: d(j['lensStrength']),
+      lensChromatic: d(j['lensChromatic']),
+      lensProfile:
+          j['lensProfile'] is List
+              ? ThemeLens.sanitizeProfile(j['lensProfile'])
+              : null,
+      lensHighlightAngle: d(j['lensHighlightAngle']),
+      lensHighlightWidth: d(j['lensHighlightWidth']),
+      buttonFeedback: en(j['buttonFeedback'], ThemeButtonFeedback.values),
+      neighborReaction: en(j['neighborReaction'], ThemeNeighborReaction.values),
+      neighborShiftPx: d(j['neighborShiftPx']),
+      dockMorph: en(j['dockMorph'], ThemeDockMorph.values),
+      listEntrance: en(j['listEntrance'], ThemeListEntrance.values),
+      tabTransition: en(j['tabTransition'], ThemeTabTransition.values),
+      haptics: en(j['haptics'], ThemeHapticStyle.values),
+      springStiffness: d(j['springStiffness']),
+      springDamping: d(j['springDamping']),
+      staggerMs: j['staggerMs'] is num ? (j['staggerMs'] as num).round() : null,
     );
   }
 }
@@ -579,8 +696,85 @@ class ThemeManager extends ChangeNotifier {
         pageTransition: o.pageTransition,
         blurCards: o.blurCards,
         centerAppBarTitle: o.centerAppBarTitle,
+        pressScale: o.pressScale,
+        durationScale: o.durationScale,
+      ),
+      lens: base.lens.copyWith(
+        width: o.lensWidth,
+        strength: o.lensStrength,
+        chromatic: o.lensChromatic,
+        profile: o.lensProfile,
+        highlightAngle: o.lensHighlightAngle,
+        highlightWidth: o.lensHighlightWidth,
+      ),
+      interaction: base.interaction.copyWith(
+        buttonFeedback: o.buttonFeedback,
+        neighborReaction: o.neighborReaction,
+        neighborShiftPx: o.neighborShiftPx,
+        dockMorph: o.dockMorph,
+        listEntrance: o.listEntrance,
+        tabTransition: o.tabTransition,
+        haptics: o.haptics,
+        springStiffness: o.springStiffness,
+        springDamping: o.springDamping,
+        staggerMs: o.staggerMs,
       ),
     );
+  }
+
+  static const MethodChannel _filesChannel = MethodChannel(
+    'com.glavakartela.fourpda/files',
+  );
+
+  /// Открывает системный проводник Android (Storage Access Framework — без
+  /// запроса разрешений на доступ к памяти!) и сразу импортирует выбранный
+  /// `.zip`, `.dart` или `.json` файл темы. Возвращает `null`, если пользователь
+  /// отменил выбор.
+  Future<AppThemePack?> pickAndImportThemeFile() async {
+    final res = await _filesChannel.invokeMethod<Map<Object?, Object?>>(
+      'pickThemeFile',
+    );
+    if (res == null) return null;
+    final name = (res['name'] as String?)?.trim() ?? 'custom_theme';
+    final rawBytes = res['bytes'];
+    if (rawBytes is! Uint8List || rawBytes.isEmpty) {
+      throw const FormatException('Выбранный файл пуст');
+    }
+    final baseId = name.replaceFirst(
+      RegExp(r'\.(?:zip|json|dart)$', caseSensitive: false),
+      '',
+    );
+    if (rawBytes.length >= 4 && rawBytes[0] == 0x50 && rawBytes[1] == 0x4B) {
+      return importFromZipBytes(rawBytes, fallbackId: baseId);
+    }
+    final text = utf8.decode(rawBytes, allowMalformed: false);
+    return importFromManifestText(
+      text,
+      fallbackId: baseId,
+      preferDart: name.toLowerCase().endsWith('.dart'),
+    );
+  }
+
+  /// Сохраняет текущую конфигурацию из «Движка кастомизации» как отдельную
+  /// пользовательскую тему, чтобы к ней можно было возвращаться и делиться ею.
+  Future<AppThemePack> saveCurrentAsCustomTheme(String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw const FormatException('Укажите название темы');
+    }
+    final id = trimmed
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9_-]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    final safeId =
+        id.isEmpty ? 'custom_${DateTime.now().millisecondsSinceEpoch}' : id;
+    final pack = effectivePack.copyWith(
+      id: safeId,
+      name: trimmed,
+      author: 'Custom',
+      builtIn: false,
+    );
+    return _installExtracted(ExtractedThemeArchive(pack: pack));
   }
 
   Directory? _themesDir() {
@@ -1223,6 +1417,7 @@ class ThemeManager extends ChangeNotifier {
       typography: typo,
       chrome: chrome,
       lens: pack.lens.clamped(),
+      interaction: pack.interaction.clamped(),
     );
 
     final dividerCol =
@@ -2169,8 +2364,25 @@ class GlassAppBarBackdrop extends StatelessWidget {
   }
 }
 
-/// Тактильный отклик нажатия с управляемой силой сжатия (`chrome.pressScale`),
-/// кривой (`chrome.motionCurve`) и скоростью (`chrome.durationScale`).
+/// Выполняет тактильный виброотклик согласно `ThemeHapticStyle`.
+void triggerThemeHaptic(ThemeHapticStyle style) {
+  switch (style) {
+    case ThemeHapticStyle.none:
+      return;
+    case ThemeHapticStyle.light:
+      HapticFeedback.lightImpact();
+    case ThemeHapticStyle.medium:
+      HapticFeedback.mediumImpact();
+    case ThemeHapticStyle.heavy:
+      HapticFeedback.heavyImpact();
+    case ThemeHapticStyle.selection:
+      HapticFeedback.selectionClick();
+  }
+}
+
+/// Тактильный отклик нажатия с полноценной физикой пружины (`SpringSimulation`),
+/// 7 режимами отклика (`scale`, `bounce`, `glow`, `lift`, `wiggle`, `ripple`,
+/// `none`), виброоткликом (`haptics`) и оповещением соседей (`onPressStateChanged`).
 class TactileGlassPress extends StatefulWidget {
   const TactileGlassPress({
     super.key,
@@ -2181,6 +2393,7 @@ class TactileGlassPress extends StatefulWidget {
     this.semanticLabel,
     this.selected,
     this.tooltip,
+    this.onPressStateChanged,
   });
 
   final Widget child;
@@ -2190,61 +2403,405 @@ class TactileGlassPress extends StatefulWidget {
   final String? semanticLabel;
   final bool? selected;
   final String? tooltip;
+  final ValueChanged<bool>? onPressStateChanged;
 
   @override
   State<TactileGlassPress> createState() => _TactileGlassPressState();
 }
 
-class _TactileGlassPressState extends State<TactileGlassPress> {
+class _TactileGlassPressState extends State<TactileGlassPress>
+    with SingleTickerProviderStateMixin {
   bool _pressed = false;
+  late final AnimationController _springCtrl;
 
-  void _setPressed(bool v) {
+  @override
+  void initState() {
+    super.initState();
+    _springCtrl = AnimationController.unbounded(vsync: this, value: 0.0);
+  }
+
+  @override
+  void dispose() {
+    _springCtrl.dispose();
+    super.dispose();
+  }
+
+  void _setPressed(bool v, FourpdaThemeExt ext, bool reduced) {
     if (_pressed == v) return;
     setState(() => _pressed = v);
+    widget.onPressStateChanged?.call(v);
+    if (v) {
+      triggerThemeHaptic(ext.interaction.haptics);
+    }
+    if (reduced ||
+        ext.interaction.buttonFeedback == ThemeButtonFeedback.none ||
+        ext.chrome.durationScale <= 0.01) {
+      _springCtrl.value = v ? 1.0 : 0.0;
+      return;
+    }
+    final inter = ext.interaction.clamped();
+    final desc = SpringDescription(
+      mass: 1.0,
+      stiffness: inter.springStiffness,
+      damping:
+          v
+              ? math.max(inter.springDamping, 26.0)
+              : (inter.buttonFeedback == ThemeButtonFeedback.bounce
+                  ? (inter.springDamping * 0.62).clamp(6.0, 28.0)
+                  : inter.springDamping),
+    );
+    _springCtrl.animateWith(
+      SpringSimulation(desc, _springCtrl.value, v ? 1.0 : 0.0, 0.0),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final ext = FourpdaThemeExt.of(context);
+    final cs = Theme.of(context).colorScheme;
     final reduced = MediaQuery.disableAnimationsOf(context);
     final radius = widget.borderRadius ?? BorderRadius.circular(16);
     final targetScale = widget.scaleDown ?? ext.chrome.pressScale;
+    final fb = ext.interaction.buttonFeedback;
 
-    Widget inner = AnimatedScale(
-      scale: (_pressed && !reduced) ? targetScale : 1.0,
-      duration: ext.scaleDuration(
-        _pressed
-            ? const Duration(milliseconds: 95)
-            : const Duration(milliseconds: 280),
-        reducedMotion: reduced,
-      ),
-      curve: _pressed ? Curves.easeOutCubic : ext.resolvedCurve,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: radius,
-          splashFactory: NoSplash.splashFactory,
-          highlightColor: Colors.transparent,
-          onTapDown: widget.onTap != null ? (_) => _setPressed(true) : null,
-          onTapUp: (_) => _setPressed(false),
-          onTapCancel: () => _setPressed(false),
-          onTap: widget.onTap,
-          child: widget.child,
-        ),
+    Widget core = Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: radius,
+        splashFactory:
+            fb == ThemeButtonFeedback.ripple
+                ? InkRipple.splashFactory
+                : NoSplash.splashFactory,
+        highlightColor:
+            fb == ThemeButtonFeedback.ripple
+                ? cs.primary.withValues(alpha: 0.12)
+                : Colors.transparent,
+        onTapDown:
+            widget.onTap != null
+                ? (_) => _setPressed(true, ext, reduced)
+                : null,
+        onTapUp: (_) => _setPressed(false, ext, reduced),
+        onTapCancel: () => _setPressed(false, ext, reduced),
+        onTap: widget.onTap,
+        child: widget.child,
       ),
     );
+
+    if (!reduced &&
+        fb != ThemeButtonFeedback.none &&
+        fb != ThemeButtonFeedback.ripple) {
+      core = AnimatedBuilder(
+        animation: _springCtrl,
+        builder: (context, child) {
+          final p =
+              _springCtrl.value; // 0 = покой, 1 = нажато, <0 = перелёт пружины
+          double sc = 1.0;
+          double dy = 0.0;
+          double rot = 0.0;
+          switch (fb) {
+            case ThemeButtonFeedback.scale:
+            case ThemeButtonFeedback.bounce:
+              sc = (1.0 - (1.0 - targetScale) * p).clamp(0.75, 1.12);
+            case ThemeButtonFeedback.lift:
+              sc = (1.0 - (1.0 - targetScale) * 0.35 * p).clamp(0.85, 1.08);
+              dy = ext.isBrutalist ? (3.0 * p) : (-3.0 * p);
+            case ThemeButtonFeedback.wiggle:
+              sc = (1.0 - (1.0 - targetScale) * 0.6 * p).clamp(0.82, 1.08);
+              rot = 0.045 * p;
+            case ThemeButtonFeedback.glow:
+              sc = (1.0 - (1.0 - targetScale) * 0.5 * p).clamp(0.85, 1.06);
+            case ThemeButtonFeedback.ripple:
+            case ThemeButtonFeedback.none:
+              break;
+          }
+          Widget transformed = Transform(
+            alignment: Alignment.center,
+            transform:
+                Matrix4.identity()
+                  ..translateByDouble(0.0, dy, 0.0, 1.0)
+                  ..rotateZ(rot)
+                  ..scaleByDouble(sc, sc, 1.0, 1.0),
+            child: child,
+          );
+          if (fb == ThemeButtonFeedback.glow && p > 0.02) {
+            transformed = DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                boxShadow: [
+                  BoxShadow(
+                    color: cs.primary.withValues(
+                      alpha: (0.42 * p).clamp(0, 0.5),
+                    ),
+                    blurRadius: 18 * p.clamp(0.0, 1.3),
+                    spreadRadius: 1.5 * p.clamp(0.0, 1.3),
+                  ),
+                ],
+              ),
+              child: transformed,
+            );
+          }
+          return transformed;
+        },
+        child: core,
+      );
+    }
+
     if (widget.tooltip != null && widget.tooltip!.isNotEmpty) {
-      inner = Tooltip(message: widget.tooltip!, child: inner);
+      core = Tooltip(message: widget.tooltip!, child: core);
     }
     if (widget.semanticLabel != null || widget.selected != null) {
-      inner = Semantics(
+      core = Semantics(
         button: true,
         selected: widget.selected,
         label: widget.semanticLabel,
-        child: inner,
+        child: core,
       );
     }
-    return inner;
+    return core;
+  }
+}
+
+/// Группа интерактивных кнопок с живым взаимодействием между соседями:
+/// при нажатии на одну кнопку соседние могут отталкиваться (`repel`),
+/// притягиваться (`magnetic`), приглушаться (`dim`) или пускать волну (`wave`).
+class InteractiveButtonGroup extends StatefulWidget {
+  const InteractiveButtonGroup({
+    super.key,
+    required this.items,
+    this.spacing = 8.0,
+  });
+
+  final List<({IconData icon, String label, bool selected, VoidCallback onTap})>
+  items;
+  final double spacing;
+
+  @override
+  State<InteractiveButtonGroup> createState() => _InteractiveButtonGroupState();
+}
+
+class _InteractiveButtonGroupState extends State<InteractiveButtonGroup> {
+  int? _pressedIdx;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = FourpdaThemeExt.of(context);
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final inter = ext.interaction.clamped();
+    final radius = BorderRadius.circular(ext.resolvedButtonRadius);
+
+    return Row(
+      children: [
+        for (var i = 0; i < widget.items.length; i++) ...[
+          if (i > 0) SizedBox(width: widget.spacing),
+          Expanded(
+            child: _NeighborReactiveSlot(
+              index: i,
+              pressedIndex: _pressedIdx,
+              reaction: inter.neighborReaction,
+              shiftPx: inter.neighborShiftPx,
+              reduced: reduced,
+              ext: ext,
+              child: TactileGlassPress(
+                borderRadius: radius,
+                selected: widget.items[i].selected,
+                semanticLabel: widget.items[i].label,
+                onPressStateChanged:
+                    (down) => setState(() {
+                      _pressedIdx =
+                          down ? i : (_pressedIdx == i ? null : _pressedIdx);
+                    }),
+                onTap: widget.items[i].onTap,
+                child: AnimatedContainer(
+                  duration: ext.scaleDuration(
+                    const Duration(milliseconds: 200),
+                    reducedMotion: reduced,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    color:
+                        widget.items[i].selected
+                            ? cs.primaryContainer
+                            : cs.surfaceContainerHighest.withValues(
+                              alpha: ext.isGlass ? 0.45 : 0.9,
+                            ),
+                    border: Border.all(
+                      color:
+                          widget.items[i].selected
+                              ? cs.primary
+                              : ext.borderColor.a > 0
+                              ? ext.borderColor
+                              : cs.outlineVariant,
+                      width: widget.items[i].selected ? 1.5 : 1.0,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        widget.items[i].icon,
+                        size: 16,
+                        color:
+                            widget.items[i].selected
+                                ? cs.onPrimaryContainer
+                                : cs.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          ext.formatLabel(widget.items[i].label),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.textTheme.labelMedium?.copyWith(
+                            fontWeight:
+                                widget.items[i].selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                            color:
+                                widget.items[i].selected
+                                    ? cs.onPrimaryContainer
+                                    : cs.onSurface,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _NeighborReactiveSlot extends StatelessWidget {
+  const _NeighborReactiveSlot({
+    required this.index,
+    required this.pressedIndex,
+    required this.reaction,
+    required this.shiftPx,
+    required this.reduced,
+    required this.ext,
+    required this.child,
+  });
+
+  final int index;
+  final int? pressedIndex;
+  final ThemeNeighborReaction reaction;
+  final double shiftPx;
+  final bool reduced;
+  final FourpdaThemeExt ext;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (reduced || reaction == ThemeNeighborReaction.none) return child;
+
+    var dx = 0.0;
+    var scale = 1.0;
+    var opacity = 1.0;
+    if (pressedIndex != null && pressedIndex != index) {
+      final delta = index - pressedIndex!;
+      final dist = delta.abs();
+      final decay = 1.0 / dist;
+      switch (reaction) {
+        case ThemeNeighborReaction.repel:
+          dx = (delta > 0 ? 1 : -1) * shiftPx * decay;
+          scale = 1.0 - 0.04 * decay;
+        case ThemeNeighborReaction.magnetic:
+          dx = (delta > 0 ? -1 : 1) * (shiftPx * 0.65) * decay;
+          scale = 1.0 + 0.02 * decay;
+        case ThemeNeighborReaction.dim:
+          opacity = 0.45;
+          scale = 0.97;
+        case ThemeNeighborReaction.wave:
+          dx = (delta > 0 ? 1 : -1) * (shiftPx * 0.5) * decay;
+          scale = 1.0 + 0.04 * decay;
+        case ThemeNeighborReaction.none:
+          break;
+      }
+    }
+
+    final dur = ext.scaleDuration(
+      const Duration(milliseconds: 220),
+      reducedMotion: reduced,
+    );
+    return AnimatedOpacity(
+      opacity: opacity,
+      duration: dur,
+      child: AnimatedContainer(
+        duration: dur,
+        curve: ext.resolvedCurve,
+        transformAlignment: Alignment.center,
+        transform:
+            Matrix4.identity()
+              ..translateByDouble(dx, 0.0, 0.0, 1.0)
+              ..scaleByDouble(scale, scale, 1.0, 1.0),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Анимированный переключатель вкладок в `HomeShell`, управляемый
+/// `interaction.tabTransition` (`none`, `fade`, `slide`, `scaleFade`).
+class ThemedTabSwitcher extends StatelessWidget {
+  const ThemedTabSwitcher({
+    super.key,
+    required this.activeKey,
+    required this.child,
+  });
+
+  final Object activeKey;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = FourpdaThemeExt.of(context);
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final mode = ext.interaction.tabTransition;
+    if (reduced || mode == ThemeTabTransition.none) return child;
+
+    final dur = ext.scaleDuration(
+      const Duration(milliseconds: 220),
+      reducedMotion: reduced,
+    );
+    return AnimatedSwitcher(
+      duration: dur,
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (w, anim) {
+        return switch (mode) {
+          ThemeTabTransition.fade => FadeTransition(opacity: anim, child: w),
+          ThemeTabTransition.scaleFade => FadeTransition(
+            opacity: anim,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.96, end: 1.0).animate(anim),
+              child: w,
+            ),
+          ),
+          ThemeTabTransition.slide => FadeTransition(
+            opacity: anim,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0.05, 0),
+                end: Offset.zero,
+              ).animate(anim),
+              child: w,
+            ),
+          ),
+          ThemeTabTransition.none => w,
+        };
+      },
+      child: KeyedSubtree(key: ValueKey(activeKey), child: child),
+    );
   }
 }
 
@@ -2265,9 +2822,10 @@ class GlassNavDestination {
 }
 
 /// Полностью кастомизируемый док (поддерживает 5 стилей индикатора: `pill`,
-/// `line`, `dot`, `glow`, `none`, высоту, радиусы, цвета активных/неактивных
-/// элементов, отступы, Liquid Glass, Neo-Brutalism, Neomorphic и reduced motion).
-class LiquidGlassNavBar extends StatelessWidget {
+/// `line`, `dot`, `glow`, `none`, 4 режима морфинга `slide`/`stretch`/`fade`/`pop`,
+/// взаимодействие между соседними кнопками `repel`/`magnetic`/`dim`/`wave`,
+/// высоту, радиусы, цвета, Liquid Glass, Neo-Brutalism, Neomorphic и reduced motion).
+class LiquidGlassNavBar extends StatefulWidget {
   const LiquidGlassNavBar({
     super.key,
     required this.destinations,
@@ -2290,20 +2848,48 @@ class LiquidGlassNavBar extends StatelessWidget {
   static const double barHeight = 62.0;
 
   @override
+  State<LiquidGlassNavBar> createState() => _LiquidGlassNavBarState();
+}
+
+class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
+  int? _pressedIdx;
+  bool _stretching = false;
+  Timer? _stretchTimer;
+
+  @override
+  void didUpdateWidget(LiquidGlassNavBar old) {
+    super.didUpdateWidget(old);
+    if (old.selectedIndex != widget.selectedIndex) {
+      _stretchTimer?.cancel();
+      setState(() => _stretching = true);
+      _stretchTimer = Timer(const Duration(milliseconds: 160), () {
+        if (mounted) setState(() => _stretching = false);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _stretchTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final ext = FourpdaThemeExt.of(context);
     final t = Theme.of(context);
     final cs = t.colorScheme;
     final dark = t.brightness == Brightness.dark;
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final count = destinations.length;
+    final count = widget.destinations.length;
     if (count == 0) return const SizedBox.shrink();
 
-    final idx = selectedIndex.clamp(0, count - 1);
+    final idx = widget.selectedIndex.clamp(0, count - 1);
+    final inter = ext.interaction.clamped();
     final height = ext.resolvedDockHeight;
     final capsuleRadius = BorderRadius.circular(
       ext.geometry.dockRadius ??
-          ((floating || pillShape)
+          ((widget.floating || widget.pillShape)
               ? (ext.isGlass ? 999 : (ext.resolvedCardRadius + 10).clamp(0, 36))
               : 0),
     );
@@ -2312,7 +2898,7 @@ class LiquidGlassNavBar extends StatelessWidget {
     );
     final spec = ext.specularIntensity.clamp(0.0, 1.0);
     final activeAccent =
-        destinations[idx].accentColor ??
+        widget.destinations[idx].accentColor ??
         (ext.palette.dockActiveColor != null
             ? Color(ext.palette.dockActiveColor!)
             : cs.primary);
@@ -2321,20 +2907,31 @@ class LiquidGlassNavBar extends StatelessWidget {
             ? Color(ext.palette.dockIndicatorColor!)
             : activeAccent;
     final indStyle = ext.chrome.dockIndicator;
+    final morph = inter.dockMorph;
 
     Widget buildIndicator(double slotW) {
       if (indStyle == ThemeDockIndicator.none) return const SizedBox.shrink();
       final dur = ext.scaleDuration(
-        const Duration(milliseconds: 340),
+        const Duration(milliseconds: 320),
         reducedMotion: reduced,
       );
+      final stretchExtra =
+          (!reduced && morph == ThemeDockMorph.stretch && _stretching)
+              ? slotW * 0.16
+              : 0.0;
+      final popScale =
+          (!reduced && morph == ThemeDockMorph.pop && _stretching) ? 1.12 : 1.0;
+
       if (indStyle == ThemeDockIndicator.line) {
         return AnimatedPositioned(
           duration: dur,
           curve: ext.resolvedCurve,
-          left: idx * slotW + slotW * 0.24,
+          left: (idx * slotW + slotW * 0.24 - stretchExtra * 0.5).clamp(
+            0,
+            slotW * count,
+          ),
           bottom: 2,
-          width: slotW * 0.52,
+          width: slotW * 0.52 + stretchExtra,
           height: 3.2,
           child: IgnorePointer(
             child: DecoratedBox(
@@ -2355,16 +2952,20 @@ class LiquidGlassNavBar extends StatelessWidget {
           width: 6,
           height: 6,
           child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: indicatorBase,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: indicatorBase.withValues(alpha: 0.6),
-                    blurRadius: 8,
-                  ),
-                ],
+            child: AnimatedScale(
+              scale: popScale,
+              duration: dur,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: indicatorBase,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: indicatorBase.withValues(alpha: 0.6),
+                      blurRadius: 8,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -2374,10 +2975,10 @@ class LiquidGlassNavBar extends StatelessWidget {
         return AnimatedPositioned(
           duration: dur,
           curve: ext.resolvedCurve,
-          left: idx * slotW,
+          left: (idx * slotW - stretchExtra * 0.5).clamp(0, slotW * count),
           top: 0,
           bottom: 0,
-          width: slotW,
+          width: slotW + stretchExtra,
           child: IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -2393,55 +2994,76 @@ class LiquidGlassNavBar extends StatelessWidget {
           ),
         );
       }
-      // ThemeDockIndicator.pill (по умолчанию)
+      // ThemeDockIndicator.pill
+      final pillBox = AnimatedScale(
+        scale: popScale,
+        duration: dur,
+        curve: ext.resolvedCurve,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: pillRadius,
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors:
+                  dark
+                      ? [
+                        Colors.white.withValues(
+                          alpha: (0.14 + 0.08 * spec).clamp(0, 0.28),
+                        ),
+                        indicatorBase.withValues(alpha: 0.18),
+                      ]
+                      : [
+                        Colors.white.withValues(
+                          alpha: (0.68 + 0.20 * spec).clamp(0, 0.92),
+                        ),
+                        indicatorBase.withValues(alpha: 0.16),
+                      ],
+            ),
+            border: Border.all(
+              color: Colors.white.withValues(
+                alpha:
+                    dark
+                        ? (0.16 + 0.18 * spec).clamp(0, 0.42)
+                        : (0.55 + 0.30 * spec).clamp(0, 0.90),
+              ),
+              width: 0.85,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: indicatorBase.withValues(alpha: dark ? 0.20 : 0.12),
+                blurRadius: 12,
+                spreadRadius: -3,
+              ),
+            ],
+          ),
+        ),
+      );
+      if (morph == ThemeDockMorph.fade) {
+        return Positioned(
+          left: idx * slotW,
+          top: 0,
+          bottom: 0,
+          width: slotW,
+          child: IgnorePointer(
+            child: AnimatedSwitcher(
+              duration: dur,
+              child: SizedBox.expand(key: ValueKey(idx), child: pillBox),
+            ),
+          ),
+        );
+      }
       return AnimatedPositioned(
         duration: dur,
         curve: ext.resolvedCurve,
-        left: idx * slotW,
+        left: (idx * slotW - stretchExtra * 0.5).clamp(
+          0,
+          math.max(0.0, slotW * (count - 1)),
+        ),
         top: 0,
         bottom: 0,
-        width: slotW,
-        child: IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: pillRadius,
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors:
-                    dark
-                        ? [
-                          Colors.white.withValues(
-                            alpha: (0.14 + 0.08 * spec).clamp(0, 0.28),
-                          ),
-                          indicatorBase.withValues(alpha: 0.18),
-                        ]
-                        : [
-                          Colors.white.withValues(
-                            alpha: (0.68 + 0.20 * spec).clamp(0, 0.92),
-                          ),
-                          indicatorBase.withValues(alpha: 0.16),
-                        ],
-              ),
-              border: Border.all(
-                color: Colors.white.withValues(
-                  alpha:
-                      dark
-                          ? (0.16 + 0.18 * spec).clamp(0, 0.42)
-                          : (0.55 + 0.30 * spec).clamp(0, 0.90),
-                ),
-                width: 0.85,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: indicatorBase.withValues(alpha: dark ? 0.20 : 0.12),
-                  blurRadius: 12,
-                  spreadRadius: -3,
-                ),
-              ],
-            ),
-          ),
-        ),
+        width: (slotW + stretchExtra).clamp(slotW, slotW * count),
+        child: IgnorePointer(child: pillBox),
       );
     }
 
@@ -2459,12 +3081,29 @@ class LiquidGlassNavBar extends StatelessWidget {
                   children: [
                     for (var i = 0; i < count; i++)
                       Expanded(
-                        child: _LiquidNavTab(
-                          dest: destinations[i],
-                          selected: i == idx,
-                          showLabel: showLabels || i == idx,
-                          pillRadius: pillRadius,
-                          onTap: () => onSelected(i),
+                        child: _NeighborReactiveSlot(
+                          index: i,
+                          pressedIndex: _pressedIdx,
+                          reaction: inter.neighborReaction,
+                          shiftPx: inter.neighborShiftPx,
+                          reduced: reduced,
+                          ext: ext,
+                          child: _LiquidNavTab(
+                            dest: widget.destinations[i],
+                            selected: i == idx,
+                            showLabel: widget.showLabels || i == idx,
+                            pillRadius: pillRadius,
+                            onPressStateChanged:
+                                (down) => setState(() {
+                                  _pressedIdx =
+                                      down
+                                          ? i
+                                          : (_pressedIdx == i
+                                              ? null
+                                              : _pressedIdx);
+                                }),
+                            onTap: () => widget.onSelected(i),
+                          ),
                         ),
                       ),
                   ],
@@ -2486,7 +3125,7 @@ class LiquidGlassNavBar extends StatelessWidget {
                       : cs.surfaceContainer,
               opacity: (ext.surfaceOpacity + 0.12).clamp(0.24, 0.88),
               blurSigma: (ext.blurSigma + 2).clamp(12, 30),
-              elevated: floating,
+              elevated: widget.floating,
               child: innerContent,
             )
             : DecoratedBox(
@@ -2506,7 +3145,7 @@ class LiquidGlassNavBar extends StatelessWidget {
                           color: cs.outlineVariant.withValues(alpha: 0.4),
                         ),
                 boxShadow:
-                    floating
+                    widget.floating
                         ? [
                           BoxShadow(
                             color: Colors.black.withValues(
@@ -2525,18 +3164,18 @@ class LiquidGlassNavBar extends StatelessWidget {
               ),
             );
 
-    if (!floating) return surface;
+    if (!widget.floating) return surface;
 
     final mH = ext.geometry.dockMarginH ?? 14.0;
     final mB = ext.geometry.dockMarginBottom ?? 10.0;
     final maxW = ext.geometry.dockMaxWidth ?? 540.0;
 
     return SafeArea(
-      top: atTop,
-      bottom: !atTop,
+      top: widget.atTop,
+      bottom: !widget.atTop,
       child: Padding(
         padding:
-            atTop
+            widget.atTop
                 ? EdgeInsets.fromLTRB(mH, 8, mH, 6)
                 : EdgeInsets.fromLTRB(mH, 0, mH, mB),
         child: Center(
@@ -2558,6 +3197,7 @@ class _LiquidNavTab extends StatelessWidget {
     required this.showLabel,
     required this.pillRadius,
     required this.onTap,
+    this.onPressStateChanged,
   });
 
   final GlassNavDestination dest;
@@ -2565,6 +3205,7 @@ class _LiquidNavTab extends StatelessWidget {
   final bool showLabel;
   final BorderRadius pillRadius;
   final VoidCallback onTap;
+  final ValueChanged<bool>? onPressStateChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -2602,6 +3243,7 @@ class _LiquidNavTab extends StatelessWidget {
       semanticLabel: dest.label,
       selected: selected,
       tooltip: dest.label,
+      onPressStateChanged: onPressStateChanged,
       onTap: onTap,
       child: Center(
         child: Padding(

@@ -197,39 +197,55 @@ Future<Session> connectSession({
   String installer = 'com.android.shell',
   List<Endpoint> candidates = stockEndpoints,
   Endpoint? preferred,
-  Duration perAttempt = const Duration(seconds: 6),
-  Duration stagger = const Duration(milliseconds: 400),
+  Duration perAttempt = const Duration(seconds: 12),
+  Duration stagger = const Duration(milliseconds: 450),
+  int retries = 1,
   Future<Transport> Function(Endpoint, Duration)? opener,
   bool mask = false,
 }) async {
-  final res = await connectBest<_Opened>(
-    candidates,
-    (e, timeout) async {
-      final t = await (opener ?? openEndpoint)(e, timeout);
-      final c = FourpdaClient(t, mask: mask);
-      try {
-        final r = await c.call(
-          'ah',
-          [appVersion, '', installer, 0, memberId],
-          0,
-          timeout,
-        );
-        if (!r.ok) throw ProtocolException('ah отклонён, статус ${r.status}');
-        final v =
-            r.body.isNotEmpty && r.body[0] is String
-                ? r.body[0] as String
-                : '?';
-        return _Opened(c, v);
-      } catch (_) {
-        await c.close();
-        rethrow;
+  ConnectResult<_Opened>? res;
+  Object? lastError;
+  for (var attempt = 0; attempt <= retries; attempt++) {
+    try {
+      res = await connectBest<_Opened>(
+        candidates,
+        (e, timeout) async {
+          final t = await (opener ?? openEndpoint)(e, timeout);
+          final c = FourpdaClient(t, mask: mask);
+          try {
+            final r = await c.call(
+              'ah',
+              [appVersion, '', installer, 0, memberId],
+              0,
+              timeout,
+            );
+            if (!r.ok) {
+              throw ProtocolException('ah отклонён, статус ${r.status}');
+            }
+            final v =
+                r.body.isNotEmpty && r.body[0] is String
+                    ? r.body[0] as String
+                    : '?';
+            return _Opened(c, v);
+          } catch (_) {
+            await c.close();
+            rethrow;
+          }
+        },
+        preferred: attempt == 0 ? preferred : null,
+        perAttempt: perAttempt,
+        stagger: stagger,
+        discard: (o) => o.client.close(),
+      );
+      break;
+    } catch (e) {
+      lastError = e;
+      if (attempt < retries) {
+        await Future<void>.delayed(const Duration(milliseconds: 700));
       }
-    },
-    preferred: preferred,
-    perAttempt: perAttempt,
-    stagger: stagger,
-    discard: (o) => o.client.close(),
-  );
+    }
+  }
+  if (res == null) throw lastError!;
   final c = res.value.client;
   if (sessionHash == null) {
     return Session(res.endpoint, c, res.value.version, res.elapsed);

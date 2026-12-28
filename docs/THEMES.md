@@ -142,8 +142,37 @@ final theme = FourpdaTheme(
     highlightAngle: 135.0,                  // specular rim light angle in degrees (0..360)
     highlightWidth: 0.40,                   // specular highlight spread along the rim (0..1)
   ),
+  interaction: ThemeInteraction(
+    buttonFeedback: ThemeButtonFeedback.bounce,     // scale | bounce | glow | lift | wiggle | ripple | none
+    neighborReaction: ThemeNeighborReaction.repel,  // none | repel | magnetic | dim | wave
+    neighborShiftPx: 6.0,                           // neighbor push/pull distance in px (0..14)
+    dockMorph: ThemeDockMorph.stretch,              // slide | stretch | fade | pop
+    listEntrance: ThemeListEntrance.slideUp,        // none | fade | slideUp | scale | staggerWave
+    tabTransition: ThemeTabTransition.scaleFade,    // none | fade | slide | scaleFade
+    haptics: ThemeHapticStyle.selection,            // none | light | medium | heavy | selection
+    springStiffness: 420.0,                         // SpringSimulation stiffness (100..900)
+    springDamping: 20.0,                            // SpringSimulation damping (6..40)
+    staggerMs: 35,                                  // wave delay per item in ms (0..120)
+  ),
 );
 ```
+
+## Interaction & Physics Engine (`ThemeInteraction`)
+
+Control how buttons react to touch, how **neighboring buttons interact with each other**, how the dock lens morphs, spring physics, and haptic feedback — all editable live inside **Settings -> Customization Engine** or declared in `theme.dart` / `theme.json`:
+
+| Field | Default | Allowed Values / Range | Description |
+| --- | --- | --- | --- |
+| `buttonFeedback` | `scale` | `scale`, `bounce`, `glow`, `lift`, `wiggle`, `ripple`, `none` | Tactile animation on button press/release (driven by `SpringSimulation`). |
+| `neighborReaction` | `none` | `none`, `repel`, `magnetic`, `dim`, `wave` | How neighboring buttons in docks and button groups react when one button is pressed. |
+| `neighborShiftPx` | `5.0` | `0.0..14.0` | Horizontal displacement distance in px for `repel`/`magnetic`/`wave`. |
+| `dockMorph` | `slide` | `slide`, `stretch`, `fade`, `pop` | Active dock indicator transition choreography. |
+| `tabTransition` | `none` | `none`, `fade`, `slide`, `scaleFade` | Content transition when switching top-level tabs. |
+| `listEntrance` | `none` | `none`, `fade`, `slideUp`, `scale`, `staggerWave` | Entrance choreography for feed items. |
+| `haptics` | `none` | `none`, `light`, `medium`, `heavy`, `selection` | Native haptic vibration feedback on press. |
+| `springStiffness` | `380.0` | `100.0..900.0` | Physical spring stiffness for `SpringDescription`. |
+| `springDamping` | `24.0` | `6.0..40.0` | Physical spring damping (lower = bouncier overshoot). |
+| `staggerMs` | `35` | `0..120` | Delay between neighboring elements in wave animations. |
 
 ## Liquid Glass Lens & Specular Optics (`ThemeLens`)
 

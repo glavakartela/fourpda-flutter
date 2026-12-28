@@ -103,8 +103,20 @@ Uri _normalizeUri(String url) {
     (m) => Uri.encodeComponent(m.group(0)!),
   );
   var uri = Uri.parse(u);
-  if (uri.scheme == 'http' && isFourpdaHost(uri.host)) {
-    uri = uri.replace(scheme: 'https');
+  if (isFourpdaHost(uri.host)) {
+    // 4pda.ru нередко заблокирован/недоступен у мобильных операторов —
+    // прозрачно перенаправляем веб-запросы на актуальный домен 4pda.to.
+    final lowHost = uri.host.toLowerCase();
+    final fixedHost =
+        lowHost == '4pda.ru'
+            ? '4pda.to'
+            : lowHost.endsWith('.4pda.ru')
+            ? '${lowHost.substring(0, lowHost.length - 3)}.to'
+            : uri.host;
+    uri = uri.replace(
+      scheme: uri.scheme == 'http' ? 'https' : uri.scheme,
+      host: fixedHost,
+    );
   }
   return uri;
 }
@@ -210,7 +222,7 @@ HttpClient _getWebClient(Duration timeout) {
   final c =
       HttpClient()
         ..connectionTimeout = timeout
-        ..idleTimeout = const Duration(seconds: 15)
+        ..idleTimeout = const Duration(seconds: 10)
         ..maxConnectionsPerHost = 6
         ..autoUncompress = true;
   _sharedWebClient = c;

@@ -2773,6 +2773,60 @@ Future<void> main() async {
     expectEq(nanLens.highlightAngle, ThemeLens.defaultHighlightAngle);
     expectEq(nanLens.highlightWidth, ThemeLens.defaultHighlightWidth);
 
+    // Тест ThemeInteraction: toJson/fromJson, toFlutterDart/parseFlutterThemeSource и clamp
+    const customInter = ThemeInteraction(
+      buttonFeedback: ThemeButtonFeedback.bounce,
+      neighborReaction: ThemeNeighborReaction.repel,
+      neighborShiftPx: 7.5,
+      dockMorph: ThemeDockMorph.stretch,
+      listEntrance: ThemeListEntrance.slideUp,
+      tabTransition: ThemeTabTransition.scaleFade,
+      haptics: ThemeHapticStyle.medium,
+      springStiffness: 460.0,
+      springDamping: 18.0,
+      staggerMs: 45,
+    );
+    final interJsonRound = ThemeInteraction.fromJson(customInter.toJson());
+    expectEq(interJsonRound.buttonFeedback, ThemeButtonFeedback.bounce);
+    expectEq(interJsonRound.neighborReaction, ThemeNeighborReaction.repel);
+    expectEq(interJsonRound.neighborShiftPx, 7.5);
+    expectEq(interJsonRound.dockMorph, ThemeDockMorph.stretch);
+    expectEq(interJsonRound.tabTransition, ThemeTabTransition.scaleFade);
+    expectEq(interJsonRound.haptics, ThemeHapticStyle.medium);
+    expectEq(interJsonRound.springStiffness, 460.0);
+    expectEq(interJsonRound.springDamping, 18.0);
+    expectEq(interJsonRound.staggerMs, 45);
+
+    final interPack = AppThemePack(
+      id: 'inter_demo',
+      name: 'Inter Demo',
+      interaction: customInter,
+    );
+    final interDartRound = parseFlutterThemeSource(interPack.toFlutterDart());
+    expectEq(
+      interDartRound.interaction.buttonFeedback,
+      ThemeButtonFeedback.bounce,
+    );
+    expectEq(
+      interDartRound.interaction.neighborReaction,
+      ThemeNeighborReaction.repel,
+    );
+    expectEq(interDartRound.interaction.neighborShiftPx, 7.5);
+    expectEq(interDartRound.interaction.dockMorph, ThemeDockMorph.stretch);
+    expectEq(interDartRound.interaction.springStiffness, 460.0);
+    expectEq(interDartRound.interaction.staggerMs, 45);
+
+    final hostileInter = ThemeInteraction.fromJson({
+      'neighborShiftPx': 999,
+      'springStiffness': 10,
+      'springDamping': 999,
+      'staggerMs': -50,
+    });
+    expectEq(hostileInter.neighborShiftPx, 14.0);
+    expectEq(hostileInter.springStiffness, 100.0);
+    expectEq(hostileInter.springDamping, 40.0);
+    expectEq(hostileInter.staggerMs, 0);
+
     final ghUrls = resolveThemeDownloadCandidates(
       'https://github.com/user/liquid-glass-theme',
     );
