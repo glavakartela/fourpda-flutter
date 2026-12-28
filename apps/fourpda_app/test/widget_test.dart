@@ -227,36 +227,59 @@ void main() {
     await tester.runAsync(() => DownloadManager.instance.clearHistory());
   });
 
-  testWidgets('движок тем переключает Liquid Glass и строит ThemeData', (
-    tester,
-  ) async {
-    await tester.runAsync(
-      () => ThemeManager.instance.selectTheme('liquid_glass'),
-    );
-    final td = ThemeManager.instance.buildTheme(
-      Brightness.dark,
-      const AppLayout(),
-    );
-    final ext = td.extension<FourpdaThemeExt>()!;
-    expect(ext.isGlass, isTrue);
-    expect(ext.floatingDock, isTrue);
-    expect(ext.blurSigma, greaterThan(10));
-    expect(ext.specularIntensity, greaterThan(0.5));
-    expect(ext.ambientMotion, isTrue);
-    await tester.runAsync(
-      () => ThemeManager.instance.selectTheme('default_indigo'),
-    );
-  });
+  testWidgets(
+    'движок тем импортирует кастомную Flutter (.dart) Liquid Glass тему и строит ThemeData',
+    (tester) async {
+      expect(builtInThemePacks.length, 1);
+      expect(builtInThemePacks.single.id, 'default_indigo');
+      final customPack = await tester.runAsync(
+        () => ThemeManager.instance.importFromDartString('''
+          final theme = FourpdaTheme(
+            id: 'user_glass',
+            name: 'User Flutter Glass',
+            effect: ThemeEffect.liquidGlass,
+            blurSigma: 22.0,
+            specularIntensity: 0.8,
+            ambientMotion: true,
+            floatingDock: true,
+            dark: ThemePalette(
+              seedColor: Color(0xFF6EA8FF),
+              gradientColors: [Color(0xFF0A0F1F), Color(0xFF1A2540)],
+            ),
+          );
+        '''),
+      );
+      expect(customPack?.id, 'user_glass');
+      expect(customPack?.name, 'User Flutter Glass');
+      addTearDown(
+        () => tester.runAsync(
+          () => ThemeManager.instance.deleteCustomTheme('user_glass'),
+        ),
+      );
+      final td = ThemeManager.instance.buildTheme(
+        Brightness.dark,
+        const AppLayout(),
+      );
+      final ext = td.extension<FourpdaThemeExt>()!;
+      expect(ext.isGlass, isTrue);
+      expect(ext.floatingDock, isTrue);
+      expect(ext.blurSigma, greaterThan(10));
+      expect(ext.specularIntensity, greaterThan(0.5));
+      expect(ext.ambientMotion, isTrue);
+    },
+  );
 
   testWidgets(
     'LiquidGlassNavBar и ThemesStudioPage работают в обычном и reduced-motion режимах',
     (tester) async {
       await tester.runAsync(
-        () => ThemeManager.instance.selectTheme('liquid_glass'),
+        () => ThemeManager.instance.importFromJsonString(
+          '{"id":"imported_glass","name":"Imported Glass","effect":"liquidGlass","blurSigma":20,"specularIntensity":0.75,"floatingDock":true}',
+        ),
       );
       addTearDown(
         () => tester.runAsync(
-          () => ThemeManager.instance.selectTheme('default_indigo'),
+          () => ThemeManager.instance.deleteCustomTheme('imported_glass'),
         ),
       );
       final td = ThemeManager.instance.buildTheme(
@@ -329,7 +352,8 @@ void main() {
 
       expect(find.text('Стеклянная карточка'), findsOneWidget);
       expect(find.text('3'), findsOneWidget);
-      expect(find.text('Frosted Obsidian'), findsOneWidget);
+      expect(find.text('Material You (по умолчанию)'), findsOneWidget);
+      expect(find.text('Imported Glass'), findsOneWidget);
 
       await tester.tap(find.text('QMS'));
       await tester.pumpAndSettle();

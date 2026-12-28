@@ -1620,7 +1620,7 @@ class SettingsPage extends StatelessWidget {
                       ),
                       title: const Text('Темы и кастомизация'),
                       subtitle: Text(
-                        '${pack.name} · Liquid Glass, .zip и GitHub темы',
+                        '${pack.name} · Импорт .zip, Flutter (.dart), GitHub и JSON',
                       ),
                       trailing: const Icon(Icons.chevron_right),
                       onTap:

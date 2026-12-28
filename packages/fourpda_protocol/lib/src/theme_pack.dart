@@ -5,7 +5,8 @@ import 'dart:typed_data';
 /// Система пользовательских тем оформления для клиента 4PDA:
 /// - JSON-манифест `theme.json` (палитры для светлой/тёмной темы, радиусы,
 ///   эффект Liquid Glass / размытие, прозрачность, плавающий док, шрифт, обои);
-/// - встроенные пресеты (включая Liquid Glass, AMOLED Black, Sakura Glass и др.);
+/// - стандартная тема по умолчанию Material You (`default_indigo`); все
+///   остальные темы (включая Liquid Glass) импортируются пользователем;
 /// - чистый Dart-распаковщик `.zip`-архивов (поддержка Store и Deflate + Central
 ///   Directory, работает с GitHub-архивами и архивами из Rust/CLI без внешних библиотек);
 /// - резолвер ссылок на GitHub-репозитории, прямые `.zip` и `theme.json`.
@@ -278,6 +279,76 @@ class AppThemePack {
 
   String toPrettyJson() => const JsonEncoder.withIndent('  ').convert(toJson());
 
+  /// Экспортирует тему в виде читаемого Flutter/Dart-файла (`theme.dart`),
+  /// который можно редактировать как обычный Flutter-код и импортировать обратно
+  /// в клиент напрямую, через `.zip` или по ссылке на GitHub.
+  String toFlutterDart() {
+    String q(String s) =>
+        "'${s.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replaceAll('\n', '\\n')}'";
+    String c(int argb) =>
+        'Color(0x${(argb & 0xFFFFFFFF).toRadixString(16).toUpperCase().padLeft(8, '0')})';
+
+    String fmtPalette(ThemePalette p) {
+      final lines = <String>[
+        if (p.seedColor != null) '    seedColor: ${c(p.seedColor!)},',
+        if (p.background != null) '    background: ${c(p.background!)},',
+        if (p.surface != null) '    surface: ${c(p.surface!)},',
+        if (p.cardColor != null) '    cardColor: ${c(p.cardColor!)},',
+        if (p.appBarColor != null) '    appBarColor: ${c(p.appBarColor!)},',
+        if (p.dockColor != null) '    dockColor: ${c(p.dockColor!)},',
+        if (p.accentColor != null) '    accentColor: ${c(p.accentColor!)},',
+        if (p.borderColor != null) '    borderColor: ${c(p.borderColor!)},',
+        if (p.textColor != null) '    textColor: ${c(p.textColor!)},',
+        if (p.secondaryTextColor != null)
+          '    secondaryTextColor: ${c(p.secondaryTextColor!)},',
+        if (p.gradientColors.isNotEmpty)
+          '    gradientColors: [${p.gradientColors.map(c).join(', ')}],',
+        if (p.gradientAngle != 135.0) '    gradientAngle: ${p.gradientAngle},',
+      ];
+      if (lines.isEmpty) return 'ThemePalette()';
+      return 'ThemePalette(\n${lines.join('\n')}\n  )';
+    }
+
+    final b =
+        StringBuffer()
+          ..writeln('// 4PDA Flutter Theme (theme.dart)')
+          ..writeln('// Import directly in Settings -> Themes & Customization')
+          ..writeln('final theme = FourpdaTheme(')
+          ..writeln('  id: ${q(id)},')
+          ..writeln('  name: ${q(name)},');
+    if (author.isNotEmpty) b.writeln('  author: ${q(author)},');
+    b.writeln('  version: ${q(version)},');
+    if (description.isNotEmpty) b.writeln('  description: ${q(description)},');
+    b
+      ..writeln('  effect: ThemeEffect.${effect.name},')
+      ..writeln('  preferredBrightness: ${q(preferredBrightness)},')
+      ..writeln('  blurSigma: $blurSigma,')
+      ..writeln('  surfaceOpacity: $surfaceOpacity,')
+      ..writeln('  borderRadius: BorderRadius.circular($borderRadius),')
+      ..writeln('  borderWidth: $borderWidth,')
+      ..writeln('  borderOpacity: $borderOpacity,')
+      ..writeln('  specularIntensity: $specularIntensity,')
+      ..writeln('  ambientMotion: $ambientMotion,')
+      ..writeln('  cardElevation: $cardElevation,')
+      ..writeln('  postDensity: $postDensity,')
+      ..writeln('  floatingDock: $floatingDock,');
+    if (fontFamily != null && fontFamily!.isNotEmpty) {
+      b.writeln('  fontFamily: ${q(fontFamily!)},');
+    }
+    if (fontFile != null && fontFile!.isNotEmpty) {
+      b.writeln('  fontFile: ${q(fontFile!)},');
+    }
+    if (backgroundImage != null && backgroundImage!.isNotEmpty) {
+      b.writeln('  backgroundImage: ${q(backgroundImage!)},');
+      b.writeln('  backgroundOpacity: $backgroundOpacity,');
+    }
+    b
+      ..writeln('  light: ${fmtPalette(light)},')
+      ..writeln('  dark: ${fmtPalette(dark)},')
+      ..writeln(');');
+    return b.toString();
+  }
+
   static AppThemePack fromJson(
     Object? raw, {
     String? fallbackId,
@@ -380,207 +451,18 @@ class AppThemePack {
   }
 }
 
-/// Встроенные темы оформления (включая Liquid Glass и AMOLED Black).
+/// Базовая тема по умолчанию (стандартный Material You из первых версий).
+/// Все остальные темы (Liquid Glass, AMOLED и т.д.) являются пользовательскими
+/// и импортируются из `.zip`, GitHub или `theme.json`.
 const List<AppThemePack> builtInThemePacks = [
   AppThemePack(
     id: 'default_indigo',
-    name: '4PDA Indigo',
-    author: 'Built-in',
-    description: 'Стандартная тема Material 3 в фирменном цвете Indigo',
+    name: 'Material You (по умолчанию)',
+    author: 'Default',
+    description: 'Стандартная тема Material 3 с первых версий клиента',
     builtIn: true,
     effect: ThemeEffect.none,
     borderRadius: 14,
-    light: ThemePalette(seedColor: 0xFF4355B9),
-    dark: ThemePalette(seedColor: 0xFF4355B9),
-  ),
-  AppThemePack(
-    id: 'liquid_glass',
-    name: 'Liquid Glass',
-    author: 'Built-in',
-    description:
-        'Полупрозрачное жидкое стекло с размытием BackdropFilter, направленным бликом граней, живым фоном и плавающей капсулой дока',
-    builtIn: true,
-    effect: ThemeEffect.liquidGlass,
-    blurSigma: 22,
-    surfaceOpacity: 0.26,
-    borderRadius: 22,
-    borderWidth: 1.1,
-    borderOpacity: 0.42,
-    specularIntensity: 0.78,
-    ambientMotion: true,
-    cardElevation: 0,
-    floatingDock: true,
-    light: ThemePalette(
-      seedColor: 0xFF3A6DF0,
-      cardColor: 0xFFFFFFFF,
-      appBarColor: 0xFFFFFFFF,
-      dockColor: 0xFFFFFFFF,
-      borderColor: 0xFFFFFFFF,
-      gradientColors: [0xFFE3EEFF, 0xFFF3E7FF, 0xFFD9F3FF],
-      gradientAngle: 135,
-    ),
-    dark: ThemePalette(
-      seedColor: 0xFF6EA8FF,
-      background: 0xFF0A0F1F,
-      cardColor: 0xFF1A2540,
-      appBarColor: 0xFF131D36,
-      dockColor: 0xFF182442,
-      borderColor: 0xFF9AC7FF,
-      gradientColors: [0xFF090D1C, 0xFF132042, 0xFF1F163B, 0xFF0A1D2E],
-      gradientAngle: 140,
-    ),
-  ),
-  AppThemePack(
-    id: 'frosted_obsidian',
-    name: 'Frosted Obsidian',
-    author: 'Built-in',
-    description:
-        'Тёмное дымчатое стекло с тонким зеркальным кантом, плавающей капсулой и контрастной читаемостью',
-    builtIn: true,
-    effect: ThemeEffect.liquidGlass,
-    preferredBrightness: 'dark',
-    blurSigma: 24,
-    surfaceOpacity: 0.34,
-    borderRadius: 20,
-    borderWidth: 1.0,
-    borderOpacity: 0.32,
-    specularIntensity: 0.72,
-    ambientMotion: true,
-    cardElevation: 0,
-    floatingDock: true,
-    light: ThemePalette(
-      seedColor: 0xFF334155,
-      cardColor: 0xFFFFFFFF,
-      appBarColor: 0xFFFFFFFF,
-      dockColor: 0xFFFFFFFF,
-      borderColor: 0xFFFFFFFF,
-      gradientColors: [0xFFE9EDF5, 0xFFF4F6FA, 0xFFE2E8F0],
-      gradientAngle: 135,
-    ),
-    dark: ThemePalette(
-      seedColor: 0xFF93C5FD,
-      background: 0xFF070709,
-      cardColor: 0xFF18191D,
-      appBarColor: 0xFF121317,
-      dockColor: 0xFF16171C,
-      borderColor: 0xFFD4D8E2,
-      gradientColors: [0xFF060608, 0xFF12141C, 0xFF1B1722, 0xFF0A0C12],
-      gradientAngle: 145,
-    ),
-  ),
-  AppThemePack(
-    id: 'amoled_black',
-    name: 'AMOLED Black',
-    author: 'Built-in',
-    description:
-        'Глубокий чёрный фон #000000 для OLED-экранов с контрастной тонкой обводкой',
-    builtIn: true,
-    effect: ThemeEffect.amoled,
-    preferredBrightness: 'dark',
-    borderRadius: 14,
-    borderWidth: 0.8,
-    borderOpacity: 0.22,
-    cardElevation: 0,
-    light: ThemePalette(seedColor: 0xFF536DFE),
-    dark: ThemePalette(
-      seedColor: 0xFF6C8CFF,
-      background: 0xFF000000,
-      surface: 0xFF000000,
-      cardColor: 0xFF0C0E14,
-      appBarColor: 0xFF000000,
-      dockColor: 0xFF080A0F,
-      borderColor: 0xFF3D4B70,
-    ),
-  ),
-  AppThemePack(
-    id: 'sakura_glass',
-    name: 'Sakura Glass',
-    author: 'Built-in',
-    description: 'Тёплое розово-персиковое жидкое стекло с мягким градиентом',
-    builtIn: true,
-    effect: ThemeEffect.liquidGlass,
-    blurSigma: 18,
-    surfaceOpacity: 0.28,
-    borderRadius: 24,
-    borderWidth: 1.0,
-    borderOpacity: 0.42,
-    specularIntensity: 0.74,
-    ambientMotion: true,
-    cardElevation: 0,
-    floatingDock: true,
-    light: ThemePalette(
-      seedColor: 0xFFD84B84,
-      cardColor: 0xFFFFF8FA,
-      appBarColor: 0xFFFFF5F8,
-      dockColor: 0xFFFFF8FA,
-      borderColor: 0xFFFFFFFF,
-      gradientColors: [0xFFFFE5EE, 0xFFFFF0E1, 0xFFFCE2FF],
-      gradientAngle: 125,
-    ),
-    dark: ThemePalette(
-      seedColor: 0xFFFF82B2,
-      background: 0xFF1A0D16,
-      cardColor: 0xFF331829,
-      appBarColor: 0xFF281220,
-      dockColor: 0xFF301627,
-      borderColor: 0xFFFFB2D0,
-      gradientColors: [0xFF190B16, 0xFF321329, 0xFF23102B],
-      gradientAngle: 135,
-    ),
-  ),
-  AppThemePack(
-    id: 'nord_frost',
-    name: 'Nord Frost',
-    author: 'Built-in',
-    description:
-        'Спокойная скандинавская палитра Nord с холодными синими оттенками',
-    builtIn: true,
-    effect: ThemeEffect.minimal,
-    borderRadius: 12,
-    borderWidth: 0.8,
-    borderOpacity: 0.25,
-    cardElevation: 0,
-    light: ThemePalette(
-      seedColor: 0xFF5E81AC,
-      background: 0xFFECEFF4,
-      surface: 0xFFE5E9F0,
-      cardColor: 0xFFF8FAFC,
-      appBarColor: 0xFFE5E9F0,
-      borderColor: 0xFFD8DEE9,
-    ),
-    dark: ThemePalette(
-      seedColor: 0xFF88C0D0,
-      background: 0xFF2E3440,
-      surface: 0xFF3B4252,
-      cardColor: 0xFF3B4252,
-      appBarColor: 0xFF2E3440,
-      dockColor: 0xFF2E3440,
-      borderColor: 0xFF4C566A,
-    ),
-  ),
-  AppThemePack(
-    id: 'emerald_terminal',
-    name: 'Emerald Terminal',
-    author: 'Built-in',
-    description:
-        'Тёмная техническая тема с изумрудными акцентами и чёткими гранями',
-    builtIn: true,
-    effect: ThemeEffect.minimal,
-    preferredBrightness: 'dark',
-    borderRadius: 8,
-    borderWidth: 1.0,
-    borderOpacity: 0.35,
-    cardElevation: 0,
-    light: ThemePalette(seedColor: 0xFF00796B),
-    dark: ThemePalette(
-      seedColor: 0xFF00E676,
-      background: 0xFF07110D,
-      surface: 0xFF0C1B15,
-      cardColor: 0xFF0E2018,
-      appBarColor: 0xFF07110D,
-      dockColor: 0xFF091610,
-      borderColor: 0xFF1F5A40,
-    ),
   ),
 ];
 
@@ -711,30 +593,36 @@ ExtractedThemeArchive parseThemeZip(
     throw const FormatException('ZIP-архив пуст');
   }
 
-  // Находим `theme.json` (или единственный `.json` манифест темы).
+  // Находим `theme.json` или `theme.dart` (либо любой `.json` / `.dart` манифест темы).
   String? manifestPath;
-  for (final k in files.keys) {
-    final base = k.split('/').last.toLowerCase();
-    if (base == 'theme.json') {
-      manifestPath = k;
-      break;
+  for (final targetName in const ['theme.json', 'theme.dart']) {
+    for (final k in files.keys) {
+      if (k.split('/').last.toLowerCase() == targetName) {
+        manifestPath = k;
+        break;
+      }
     }
+    if (manifestPath != null) break;
   }
   manifestPath ??=
-      files.keys.where((k) => k.toLowerCase().endsWith('.json')).firstOrNull;
+      files.keys.where((k) => k.toLowerCase().endsWith('.json')).firstOrNull ??
+      files.keys.where((k) => k.toLowerCase().endsWith('.dart')).firstOrNull;
   if (manifestPath == null) {
-    throw const FormatException('В ZIP-архиве не найден файл theme.json');
+    throw const FormatException(
+      'В ZIP-архиве не найден файл theme.json или theme.dart',
+    );
   }
 
   final prefix =
       manifestPath.contains('/')
           ? manifestPath.substring(0, manifestPath.lastIndexOf('/') + 1)
           : '';
-  final jsonStr = utf8.decode(files[manifestPath]!, allowMalformed: false);
-  final pack = AppThemePack.fromJson(
-    jsonDecode(jsonStr),
+  final manifestText = utf8.decode(files[manifestPath]!, allowMalformed: false);
+  final pack = parseThemeManifestText(
+    manifestText,
     fallbackId: fallbackId,
     sourceUrl: sourceUrl,
+    preferDart: manifestPath.toLowerCase().endsWith('.dart'),
   );
 
   Uint8List? findAsset(String? relPath, List<String> exts) {
@@ -823,18 +711,459 @@ List<String> resolveThemeDownloadCandidates(String rawUrl) {
       return [
         'https://github.com/$user/$repo/archive/refs/heads/$branch.zip',
         'https://raw.githubusercontent.com/$user/$repo/$branch/theme.json',
+        'https://raw.githubusercontent.com/$user/$repo/$branch/theme.dart',
       ];
     }
     return [
       'https://github.com/$user/$repo/archive/refs/heads/main.zip',
       'https://github.com/$user/$repo/archive/refs/heads/master.zip',
       'https://raw.githubusercontent.com/$user/$repo/main/theme.json',
+      'https://raw.githubusercontent.com/$user/$repo/main/theme.dart',
       'https://raw.githubusercontent.com/$user/$repo/master/theme.json',
+      'https://raw.githubusercontent.com/$user/$repo/master/theme.dart',
     ];
   }
 
   // 3. Прямая ссылка на `.zip`, `.json` или произвольный URL сайта
   return [uri.toString()];
+}
+
+// --------------------------------------------- парсер Flutter / Dart тем
+
+/// Автоматически определяет формат текстового манифеста (`theme.json` или
+/// Flutter/Dart-файл `theme.dart`) и возвращает [AppThemePack].
+AppThemePack parseThemeManifestText(
+  String text, {
+  String? fallbackId,
+  String? sourceUrl,
+  bool preferDart = false,
+}) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) {
+    throw const FormatException('Файл темы пуст');
+  }
+  if (!preferDart && trimmed.startsWith('{')) {
+    return AppThemePack.fromJson(
+      jsonDecode(trimmed),
+      fallbackId: fallbackId,
+      sourceUrl: sourceUrl,
+    );
+  }
+  if (trimmed.startsWith('{')) {
+    try {
+      return AppThemePack.fromJson(
+        jsonDecode(trimmed),
+        fallbackId: fallbackId,
+        sourceUrl: sourceUrl,
+      );
+    } catch (_) {}
+  }
+  return parseFlutterThemeSource(
+    trimmed,
+    fallbackId: fallbackId,
+    sourceUrl: sourceUrl,
+  );
+}
+
+/// Разбирает тему, написанную на Flutter / Dart (`theme.dart`):
+/// поддерживает `FourpdaTheme(...)`, `AppThemePack(...)`, `ThemeData(...)`,
+/// `ColorScheme(...)`, `CardThemeData(...)`, `AppBarTheme(...)`,
+/// `NavigationBarThemeData(...)`, `Color(0xFF...)`, `Color.fromARGB(...)`,
+/// `Color.fromRGBO(...)`, `Colors.*`, `LinearGradient(colors: [...])`,
+/// `BorderRadius.circular(...)` и `ThemeEffect.*`.
+AppThemePack parseFlutterThemeSource(
+  String source, {
+  String? fallbackId,
+  String? sourceUrl,
+}) {
+  final clean = _stripDartComments(source);
+  final looksLikeDart = RegExp(
+    r'\b(?:FourpdaTheme|AppThemePack|ThemeData|ColorScheme|ThemePalette|Color\s*\(|Colors\.)',
+  ).hasMatch(clean);
+  if (!looksLikeDart) {
+    throw const FormatException(
+      'Не удалось распознать Flutter/Dart тему (ожидается FourpdaTheme, ThemeData или Color)',
+    );
+  }
+
+  final lightBlock =
+      _extractDartCallBlock(clean, 'light') ??
+      _extractDartVarBlock(clean, 'lightTheme');
+  final darkBlock =
+      _extractDartCallBlock(clean, 'dark') ??
+      _extractDartVarBlock(clean, 'darkTheme');
+
+  // Корневой фрагмент без вложенных `light:`/`dark:`, чтобы не путать общие поля.
+  var rootOnly = clean;
+  if (lightBlock != null) rootOnly = rootOnly.replaceFirst(lightBlock, '');
+  if (darkBlock != null) rootOnly = rootOnly.replaceFirst(darkBlock, '');
+
+  String? strProp(String src, List<String> names) {
+    for (final n in names) {
+      final m = RegExp(
+        '(?:^|[^A-Za-z0-9_])$n\\s*:\\s*(?:'
+        "'((?:\\\\.|[^'\\\\])*)'|"
+        '"((?:\\\\.|[^"\\\\])*)")',
+      ).firstMatch(src);
+      if (m != null) {
+        final raw = m.group(1) ?? m.group(2) ?? '';
+        return raw
+            .replaceAll(r'\n', '\n')
+            .replaceAll(r"\'", "'")
+            .replaceAll(r'\"', '"')
+            .replaceAll(r'\\', '\\');
+      }
+    }
+    return null;
+  }
+
+  double? numProp(String src, List<String> names) {
+    for (final n in names) {
+      final m = RegExp(
+        '(?:^|[^A-Za-z0-9_])$n\\s*:\\s*'
+        r'(?:(?:const\s+)?BorderRadius\.circular\s*\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)|'
+        r'([0-9]+(?:\.[0-9]+)?))',
+      ).firstMatch(src);
+      if (m != null) {
+        final raw = m.group(1) ?? m.group(2);
+        if (raw != null) return double.tryParse(raw);
+      }
+    }
+    return null;
+  }
+
+  bool? boolProp(String src, List<String> names) {
+    for (final n in names) {
+      final m = RegExp(
+        '(?:^|[^A-Za-z0-9_])$n\\s*:\\s*(true|false)\\b',
+      ).firstMatch(src);
+      if (m != null) return m.group(1) == 'true';
+    }
+    return null;
+  }
+
+  // Эффект: `effect: ThemeEffect.liquidGlass` или `effect: 'liquidGlass'`
+  final effectEnum =
+      RegExp(
+        r'\beffect\s*:\s*ThemeEffect\.([A-Za-z_][A-Za-z0-9_]*)',
+      ).firstMatch(rootOnly)?.group(1) ??
+      strProp(rootOnly, ['effect']) ??
+      '';
+
+  // Яркость: `preferredBrightness: 'dark'` или `brightness: Brightness.dark`
+  final brightRaw =
+      strProp(rootOnly, ['preferredBrightness']) ??
+      RegExp(
+        r'\bbrightness\s*:\s*Brightness\.(light|dark)\b',
+      ).firstMatch(rootOnly)?.group(1) ??
+      'system';
+
+  final rootPal = _parseDartPalette(rootOnly);
+  final lightPal = lightBlock != null ? _parseDartPalette(lightBlock) : rootPal;
+  final darkPal = darkBlock != null ? _parseDartPalette(darkBlock) : rootPal;
+
+  final name =
+      strProp(rootOnly, ['name'])?.trim() ??
+      (fallbackId != null && fallbackId.trim().isNotEmpty
+          ? fallbackId.trim()
+          : 'Flutter Theme');
+  final id = strProp(rootOnly, ['id'])?.trim();
+  final author = strProp(rootOnly, ['author'])?.trim() ?? '';
+  final version = strProp(rootOnly, ['version'])?.trim() ?? '1.0.0';
+  final description = strProp(rootOnly, ['description'])?.trim() ?? '';
+  final blurSigma = numProp(rootOnly, ['blurSigma', 'blur']);
+  final surfaceOpacity = numProp(rootOnly, ['surfaceOpacity', 'opacity']);
+  final borderRadius = numProp(rootOnly, ['borderRadius', 'radius']);
+  final borderWidth = numProp(rootOnly, ['borderWidth']);
+  final borderOpacity = numProp(rootOnly, ['borderOpacity']);
+  final specularIntensity = numProp(rootOnly, [
+    'specularIntensity',
+    'specular',
+  ]);
+  final ambientMotion = boolProp(rootOnly, ['ambientMotion']);
+  final cardElevation = numProp(rootOnly, ['cardElevation', 'elevation']);
+  final postDensity = numProp(rootOnly, ['postDensity', 'density']);
+  final floatingDock = boolProp(rootOnly, ['floatingDock']);
+  final fontFamily = strProp(rootOnly, ['fontFamily']);
+  final fontFile = strProp(rootOnly, ['fontFile']);
+  final backgroundImage = strProp(rootOnly, ['backgroundImage', 'wallpaper']);
+  final backgroundOpacity = numProp(rootOnly, ['backgroundOpacity']);
+
+  final jsonMap = <String, Object>{
+    if (id != null && id.isNotEmpty) 'id': id,
+    'name': name,
+    if (author.isNotEmpty) 'author': author,
+    'version': version,
+    if (description.isNotEmpty) 'description': description,
+    if (effectEnum.isNotEmpty) 'effect': effectEnum,
+    'preferredBrightness': brightRaw,
+    if (blurSigma != null) 'blurSigma': blurSigma,
+    if (surfaceOpacity != null) 'surfaceOpacity': surfaceOpacity,
+    if (borderRadius != null) 'borderRadius': borderRadius,
+    if (borderWidth != null) 'borderWidth': borderWidth,
+    if (borderOpacity != null) 'borderOpacity': borderOpacity,
+    if (specularIntensity != null) 'specularIntensity': specularIntensity,
+    if (ambientMotion != null) 'ambientMotion': ambientMotion,
+    if (cardElevation != null) 'cardElevation': cardElevation,
+    if (postDensity != null) 'postDensity': postDensity,
+    if (floatingDock != null) 'floatingDock': floatingDock,
+    if (fontFamily != null && fontFamily.isNotEmpty) 'fontFamily': fontFamily,
+    if (fontFile != null && fontFile.isNotEmpty) 'fontFile': fontFile,
+    if (backgroundImage != null && backgroundImage.isNotEmpty)
+      'backgroundImage': backgroundImage,
+    if (backgroundOpacity != null) 'backgroundOpacity': backgroundOpacity,
+    'light': lightPal.toJson(),
+    'dark': darkPal.toJson(),
+  };
+
+  return AppThemePack.fromJson(
+    jsonMap,
+    fallbackId: fallbackId,
+    sourceUrl: sourceUrl,
+  );
+}
+
+ThemePalette _parseDartPalette(String src) {
+  const colorExprPattern =
+      r'(?:const\s+)?Color(?:\.[A-Za-z_]+)?\s*\([^)]*\)|'
+      r'Colors\.[A-Za-z0-9_]+|'
+      r"""'[^']+'|"[^"]+"|"""
+      r'0[xX][0-9A-Fa-f]{6,8}';
+
+  int? colorProp(String block, List<String> names) {
+    for (final n in names) {
+      final m = RegExp(
+        '(?:^|[^A-Za-z0-9_])$n\\s*:\\s*($colorExprPattern)',
+      ).firstMatch(block);
+      if (m != null) {
+        final parsed = _parseDartColorExpr(m.group(1)!);
+        if (parsed != null) return parsed;
+      }
+    }
+    return null;
+  }
+
+  final cardBlock = _extractDartCallBlock(src, 'cardTheme');
+  final appBarBlock = _extractDartCallBlock(src, 'appBarTheme');
+  final navBlock = _extractDartCallBlock(src, 'navigationBarTheme');
+  final schemeBlock = _extractDartCallBlock(src, 'colorScheme');
+
+  // Градиент из `gradientColors: [...]` или `LinearGradient(colors: [...])`
+  final grads = <int>[];
+  final gradListMatch = RegExp(
+    r'(?:gradientColors|colors)\s*:\s*(?:const\s*)?\[([^\]]+)\]',
+  ).firstMatch(src);
+  if (gradListMatch != null) {
+    for (final item in RegExp(
+      colorExprPattern,
+    ).allMatches(gradListMatch.group(1)!)) {
+      final c = _parseDartColorExpr(item.group(0)!);
+      if (c != null) grads.add(c);
+    }
+  }
+  final angleMatch = RegExp(
+    r'\bgradientAngle\s*:\s*([0-9]+(?:\.[0-9]+)?)',
+  ).firstMatch(src);
+  final angle =
+      angleMatch != null
+          ? (double.tryParse(angleMatch.group(1)!) ?? 135.0).clamp(0.0, 360.0)
+          : 135.0;
+
+  return ThemePalette(
+    seedColor:
+        colorProp(src, ['seedColor', 'primaryColor', 'primary']) ??
+        (schemeBlock != null
+            ? colorProp(schemeBlock, ['seedColor', 'primary'])
+            : null),
+    background: colorProp(src, ['background', 'scaffoldBackgroundColor']),
+    surface:
+        colorProp(src, ['surface']) ??
+        (schemeBlock != null ? colorProp(schemeBlock, ['surface']) : null),
+    cardColor:
+        colorProp(src, ['cardColor']) ??
+        (cardBlock != null ? colorProp(cardBlock, ['color']) : null),
+    appBarColor:
+        colorProp(src, ['appBarColor']) ??
+        (appBarBlock != null
+            ? colorProp(appBarBlock, ['backgroundColor'])
+            : null),
+    dockColor:
+        colorProp(src, ['dockColor']) ??
+        (navBlock != null ? colorProp(navBlock, ['backgroundColor']) : null),
+    accentColor:
+        colorProp(src, ['accentColor', 'secondary']) ??
+        (schemeBlock != null ? colorProp(schemeBlock, ['secondary']) : null),
+    borderColor: colorProp(src, ['borderColor']),
+    textColor:
+        colorProp(src, ['textColor', 'onSurface']) ??
+        (schemeBlock != null ? colorProp(schemeBlock, ['onSurface']) : null),
+    secondaryTextColor:
+        colorProp(src, ['secondaryTextColor', 'onSurfaceVariant']) ??
+        (schemeBlock != null
+            ? colorProp(schemeBlock, ['onSurfaceVariant'])
+            : null),
+    gradientColors: grads,
+    gradientAngle: angle,
+  );
+}
+
+int? _parseDartColorExpr(String raw) {
+  final s = raw.trim();
+  if (s.isEmpty) return null;
+
+  // `const Color(0xFF1A2540)` / `Color(0xff1a2540)`
+  final hexCall = RegExp(
+    r'Color\s*\(\s*0[xX]([0-9A-Fa-f]{6,8})\s*\)',
+  ).firstMatch(s);
+  if (hexCall != null) {
+    return parseThemeColor(hexCall.group(1));
+  }
+
+  // `Color.fromARGB(255, 26, 37, 64)`
+  final argb = RegExp(
+    r'Color\.fromARGB\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)',
+  ).firstMatch(s);
+  if (argb != null) {
+    final a = int.parse(argb.group(1)!).clamp(0, 255);
+    final r = int.parse(argb.group(2)!).clamp(0, 255);
+    final g = int.parse(argb.group(3)!).clamp(0, 255);
+    final b = int.parse(argb.group(4)!).clamp(0, 255);
+    return (a << 24) | (r << 16) | (g << 8) | b;
+  }
+
+  // `Color.fromRGBO(26, 37, 64, 0.8)`
+  final rgbo = RegExp(
+    r'Color\.fromRGBO\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)',
+  ).firstMatch(s);
+  if (rgbo != null) {
+    final r = int.parse(rgbo.group(1)!).clamp(0, 255);
+    final g = int.parse(rgbo.group(2)!).clamp(0, 255);
+    final b = int.parse(rgbo.group(3)!).clamp(0, 255);
+    final o = (double.tryParse(rgbo.group(4)!) ?? 1.0).clamp(0.0, 1.0);
+    final a = (o * 255).round().clamp(0, 255);
+    return (a << 24) | (r << 16) | (g << 8) | b;
+  }
+
+  // `Colors.indigo`, `Colors.black`, `Colors.white` и т.д.
+  final named = RegExp(r'Colors\.([a-zA-Z0-9_]+)').firstMatch(s);
+  if (named != null) {
+    final c = _flutterNamedColors[named.group(1)!];
+    if (c != null) return c;
+  }
+
+  // Строковый `#RRGGBB` / `0xAARRGGBB`
+  final unquoted = s.replaceAll("'", '').replaceAll('"', '');
+  return parseThemeColor(unquoted);
+}
+
+const Map<String, int> _flutterNamedColors = {
+  'transparent': 0x00000000,
+  'black': 0xFF000000,
+  'black87': 0xDD000000,
+  'black54': 0x8A000000,
+  'white': 0xFFFFFFFF,
+  'white70': 0xB3FFFFFF,
+  'indigo': 0xFF3F51B5,
+  'indigoAccent': 0xFF536DFE,
+  'blue': 0xFF2196F3,
+  'blueAccent': 0xFF448AFF,
+  'lightBlue': 0xFF03A9F4,
+  'cyan': 0xFF00BCD4,
+  'teal': 0xFF009688,
+  'green': 0xFF4CAF50,
+  'lightGreen': 0xFF8BC34A,
+  'lime': 0xFFCDDC39,
+  'yellow': 0xFFFFEB3B,
+  'amber': 0xFFFFC107,
+  'orange': 0xFFFF9800,
+  'deepOrange': 0xFFFF5722,
+  'red': 0xFFF44336,
+  'pink': 0xFFE91E63,
+  'purple': 0xFF9C27B0,
+  'deepPurple': 0xFF673AB7,
+  'brown': 0xFF795548,
+  'grey': 0xFF9E9E9E,
+  'blueGrey': 0xFF607D8B,
+};
+
+String? _extractDartCallBlock(String src, String label) {
+  final m = RegExp(
+    '(?:^|[^A-Za-z0-9_])$label\\s*:\\s*(?:const\\s+)?[A-Za-z_][A-Za-z0-9_.]*\\s*\\(',
+  ).firstMatch(src);
+  if (m == null) return null;
+  return _sliceBalancedParens(src, m.end - 1);
+}
+
+String? _extractDartVarBlock(String src, String varName) {
+  final m = RegExp(
+    '\\b$varName\\s*=\\s*(?:const\\s+)?[A-Za-z_][A-Za-z0-9_.]*\\s*\\(',
+  ).firstMatch(src);
+  if (m == null) return null;
+  return _sliceBalancedParens(src, m.end - 1);
+}
+
+String? _sliceBalancedParens(String src, int openIdx) {
+  if (openIdx < 0 || openIdx >= src.length || src[openIdx] != '(') return null;
+  var depth = 0;
+  String? quote;
+  for (var i = openIdx; i < src.length; i++) {
+    final ch = src[i];
+    if (quote != null) {
+      if (ch == '\\') {
+        i++;
+      } else if (ch == quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch == "'" || ch == '"') {
+      quote = ch;
+    } else if (ch == '(') {
+      depth++;
+    } else if (ch == ')') {
+      depth--;
+      if (depth == 0) {
+        return src.substring(openIdx, i + 1);
+      }
+    }
+  }
+  return null;
+}
+
+String _stripDartComments(String src) {
+  final out = StringBuffer();
+  String? quote;
+  for (var i = 0; i < src.length; i++) {
+    final ch = src[i];
+    if (quote != null) {
+      out.write(ch);
+      if (ch == '\\' && i + 1 < src.length) {
+        out.write(src[++i]);
+      } else if (ch == quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch == "'" || ch == '"') {
+      quote = ch;
+      out.write(ch);
+    } else if (ch == '/' && i + 1 < src.length && src[i + 1] == '/') {
+      i += 2;
+      while (i < src.length && src[i] != '\n') {
+        i++;
+      }
+      if (i < src.length) out.write('\n');
+    } else if (ch == '/' && i + 1 < src.length && src[i + 1] == '*') {
+      i += 2;
+      while (i + 1 < src.length && !(src[i] == '*' && src[i + 1] == '/')) {
+        i++;
+      }
+      i++;
+    } else {
+      out.write(ch);
+    }
+  }
+  return out.toString();
 }
 
 // ------------------------------------------------------------------ утилиты

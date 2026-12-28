@@ -266,8 +266,8 @@ class InstalledThemeRecord {
   final String? fontFilePath;
 }
 
-/// Менеджер тем оформления: встроенные пресеты, импорт из `.zip` и по URL/GitHub,
-/// динамическая загрузка шрифтов и живые переопределения Liquid Glass.
+/// Менеджер тем оформления: стандартная тема Material You, импорт кастомных тем
+/// из `.zip` и по URL/GitHub, динамическая загрузка шрифтов и живые переопределения.
 class ThemeManager extends ChangeNotifier {
   ThemeManager._();
   static final ThemeManager instance = ThemeManager._();
@@ -397,6 +397,14 @@ class ThemeManager extends ChangeNotifier {
           } catch (_) {}
         }
       }
+      // Если сохранённый идентификатор темы больше не установлен — откатываемся
+      // к стандартной теме Material You.
+      final hasActive =
+          builtInThemePacks.any((b) => b.id == _activeId) ||
+          _custom.any((c) => c.pack.id == _activeId);
+      if (!hasActive) {
+        _activeId = builtInThemePacks.first.id;
+      }
       await _ensureActiveFontLoaded();
       notifyListeners();
     } catch (_) {}
@@ -478,7 +486,7 @@ class ThemeManager extends ChangeNotifier {
     return _installExtracted(extracted);
   }
 
-  /// Импортирует тему из локального `.zip` или `.json` файла.
+  /// Импортирует тему из локального `.zip`, `.dart` (Flutter) или `.json` файла.
   Future<AppThemePack> importFromFile(String filePath) async {
     final f = File(filePath.trim());
     if (!f.existsSync()) {
@@ -487,14 +495,18 @@ class ThemeManager extends ChangeNotifier {
     final bytes = await f.readAsBytes();
     final name = f.uri.pathSegments.lastOrNull ?? 'custom_theme';
     final baseId = name.replaceFirst(
-      RegExp(r'\.(?:zip|json)$', caseSensitive: false),
+      RegExp(r'\.(?:zip|json|dart)$', caseSensitive: false),
       '',
     );
     if (bytes.length >= 4 && bytes[0] == 0x50 && bytes[1] == 0x4B) {
       return importFromZipBytes(bytes, fallbackId: baseId);
     }
     final str = utf8.decode(bytes, allowMalformed: false);
-    return importFromJsonString(str, fallbackId: baseId);
+    return importFromManifestText(
+      str,
+      fallbackId: baseId,
+      preferDart: name.toLowerCase().endsWith('.dart'),
+    );
   }
 
   /// Импортирует тему из JSON-строки `theme.json` и сразу активирует её.
@@ -511,8 +523,39 @@ class ThemeManager extends ChangeNotifier {
     return _installExtracted(ExtractedThemeArchive(pack: pack));
   }
 
-  /// Скачивает и импортирует тему по ссылке (GitHub-репозиторий, прямой `.zip`
-  /// или `theme.json`).
+  /// Импортирует тему, написанную на Flutter / Dart (`theme.dart`).
+  Future<AppThemePack> importFromDartString(
+    String dartSource, {
+    String? sourceUrl,
+    String? fallbackId,
+  }) async {
+    final pack = parseFlutterThemeSource(
+      dartSource,
+      sourceUrl: sourceUrl,
+      fallbackId: fallbackId,
+    );
+    return _installExtracted(ExtractedThemeArchive(pack: pack));
+  }
+
+  /// Импортирует текстовую тему с автоопределением формата (`theme.json` или
+  /// Flutter/Dart `theme.dart`).
+  Future<AppThemePack> importFromManifestText(
+    String text, {
+    String? sourceUrl,
+    String? fallbackId,
+    bool preferDart = false,
+  }) async {
+    final pack = parseThemeManifestText(
+      text,
+      sourceUrl: sourceUrl,
+      fallbackId: fallbackId,
+      preferDart: preferDart,
+    );
+    return _installExtracted(ExtractedThemeArchive(pack: pack));
+  }
+
+  /// Скачивает и импортирует тему по ссылке (GitHub-репозиторий, прямой `.zip`,
+  /// `theme.dart` на Flutter/Dart или `theme.json`).
   Future<AppThemePack> importFromUrl(String rawUrl) async {
     final candidates = resolveThemeDownloadCandidates(rawUrl);
     if (candidates.isEmpty) {
@@ -554,7 +597,11 @@ class ThemeManager extends ChangeNotifier {
             return await importFromZipBytes(bytes, sourceUrl: rawUrl.trim());
           }
           final text = utf8.decode(bytes, allowMalformed: false);
-          return await importFromJsonString(text, sourceUrl: rawUrl.trim());
+          return await importFromManifestText(
+            text,
+            sourceUrl: rawUrl.trim(),
+            preferDart: url.toLowerCase().endsWith('.dart'),
+          );
         } catch (e) {
           lastError = e;
         }
@@ -617,7 +664,7 @@ class ThemeManager extends ChangeNotifier {
     return pack;
   }
 
-  /// Ищет `.zip` и `.json` файлы тем в стандартных папках Загрузки / Документы.
+  /// Ищет `.zip`, `.dart` и `.json` файлы тем в стандартных папках Загрузки / Документы.
   Future<List<File>> findLocalThemeFiles() async {
     final dirs = <Directory>[];
     try {
@@ -645,7 +692,9 @@ class ThemeManager extends ChangeNotifier {
         for (final ent in d.listSync()) {
           if (ent is! File) continue;
           final low = ent.path.toLowerCase();
-          if ((low.endsWith('.zip') || low.endsWith('.json')) &&
+          if ((low.endsWith('.zip') ||
+                  low.endsWith('.json') ||
+                  low.endsWith('.dart')) &&
               seen.add(ent.path)) {
             found.add(ent);
           }

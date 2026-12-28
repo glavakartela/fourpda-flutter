@@ -22,13 +22,13 @@ const List<int> _extendedSeeds = [
   0xFF37474F, // Graphite
 ];
 
-/// Студия тем и расширенной кастомизации:
-/// - встроенные темы (включая Liquid Glass, AMOLED Black, Sakura Glass, Nord);
+/// Студия пользовательских тем и кастомизации:
+/// - стандартная тема Material You по умолчанию;
 /// - импорт пользовательских тем из `.zip` архива (с поиском в Загрузках)
 ///   или по ссылке на GitHub / сайт;
 /// - импорт/экспорт `theme.json`;
-/// - тонкая настройка Liquid Glass (размытие, прозрачность, скругление,
-///   обводка, плавающий док, плотность постов и произвольный HEX-цвет).
+/// - тонкая настройка параметров темы (включая Liquid Glass, углы, обводки,
+///   плавающий док, плотность постов и произвольный HEX-цвет).
 class ThemesStudioPage extends StatefulWidget {
   const ThemesStudioPage({super.key, required this.layout});
   final ValueNotifier<AppLayout> layout;
@@ -54,7 +54,7 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Вставьте ссылку на репозиторий GitHub, прямой .zip архив темы или theme.json:',
+                    'Вставьте ссылку на репозиторий GitHub, прямой .zip архив темы, theme.dart (Flutter) или theme.json:',
                     style: Theme.of(ctx).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 10),
@@ -118,7 +118,7 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Импорт темы из .zip или .json',
+                    'Импорт темы из .zip, .dart или .json',
                     style: Theme.of(ctx).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 8),
@@ -129,7 +129,7 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                           controller: pathCtrl,
                           decoration: const InputDecoration(
                             isDense: true,
-                            labelText: 'Путь к .zip / theme.json',
+                            labelText: 'Путь к .zip / theme.dart / theme.json',
                             hintText: '/storage/emulated/0/Download/theme.zip',
                           ),
                           onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
@@ -148,7 +148,7 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       child: Text(
-                        'Положите .zip архив темы в папку Загрузки (Downloads) или введите путь вручную.',
+                        'Положите .zip, theme.dart (Flutter) или theme.json в папку Загрузки (Downloads) либо введите путь вручную.',
                         style: Theme.of(ctx).textTheme.bodySmall,
                       ),
                     )
@@ -165,6 +165,8 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                         leading: Icon(
                           f.path.toLowerCase().endsWith('.zip')
                               ? Icons.folder_zip_outlined
+                              : f.path.toLowerCase().endsWith('.dart')
+                              ? Icons.flutter_dash
                               : Icons.data_object,
                         ),
                         title: Text(
@@ -203,43 +205,91 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
   }
 
   Future<void> _jsonImportExportDialog() async {
-    final currentJson = ThemeManager.instance.effectivePack.toPrettyJson();
-    final ctrl = TextEditingController(text: currentJson);
+    final eff = ThemeManager.instance.effectivePack;
+    var mode = 'dart';
+    final ctrl = TextEditingController(text: eff.toFlutterDart());
     final action = await showDialog<String>(
       context: context,
       builder:
-          (ctx) => AlertDialog(
-            title: const Text('JSON темы (экспорт / импорт)'),
-            content: SizedBox(
-              width: 480,
-              child: TextField(
-                controller: ctrl,
-                minLines: 8,
-                maxLines: 14,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                decoration: const InputDecoration(
-                  border: OutlineInputBorder(),
-                  hintText: 'Вставьте theme.json или скопируйте текущую тему',
+          (ctx) => StatefulBuilder(
+            builder:
+                (ctx, setDialogState) => AlertDialog(
+                  title: const Text('Код темы (Flutter / JSON)'),
+                  content: SizedBox(
+                    width: 500,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SegmentedButton<String>(
+                          segments: const [
+                            ButtonSegment(
+                              value: 'dart',
+                              icon: Icon(Icons.flutter_dash, size: 16),
+                              label: Text('Flutter (.dart)'),
+                            ),
+                            ButtonSegment(
+                              value: 'json',
+                              icon: Icon(Icons.data_object, size: 16),
+                              label: Text('JSON'),
+                            ),
+                          ],
+                          selected: {mode},
+                          onSelectionChanged: (s) {
+                            final next = s.first;
+                            setDialogState(() {
+                              mode = next;
+                              ctrl.text =
+                                  next == 'dart'
+                                      ? eff.toFlutterDart()
+                                      : eff.toPrettyJson();
+                            });
+                          },
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: ctrl,
+                          minLines: 8,
+                          maxLines: 14,
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 12,
+                          ),
+                          decoration: InputDecoration(
+                            border: const OutlineInputBorder(),
+                            hintText:
+                                mode == 'dart'
+                                    ? 'Вставьте theme.dart (FourpdaTheme / ThemeData)'
+                                    : 'Вставьте theme.json',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: Text(tr('cancel')),
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.copy, size: 16),
+                      label: const Text('Копировать'),
+                      onPressed: () {
+                        copyText(
+                          ctx,
+                          ctrl.text,
+                          mode == 'dart'
+                              ? 'theme.dart скопирован'
+                              : 'theme.json скопирован',
+                        );
+                      },
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.of(ctx).pop('import'),
+                      child: const Text('Применить'),
+                    ),
+                  ],
                 ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: Text(tr('cancel')),
-              ),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.copy, size: 16),
-                label: const Text('Копировать'),
-                onPressed: () {
-                  copyText(ctx, ctrl.text, 'theme.json скопирован');
-                },
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(ctx).pop('import'),
-                child: const Text('Применить JSON'),
-              ),
-            ],
           ),
     );
     final text = ctrl.text.trim();
@@ -248,7 +298,10 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
 
     setState(() => _importing = true);
     try {
-      final pack = await ThemeManager.instance.importFromJsonString(text);
+      final pack = await ThemeManager.instance.importFromManifestText(
+        text,
+        preferDart: mode == 'dart',
+      );
       if (mounted) snack(context, 'Тема «${pack.name}» применена');
     } catch (e) {
       if (mounted) snack(context, formatUserError(e));
@@ -347,7 +400,7 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                   FilledButton.icon(
                     onPressed: _importing ? null : _importFromZipDialog,
                     icon: const Icon(Icons.folder_zip_outlined, size: 18),
-                    label: const Text('Из .zip архива'),
+                    label: const Text('Из .zip / .dart'),
                   ),
                   FilledButton.tonalIcon(
                     onPressed: _importing ? null : _importFromUrlDialog,
@@ -357,28 +410,14 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                   OutlinedButton.icon(
                     onPressed: _importing ? null : _jsonImportExportDialog,
                     icon: const Icon(Icons.code, size: 18),
-                    label: const Text('JSON / Экспорт'),
+                    label: const Text('Flutter / JSON'),
                   ),
                 ],
               ),
               const SizedBox(height: 16),
 
-              // 2. Установленные пользовательские темы
-              if (tm.customThemes.isNotEmpty) ...[
-                Text('Установленные темы', style: t.textTheme.titleMedium),
-                const SizedBox(height: 8),
-                for (final rec in tm.customThemes)
-                  _ThemePackCard(
-                    pack: rec.pack,
-                    selected: tm.activeId == rec.pack.id,
-                    onSelect: () => tm.selectTheme(rec.pack.id),
-                    onDelete: () => tm.deleteCustomTheme(rec.pack.id),
-                  ),
-                const SizedBox(height: 12),
-              ],
-
-              // 3. Встроенные пресеты (Liquid Glass, AMOLED, Sakura Glass, Nord, Emerald)
-              Text('Встроенные темы', style: t.textTheme.titleMedium),
+              // 2. Стандартная тема Material You (по умолчанию)
+              Text('Стандартная тема', style: t.textTheme.titleMedium),
               const SizedBox(height: 8),
               for (final pack in builtInThemePacks)
                 _ThemePackCard(
@@ -386,6 +425,44 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                   selected: tm.activeId == pack.id,
                   onSelect: () => tm.selectTheme(pack.id),
                 ),
+
+              const SizedBox(height: 16),
+
+              // 3. Пользовательские темы (.zip / GitHub / JSON)
+              Text('Пользовательские темы', style: t.textTheme.titleMedium),
+              const SizedBox(height: 8),
+              if (tm.customThemes.isEmpty)
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.folder_zip_outlined,
+                          color: cs.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Пользовательские темы не установлены. Импортируйте .zip архив, файл theme.dart (Flutter), ссылку на GitHub или JSON выше — поддерживаются Liquid Glass, обои и свои шрифты.',
+                            style: t.textTheme.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                for (final rec in tm.customThemes)
+                  _ThemePackCard(
+                    pack: rec.pack,
+                    selected: tm.activeId == rec.pack.id,
+                    onSelect: () => tm.selectTheme(rec.pack.id),
+                    onDelete: () => tm.deleteCustomTheme(rec.pack.id),
+                  ),
 
               const SizedBox(height: 20),
 
@@ -588,7 +665,7 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Text(
-                    'Формат тем: создайте .zip с файлом theme.json (опционально bg.png/jpg и font.ttf) вручную или генератором на Rust/Python и загрузите на GitHub — клиент умеет импортировать прямо по ссылке на репозиторий!',
+                    'Формат тем: пишите темы прямо на Flutter/Dart (theme.dart с FourpdaTheme / ThemeData), в JSON (theme.json) или собирайте .zip с обоями и шрифтом на Rust/Dart — клиент импортирует напрямую из файла или по ссылке на GitHub!',
                     style: t.textTheme.bodySmall?.copyWith(
                       color: cs.onSurfaceVariant,
                     ),

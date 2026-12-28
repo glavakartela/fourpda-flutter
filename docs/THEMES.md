@@ -1,25 +1,67 @@
 # Custom Themes Guide (`.zip` & GitHub)
 
-The 4PDA Flutter client supports user-created visual themes with Material 3 color palettes, **Liquid Glass** (`BackdropFilter` blur + specular glass borders + floating pill dock), custom wallpapers, and bundled `.ttf`/`.otf` fonts.
+By default, the 4PDA Flutter client uses the clean **Material You** (Material 3) theme from its first release. All additional visual styles — including **Liquid Glass** (`BackdropFilter` blur + specular glass borders + floating pill dock), OLED dark palettes, custom wallpapers, and bundled `.ttf`/`.otf` fonts — are user-imported custom themes.
 
 ## Importing a Theme
 
 Open **Settings -> Themes & Customization**:
-1. **From `.zip` archive**: Place a `.zip` file in your `Downloads` folder or provide its path directly.
+1. **From `.zip` / `.dart` / `.json`**: Place a `.zip` archive, Flutter `theme.dart`, or `theme.json` in your `Downloads` folder or provide its path directly.
 2. **From GitHub / URL**: Paste any of the following:
-   - A GitHub repository URL (`https://github.com/user/my-theme`) — the app automatically downloads `main.zip` / `master.zip` or `theme.json`.
-   - A direct `.zip` link (e.g., a GitHub Release asset).
-   - A direct raw `theme.json` URL.
-3. **JSON / Export**: Customize sliders inside the app and export your active theme as a ready-to-share `theme.json`.
+   - A GitHub repository URL (`https://github.com/user/my-theme`) — the app automatically downloads `main.zip` / `master.zip`, `theme.json`, or `theme.dart`.
+   - A direct `.zip`, `.dart`, or `theme.json` link (including GitHub `blob` URLs and Release assets).
+3. **Flutter / JSON Editor**: Switch between **Flutter (`.dart`)** and **JSON** inside the app to edit, copy, or apply a theme live.
 
 ## `.zip` Archive Layout
 
 ```text
 my-liquid-glass.zip
-├── theme.json        # Required manifest (root or inside a single top-level folder)
+├── theme.dart        # Or theme.json — required manifest (root or top-level folder)
 ├── bg.jpg            # Optional wallpaper image (.png, .jpg, .jpeg, .webp)
 └── font.ttf          # Optional custom font (.ttf or .otf)
 ```
+
+## Writing a Theme in Flutter / Dart (`theme.dart`)
+
+You can write themes directly using familiar Flutter/Dart syntax (`FourpdaTheme`, `ThemeData`, `ColorScheme`, `Color(0xFF...)`, `Colors.*`, `LinearGradient`, `BorderRadius.circular(...)`) and import `theme.dart` directly, inside a `.zip`, or straight from a GitHub repository — no compilation required:
+
+```dart
+// theme.dart
+final theme = FourpdaTheme(
+  id: 'ocean_liquid_glass',
+  name: 'Ocean Liquid Glass',
+  author: 'your_nick',
+  version: '1.0.0',
+  description: 'Translucent ocean glassmorphism theme',
+  effect: ThemeEffect.liquidGlass,
+  preferredBrightness: 'dark',
+  blurSigma: 22.0,
+  surfaceOpacity: 0.26,
+  borderRadius: BorderRadius.circular(22),
+  borderWidth: 1.1,
+  borderOpacity: 0.42,
+  specularIntensity: 0.78,
+  ambientMotion: true,
+  floatingDock: true,
+  backgroundImage: 'bg.jpg',
+  light: ThemePalette(
+    seedColor: Color(0xFF3A6DF0),
+    cardColor: Colors.white,
+    borderColor: Colors.white,
+    gradientColors: [Color(0xFFE3EEFF), Color(0xFFF3E7FF), Color(0xFFD9F3FF)],
+  ),
+  dark: ThemePalette(
+    seedColor: Color(0xFF6EA8FF),
+    background: Color(0xFF0A0F1F),
+    cardColor: Color(0xFF1A2540),
+    appBarColor: Color(0xFF131D36),
+    dockColor: Color(0xFF182442),
+    borderColor: Color(0xFF9AC7FF),
+    gradientColors: [Color(0xFF090D1C), Color(0xFF132042), Color(0xFF1F163B)],
+  ),
+);
+```
+
+Standard Flutter `ThemeData(...)` snippets (with `ColorScheme.fromSeed`, `scaffoldBackgroundColor`, `cardTheme: CardThemeData(color: ...)`, `appBarTheme: AppBarTheme(backgroundColor: ...)`, `navigationBarTheme: NavigationBarThemeData(backgroundColor: ...)`) are also parsed automatically!
 
 ## `theme.json` Schema (v1)
 

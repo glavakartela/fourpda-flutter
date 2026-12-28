@@ -2597,10 +2597,54 @@ Future<void> main() async {
     expectEq(extracted.pack.dark.gradientColors.length, 2);
     expectEq(extracted.backgroundBytes?.length, fakePng.length);
     expectEq(extracted.backgroundExt, 'png');
-    expect(
-      builtInThemePacks.any((p) => p.id == 'frosted_obsidian'),
-      'встроенная тема Frosted Obsidian присутствует',
+    expectEq(builtInThemePacks.length, 1);
+    expectEq(builtInThemePacks.single.id, 'default_indigo');
+
+    // Тест тем на Flutter / Dart: FourpdaTheme -> экспорт -> обратный парсинг,
+    // стандартный ThemeData и .zip архив с theme.dart
+    final dartRoundtrip = parseFlutterThemeSource(
+      extracted.pack.toFlutterDart(),
     );
+    expectEq(dartRoundtrip.id, extracted.pack.id);
+    expectEq(dartRoundtrip.name, extracted.pack.name);
+    expectEq(dartRoundtrip.effect, ThemeEffect.liquidGlass);
+    expectEq(dartRoundtrip.blurSigma, 22.0);
+    expectEq(dartRoundtrip.specularIntensity, 0.8);
+    expectEq(dartRoundtrip.ambientMotion, true);
+    expectEq(dartRoundtrip.dark.seedColor, 0xFF6EA8FF);
+    expectEq(dartRoundtrip.dark.gradientColors.length, 2);
+
+    final rawThemeData = parseFlutterThemeSource('''
+      // Стандартный Flutter ThemeData
+      final myTheme = ThemeData(
+        name: 'Pure Flutter OLED',
+        effect: ThemeEffect.amoled,
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: Colors.black,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: Color(0xFF00E676),
+          secondary: Color.fromARGB(255, 0, 200, 120),
+        ),
+        cardTheme: CardThemeData(color: Color(0xFF0E1218)),
+        appBarTheme: AppBarTheme(backgroundColor: Colors.black),
+      );
+    ''');
+    expectEq(rawThemeData.name, 'Pure Flutter OLED');
+    expectEq(rawThemeData.effect, ThemeEffect.amoled);
+    expectEq(rawThemeData.dark.background, 0xFF000000);
+    expectEq(rawThemeData.dark.seedColor, 0xFF00E676);
+    expectEq(rawThemeData.dark.cardColor, 0xFF0E1218);
+
+    final dartZip = buildZip({
+      'flutter-theme-main/theme.dart': Uint8List.fromList(
+        utf8.encode(extracted.pack.toFlutterDart()),
+      ),
+      'flutter-theme-main/bg.png': fakePng,
+    });
+    final dartZipExtracted = parseThemeZip(dartZip);
+    expectEq(dartZipExtracted.pack.id, 'rust_liquid');
+    expectEq(dartZipExtracted.pack.effect, ThemeEffect.liquidGlass);
+    expectEq(dartZipExtracted.backgroundBytes?.length, fakePng.length);
 
     final ghUrls = resolveThemeDownloadCandidates(
       'https://github.com/user/liquid-glass-theme',
@@ -2609,12 +2653,16 @@ Future<void> main() async {
       ghUrls.first.endsWith('/archive/refs/heads/main.zip'),
       'GitHub repo резолвится в main.zip',
     );
+    expect(
+      ghUrls.any((u) => u.endsWith('/main/theme.dart')),
+      'GitHub repo включает fallback на theme.dart',
+    );
     final blobUrls = resolveThemeDownloadCandidates(
-      'https://github.com/user/repo/blob/main/theme.json',
+      'https://github.com/user/repo/blob/main/theme.dart',
     );
     expectEq(
       blobUrls.single,
-      'https://raw.githubusercontent.com/user/repo/main/theme.json',
+      'https://raw.githubusercontent.com/user/repo/main/theme.dart',
     );
   });
 
