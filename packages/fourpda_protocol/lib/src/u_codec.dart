@@ -3,8 +3,7 @@ import 'dart:typed_data';
 
 import 'cp1251.dart';
 
-/// Формат «u»: массивы, int32 и строки в windows-1251. Восстановлен по
-/// приложению (u.k / u.r), грамматика и странности сохранены как есть.
+/// Wire format `u`: arrays, int32, and windows-1251 strings (matching `u.k` / `u.r`).
 class UFormatException implements Exception {
   UFormatException(this.message);
   final String message;
@@ -29,13 +28,13 @@ int _hexVal(int b) {
   if (b >= 0x30 && b <= 0x39) return b - 0x30;
   if (b >= 0x61 && b <= 0x66) return b - 0x61 + 10;
   if (b >= 0x41 && b <= 0x46) return b - 0x41 + 10;
-  return 0; // как в приложении: не-hex считается нулём
+  return 0; // Matches stock app: non-hex treated as 0.
 }
 
 String _parseStr(_Reader r) {
   final sb = StringBuffer();
   var len = 0;
-  var line0 = 0; // длина после последнего "\n" (нужно для "\t")
+  var line0 = 0; // Column offset after last "\n" (for "\t" tab-stop padding).
   void put(int cu) {
     sb.writeCharCode(cu);
     len++;
@@ -54,7 +53,7 @@ String _parseStr(_Reader r) {
     switch (e) {
       case 0x5C:
         put(0x5C);
-      case 0x74: // \t: TAB + добивка пробелами до шага 5 (как в приложении)
+      case 0x74: // \t: TAB plus spaces to 5-char tab stop (matches stock app).
         put(9);
         final pad = 5 - ((len - line0) % 5);
         for (var i = 0; i < pad; i++) {
@@ -116,7 +115,7 @@ List<Object> _parseArray(_Reader r) {
       r.p++;
       out.add(_parseStr(r));
     }
-    // иначе элемента нет: "[]", "[,1]" и "[1,]" приложение принимает
+    // Otherwise empty slot; stock app accepts "[]", "[,1]", and "[1,]".
     var s = r.read();
     while (s == 0x20) {
       s = r.read();
@@ -128,7 +127,7 @@ List<Object> _parseArray(_Reader r) {
   }
 }
 
-/// bytes -> вложенный List из int / String / List.
+/// Decodes `u`-format bytes into a nested list of `int`, `String`, and `List`.
 List<Object> decodeU(List<int> data) {
   final r = _Reader(data);
   if (r.peek() != 0x5B) {
@@ -159,7 +158,7 @@ void _encStr(String s, BytesBuilder out) {
       if (b != null) {
         out.addByte(b);
       } else {
-        // вне cp1251; \uXXXX парсер приложения принимает
+        // Outside cp1251; stock parser accepts \uXXXX.
         out.add(ascii.encode('\\u${u.toRadixString(16).padLeft(4, '0')}'));
       }
     }

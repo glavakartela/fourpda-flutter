@@ -28,7 +28,7 @@ class AuthException implements Exception {
   String toString() => 'AuthException: вход отклонён, статус $status';
 }
 
-/// Ответ сервера: `[id, status, ...body]`; status 0 = ОК.
+/// Server response `[id, status, ...body]`; status 0 means OK.
 class Response {
   Response(this.id, this.status, this.body);
   final int id;
@@ -37,8 +37,7 @@ class Response {
   bool get ok => status == 0;
 }
 
-/// Мультиплексор запросов поверх [Transport]: запросы идут конвейером,
-/// ответы приходят в любом порядке и сопоставляются по id.
+/// Request multiplexer over [Transport]: pipelines calls and matches responses by id.
 class FourpdaClient {
   FourpdaClient(this._t, {this.mask = false}) {
     _t.input.listen(
@@ -58,12 +57,11 @@ class FourpdaClient {
   int _next = 1;
   Object? _failure;
 
-  /// Пакеты, которые не являются ответом на наши запросы.
+  /// Unsolicited packets not matching any pending request.
   Stream<List<Object>> get unsolicited => _unsolicited.stream;
   bool get isOpen => _failure == null;
 
-  /// Отправляет лёгкий WebSocket-ping, чтобы NAT/мобильный оператор не
-  /// обрывали простаивающее TCP-соединение.
+  /// Sends a lightweight WebSocket ping to keep idle TCP connections alive.
   void ping() {
     if (_failure != null) return;
     try {
@@ -176,10 +174,10 @@ class Session {
   final String protocolVersion;
   final Duration elapsed;
 
-  /// true после `ma` (вход по сохранённой сессии) или успешного `ml`.
+  /// True after a successful `ma` or `ml` authentication.
   bool authenticated;
 
-  /// Данные входа, чтобы читать сайт (см. `web.dart`). Только в памяти.
+  /// In-memory session credentials for site scraping (see `web.dart`).
   int? memberId;
   String? loginKey;
 
@@ -195,11 +193,9 @@ class _Opened {
   final String version;
 }
 
-/// Подключение «как в приложении»: выбрать рабочий путь (проверка = `ah`),
-/// затем, если есть [sessionHash], войти по сохранённой сессии (`ma`).
-/// Если прямые серверы `app.4pda.to` заблокированы мобильным оператором
-/// (4G/LTE) и [allowHttpsFallback] включён, автоматически переключается на
-/// запасной HTTPS-транспорт `https://4pda.to` (Cloudflare).
+/// Connects to the best working endpoint (`ah` handshake), optionally
+/// authenticates via `ma` if [sessionHash] is given, and falls back to
+/// `https://4pda.to` when [allowHttpsFallback] is enabled.
 Future<Session> connectSession({
   int memberId = 0,
   String? sessionHash,
@@ -238,8 +234,7 @@ Future<Session> connectSession({
 
   ConnectResult<_Opened>? res;
   Object? lastError;
-  // Не закрепляем httpsWeb как preferred для первой попытки, чтобы при
-  // возвращении на Wi-Fi клиент снова быстро подключался по бинарному TCP.
+  // Do not pin httpsWeb as preferred so Wi-Fi reconnects pick binary TCP first.
   final binaryPreferred =
       preferred?.kind == TransportKind.httpsWeb ? null : preferred;
   for (var attempt = 0; attempt <= retries; attempt++) {

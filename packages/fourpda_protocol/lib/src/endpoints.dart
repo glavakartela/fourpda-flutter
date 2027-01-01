@@ -17,11 +17,8 @@ class ConnectResult<T> {
   final Duration elapsed;
 }
 
-/// Выбор рабочего пути при запуске. Идея та же, что у официального
-/// клиента (несколько адресов, при неудаче следующий), но «со ступенькой»:
-/// следующий кандидат стартует, если предыдущий не ответил за [stagger]
-/// или упал; побеждает первый успешный, остальные закрываются.
-/// [preferred] (последний удачный путь) пробуется первым.
+/// Staggered endpoint race: tries [preferred] first, starts the next candidate
+/// after [stagger] or failure, returns the first winner, and discards the rest.
 Future<ConnectResult<T>> connectBest<T>(
   List<Endpoint> candidates,
   Future<T> Function(Endpoint e, Duration timeout) open, {

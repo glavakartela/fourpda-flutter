@@ -1,13 +1,12 @@
 import 'dart:math';
 
-/// Модель кастомизации интерфейса: чистый Dart, без Flutter, чтобы её
-/// можно было тестировать и хранить как JSON. Цвета: ARGB в int.
+/// Pure-Dart UI layout and customization model (JSON-serializable, ARGB int colors).
 
 enum DockPosition { bottom, top, start, end }
 
 enum ThemeChoice { system, light, dark }
 
-/// Известные разделы дока. Порядок здесь = порядок по умолчанию.
+/// Known dock sections in default display order.
 const List<String> knownDockItems = [
   'home',
   'forum',
@@ -21,10 +20,10 @@ class DockItem {
   final String id;
   final bool visible;
 
-  /// Свой цвет кнопки; null = цвет темы.
+  /// Custom button color; `null` uses theme color.
   final int? colorArgb;
 
-  /// Своя подпись; null = стандартная.
+  /// Custom label; `null` uses default label.
   final String? label;
 
   DockItem copyWith({
@@ -60,7 +59,7 @@ class DockPlacement {
   final DockPosition edge;
   final bool showLabels;
 
-  /// Если место дока отличается от выбранного пользователем, почему.
+  /// Reason why dock placement differs from the user preference, if any.
   final String? reason;
   bool get vertical => edge == DockPosition.start || edge == DockPosition.end;
 }
@@ -94,17 +93,17 @@ class AppLayout {
   final ThemeChoice theme;
   final bool labelsAlwaysVisible;
 
-  /// Масштаб интерфейса, 0.8..1.6 (экраны с нестандартной плотностью).
+  /// UI scale factor (`0.8..1.6`).
   final double scale;
   final List<DockItem> items;
 
-  /// Язык интерфейса: `'system'` или ISO-код (`'ru'`, `'uk'`, `'en'`, `'de'`, ...).
+  /// UI locale: `'system'` or ISO code (`'ru'`, `'uk'`, `'en'`, `'de'`, ...).
   final String localeCode;
 
-  /// Автоматически переводить посты, статьи и отзывы.
+  /// Automatically translate posts, articles, and reviews.
   final bool autoTranslate;
 
-  /// Целевой язык автоперевода: `'auto'` (как язык интерфейса) или ISO-код.
+  /// Target language for auto-translation: `'auto'` (match UI) or ISO code.
   final String translateTarget;
 
   List<DockItem> get visibleItems => items.where((i) => i.visible).toList();
@@ -133,7 +132,7 @@ class AppLayout {
     translateTarget: translateTarget ?? this.translateTarget,
   );
 
-  /// Переставить кнопку (перетаскивание в редакторе).
+  /// Reorders a dock item (drag-and-drop in editor).
   AppLayout moveItem(int from, int to) {
     if (from < 0 || from >= items.length || to < 0 || to >= items.length) {
       return this;
@@ -160,8 +159,8 @@ class AppLayout {
     'translateTarget': translateTarget,
   };
 
-  /// Мягкий разбор: мусор и неизвестные поля заменяются значениями по
-  /// умолчанию, неизвестные кнопки отбрасываются, отсутствующие добавляются.
+  /// Lenient JSON parser: invalid fields fall back to defaults, unknown items
+  /// are dropped, and missing items are appended.
   static AppLayout fromJson(Object? j) {
     if (j is! Map) return const AppLayout();
     T enumByName<T extends Enum>(List<T> values, Object? v, T def) {
@@ -223,9 +222,7 @@ class AppLayout {
     );
   }
 
-  /// Проверка пользовательских настроек. [surfaceArgb]: цвет фона дока.
-  /// Цвета кнопок с контрастом ниже 3:1 (WCAG для нетекстовых элементов)
-  /// считаются проблемой: читаемость важнее свободы.
+  /// Validates user settings against dock [surfaceArgb] (flags button contrast < 3:1).
   List<LayoutIssue> validate({required int surfaceArgb}) {
     final out = <LayoutIssue>[];
     if (visibleItems.isEmpty) {
@@ -264,17 +261,14 @@ double luminance(int argb) {
   return 0.2126 * _lin(r) + 0.7152 * _lin(g) + 0.0722 * _lin(b);
 }
 
-/// Контраст по WCAG 2.x (1..21).
+/// WCAG 2.x contrast ratio (`1..21`).
 double contrastRatio(int a, int b) {
   final la = luminance(a), lb = luminance(b);
   return (max(la, lb) + 0.05) / (min(la, lb) + 0.05);
 }
 
-/// Где реально рисовать док для окна [width] x [height] (dp).
-/// Выбор пользователя соблюдается, кроме двух случаев, когда он ломает
-/// экран: горизонтальная панель в низком окне (телефон в ландшафте,
-/// маленький дисплей Pi) переезжает на край start; боковая панель в
-/// очень узком окне уходит вниз.
+/// Resolves effective dock placement for a [width] x [height] dp viewport.
+/// Moves horizontal docks to `start` on short landscape screens and side docks to `bottom` on narrow screens.
 DockPlacement resolveDockPlacement(
   AppLayout l, {
   required double width,

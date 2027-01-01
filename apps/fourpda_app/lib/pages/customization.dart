@@ -80,8 +80,7 @@ final theme = AppThemePack(
 );
 ''';
 
-/// Элементы («местечки») интерфейса, которые можно нажать на живом превью
-/// и отредактировать индивидуально.
+/// UI elements that can be tapped on the live preview and styled individually.
 enum _InspectTarget {
   appbar('AppBar', Icons.web_asset_outlined),
   canvas('Фон', Icons.wallpaper_outlined),
@@ -99,12 +98,8 @@ enum _InspectTarget {
   final IconData icon;
 }
 
-/// Экран «Движок кастомизации» — интерактивная студия создания тем:
-/// - многоэкранное живое превью (Пост / Док и Кнопки / Форма) с режимом
-///   «Выбор места» (нажми на любой элемент — редактируй именно его);
-/// - 5 вкладок: «Инспектор», «Код Live» (Flutter `.dart` / JSON с живым
-///   предпросмотром), «Интеракции», «Стиль и Линза», «Геометрия»;
-/// - сохранение как пользовательской темы и экспорт кода.
+/// Customization engine studio with a 3-scene live preview, element inspector,
+/// live Dart/JSON editor, interaction/lens/geometry tabs, and theme export.
 class CustomizationEnginePage extends StatefulWidget {
   const CustomizationEnginePage({super.key, required this.layout});
   final ValueNotifier<AppLayout> layout;
@@ -120,7 +115,7 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
   final TextEditingController _codeCtrl = TextEditingController();
 
   _InspectTarget _selectedSpot = _InspectTarget.card;
-  int _previewScene = 0; // 0 = Пост, 1 = Док и Кнопки, 2 = Форма
+  int _previewScene = 0; // 0 = Post, 1 = Dock & Buttons, 2 = Form
   bool _inspectMode = true;
   String _codeFormat = 'dart'; // 'dart' | 'json'
   String? _codeError;
@@ -135,8 +130,8 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
 
   void _onTabChange() {
     if (_tabs.indexIsChanging) return;
-    // При переходе на «Инспектор» включаем режим выбора места; на «Интеракции»
-    // выключаем, чтобы можно было свободно тянуть жидкий док и нажимать кнопки.
+    // Enable element picking on Inspector; disable on Interactions so the dock
+    // and buttons can be dragged and tapped freely.
     setState(() {
       if (_tabs.index == 0) {
         _inspectMode = true;
@@ -398,7 +393,7 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
   }
 
   // =========================================================================
-  // Вкладка 1: Инспектор «каждого местечка»
+  // Tab 1: Element inspector
   // =========================================================================
   Widget _buildInspectorTab(
     BuildContext context,
@@ -770,7 +765,7 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
   }
 
   // =========================================================================
-  // Вкладка 2: Live Code IDE (Flutter .dart / JSON + мгновенное превью)
+  // Tab 2: Live Code IDE (Flutter .dart / JSON with instant preview)
   // =========================================================================
   Widget _buildLiveCodeTab(
     BuildContext context,
@@ -940,7 +935,7 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
   }
 
   // =========================================================================
-  // Вкладка 3: Интеракции, пружины и жидкий док
+  // Tab 3: Interactions, springs, and liquid dock
   // =========================================================================
   Widget _buildInteractionsTab(
     BuildContext context,
@@ -1217,7 +1212,7 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
   }
 
   // =========================================================================
-  // Вкладка 4: Стиль поверхностей и оптика Liquid Glass (ThemeLens)
+  // Tab 4: Surface style and Liquid Glass optics (ThemeLens)
   // =========================================================================
   Widget _buildStyleLensTab(
     BuildContext context,
@@ -1423,7 +1418,7 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
   }
 
   // =========================================================================
-  // Вкладка 5: Общая геометрия, типографика и палитра
+  // Tab 5: Global geometry, typography, and palette
   // =========================================================================
   Widget _buildGeometryTab(
     BuildContext context,
@@ -1521,8 +1516,8 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
   }
 }
 
-/// Интерактивный мини-экран предпросмотра с 3 сценами («Пост», «Док и Кнопки»,
-/// «Форма») и режимом «Выбор места» для точечного клика по любому элементу.
+/// Interactive mini-preview with 3 scenes (Post, Dock & Buttons, Form) and
+/// inspect mode for tapping individual elements.
 class _InteractiveStudioPreview extends StatefulWidget {
   const _InteractiveStudioPreview({
     required this.scene,
@@ -1967,7 +1962,7 @@ class _InteractiveStudioPreviewState extends State<_InteractiveStudioPreview> {
       );
     }
 
-    // Scene 2: Форма / Ввод / Кнопки
+    // Scene 2: Form / Input / Buttons
     return Center(
       child: _zone(
         spot: _InspectTarget.card,

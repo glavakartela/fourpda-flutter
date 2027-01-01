@@ -1,6 +1,6 @@
 import 'cp1251.dart';
 
-/// Разбор ссылок 4PDA: куда они ведут внутри приложения.
+/// Classifies 4PDA links for in-app navigation.
 enum LinkKind {
   topic,
   forum,
@@ -22,10 +22,10 @@ class InternalLink {
   const InternalLink(this.kind, this.id, this.url, {this.topicId = 0});
   final LinkKind kind;
 
-  /// Для [LinkKind.post]: id темы, если он есть в ссылке.
+  /// Topic id for [LinkKind.post], if present in the URL.
   final int topicId;
 
-  /// id темы, раздела, новости, пользователя, вложения; 0 если не применимо.
+  /// Target entity id (topic, forum, news, user, attachment), or 0 if unused.
   final int id;
   final String url;
 }
@@ -57,7 +57,7 @@ const Set<String> _devdbCatalogRoots = {
   'compare',
 };
 
-/// Нормализует относительную или http-ссылку 4PDA к `https://4pda.to/...`.
+/// Normalizes a relative or HTTP 4PDA link to `https://4pda.to/...`.
 String normalizeFourpdaUrl(String url) {
   final u = url.trim().replaceAll('&amp;', '&');
   if (u.startsWith('//')) return 'https:$u';
@@ -67,8 +67,7 @@ String normalizeFourpdaUrl(String url) {
   return u;
 }
 
-/// Определяет, куда ведёт [url] внутри приложения 4PDA.
-/// Ссылки на внешние домены имеют тип [LinkKind.external].
+/// Classifies where [url] points in the app (non-4PDA domains return [LinkKind.external]).
 InternalLink classifyLink(String url) {
   final u = normalizeFourpdaUrl(url);
   final h = _host.firstMatch(u);
@@ -82,8 +81,7 @@ InternalLink classifyLink(String url) {
   final q = uri.queryParameters;
   int? num(String k) => int.tryParse(q[k] ?? '');
 
-  // Разворачиваем служебный редиректор 4PDA `/stat/go?u=...`, чтобы файлы и
-  // внутренние ссылки не открывались как HTML-страница сайта.
+  // Unwrap 4PDA `/stat/go?u=...` redirector links.
   if (uri.path == '/stat/go' && (q['u'] ?? '').isNotEmpty) {
     final target = q['u']!.trim();
     if (target != u) return classifyLink(target);
@@ -150,21 +148,21 @@ InternalLink classifyLink(String url) {
   if (m != null) {
     return InternalLink(LinkKind.news, int.parse(m.group(4)!), u);
   }
-  // Короткая ссылка на новость `https://4pda.to/?p=ID`
+  // Short news URL `https://4pda.to/?p=ID`.
   if ((uri.path.isEmpty || uri.path == '/') && post != null && post > 0) {
     return InternalLink(LinkKind.news, post, u);
   }
   return InternalLink(LinkKind.sitePage, 0, u);
 }
 
-/// Ссылка на профиль на сайте.
+/// User profile URL on the site.
 String userProfileUrl(int memberId) =>
     'https://4pda.to/forum/index.php?showuser=$memberId';
 
-/// Короткая ссылка на новость (сайт сам перенаправляет на полный адрес с датой).
+/// Short news article URL (the site redirects to the full dated path).
 String newsArticleUrl(int id) => 'https://4pda.to/?p=$id';
 
-/// История репутации пользователя.
+/// User reputation history URL.
 String reputationHistoryUrl(int memberId, {int offset = 0}) =>
     offset > 0
         ? 'https://4pda.to/forum/index.php?act=rep&view=history&mid=$memberId&st=$offset'
@@ -173,16 +171,15 @@ String reputationHistoryUrl(int memberId, {int offset = 0}) =>
 const String favoritesUrl = 'https://4pda.to/forum/index.php?act=fav';
 const String mentionsUrl = 'https://4pda.to/forum/index.php?act=mentions';
 
-/// Статьи пользователя на главной странице сайта (работает без Cloudflare).
+/// User's front-page articles URL (accessible without Cloudflare).
 String userSitePostsUrl(int memberId) =>
     'https://4pda.to/pages/posts/$memberId';
 
-/// Комментарии пользователя к новостям сайта (работает без Cloudflare).
+/// User's news comments URL (accessible without Cloudflare).
 String userSiteCommentsUrl(int memberId) =>
     'https://4pda.to/pages/comments/$memberId/';
 
-/// Поиск тем и постов пользователя на сайте (поддерживает и кириллицу через
-/// кодирование windows-1251, как ожидает IPB форума 4PDA).
+/// Site search URLs for a user's topics/posts (windows-1251 encoded for IPB).
 String? userTopicsSearchUrl(String nick) =>
     _searchUrl(nick, 'top', '&result=topics');
 String? userPostsSearchUrl(String nick) => _searchUrl(nick, 'pst', '');

@@ -14,11 +14,10 @@ import 'topic_web.dart'
         parseHtmlFragment,
         siteImageUrl;
 
-/// Чтение страниц и вложений сайта 4pda.to.
+/// Fetches pages and attachments from 4pda.to.
 ///
-/// При передаче [WebSession] куки `member_id` и `pass_hash` отправляются
-/// только на хосты 4PDA. Заголовок User-Agent не подменяется под браузер,
-/// чтобы Cloudflare не включал JS-челлендж.
+/// When [WebSession] is provided, `member_id` and `pass_hash` cookies are sent
+/// only to 4PDA hosts. User-Agent is left unmodified to avoid Cloudflare JS challenges.
 
 class WebSession {
   const WebSession(this.memberId, this.passHash);
@@ -26,8 +25,8 @@ class WebSession {
   final String passHash;
 }
 
-/// Читаемая ошибка при загрузке или разборе страницы 4PDA (без префикса
-/// `Bad state:` от [StateError]).
+/// Human-readable error when loading or parsing a 4PDA page (without
+/// [StateError]'s `Bad state:` prefix).
 class WebSiteException implements Exception {
   const WebSiteException(
     this.message, {
@@ -49,7 +48,7 @@ class WebPage {
   final String html;
   final String finalUrl;
 
-  /// На странице для вошедшего есть ссылка выхода.
+  /// Logged-in pages contain a logout link.
   bool get loggedIn => pageLooksLoggedIn(html);
 }
 
@@ -94,18 +93,16 @@ Uri _normalizeUri(String url) {
   if (u.startsWith('/')) u = 'https://4pda.to$u';
   if (u.startsWith('forum/')) u = 'https://4pda.to/$u';
   if (u.startsWith('index.php')) u = 'https://4pda.to/forum/$u';
-  // Экранируем одиночные `%`, за которыми нет двух hex-цифр, чтобы избежать
-  // FormatException и HTTP 400 Bad Request на сервере.
+  // Escape lone `%` not followed by two hex digits to avoid FormatException / HTTP 400.
   u = u.replaceAllMapped(RegExp(r'%(?![0-9A-Fa-f]{2})'), (_) => '%25');
-  // Кодируем пробелы, кириллицу и спецсимволы, не трогая уже закодированные %XX.
+  // Percent-encode spaces, non-ASCII, and special chars without double-encoding %XX.
   u = u.replaceAllMapped(
     RegExp(r'[\s\[\]{}|\\^<>"`]|[^\x20-\x7E]'),
     (m) => Uri.encodeComponent(m.group(0)!),
   );
   var uri = Uri.parse(u);
   if (isFourpdaHost(uri.host)) {
-    // 4pda.ru нередко заблокирован/недоступен у мобильных операторов —
-    // прозрачно перенаправляем веб-запросы на актуальный домен 4pda.to.
+    // Redirect legacy 4pda.ru requests to 4pda.to (often blocked on mobile networks).
     final lowHost = uri.host.toLowerCase();
     final fixedHost =
         lowHost == '4pda.ru'
@@ -131,14 +128,14 @@ String _sanitizeLocation(String loc) {
   return s;
 }
 
-/// Проверяет, является ли HTML страницей проверки Cloudflare.
+/// Returns true if the HTML is a Cloudflare challenge page.
 bool isCloudflareChallenge(String html) =>
     html.contains('_cf_chl_opt') ||
     html.contains('Enable JavaScript and cookies to continue') ||
     (html.contains('Кто здесь?') && html.contains('Всё в порядке, но'));
 
-/// Извлекает текст ошибки со служебной страницы 4PDA (`html-err-doc-content`)
-/// или заглушки Cloudflare. Возвращает null, если страница не похожа на ошибку.
+/// Extracts error text from a 4PDA error page (`html-err-doc-content`) or
+/// Cloudflare challenge. Returns null if the page is not an error.
 String? extractSiteErrorMessage(String html) {
   if (isCloudflareChallenge(html)) {
     return 'Страница защищена проверкой Cloudflare (HTTP 403).';
@@ -170,8 +167,8 @@ String? extractSiteErrorMessage(String html) {
   return null;
 }
 
-/// Извлекает URL автоматического перенаправления из HTML:
-/// - ссылка `zfp_proceed` (удалённый пост -> ближайший пост в теме),
+/// Extracts an automatic redirect URL from HTML:
+/// - `zfp_proceed` link (deleted post -> nearest post in topic),
 /// - `<meta http-equiv="refresh" content="...; url=...">`.
 String? extractRedirectUrl(String html) {
   final zfp =
@@ -235,15 +232,14 @@ void _resetWebClient() {
   c?.close(force: true);
 }
 
-/// Закрывает общий HTTP-пул (для завершения тестов или очистки ресурсов).
+/// Closes the shared HTTP client pool (for test teardown or cleanup).
 void closeWebHttpPool() => _resetWebClient();
 
-/// Скачать сырые байты со страницы 4PDA с поддержкой редиректов, куки,
-/// переиспользования соединений и повторных попыток при сетевых обрывах.
+/// Fetches raw bytes from 4PDA with redirects, cookies, connection pooling,
+/// and network-error retries.
 ///
-/// Если сайт отклонил куки (`Set-Cookie: pass_hash=deleted` + `302` на тот же
-/// адрес, или `400`/`403` с куками), куки сбрасываются, чтобы публичные
-/// страницы открывались без бесконечного цикла редиректов.
+/// Drops cookies if the site rejects them (`pass_hash=deleted` + 302 loop,
+/// or 400/403 with cookies) so public pages still load.
 Future<
   ({
     int status,
@@ -317,7 +313,7 @@ _fetchRaw(
           uri = next;
           continue;
         }
-        // Если сайт вернул 400/403 с куками, пробуем один раз без куки.
+        // Retry once without cookies on HTTP 400/403.
         if (useCookies && (res.statusCode == 400 || res.statusCode == 403)) {
           useCookies = false;
           continue;
@@ -335,8 +331,8 @@ _fetchRaw(
       rethrow;
     } on Object catch (e) {
       lastError = e;
-      // Сбрасываем общий HTTP-пул при сетевых/TLS-ошибках (часто залипает
-      // keep-alive сокет после сна телефона или переключения Wi-Fi/LTE).
+      // Reset shared HTTP pool on network/TLS errors (stale keep-alive sockets
+      // after device sleep or Wi-Fi/LTE switches).
       _resetWebClient();
       if (attempt < 2) {
         await Future<void>.delayed(
@@ -350,7 +346,7 @@ _fetchRaw(
   throw lastError ?? const HttpException('ошибка загрузки');
 }
 
-/// Скачать HTML-страницу 4PDA. Куки отправляются, только если передан [s].
+/// Fetches an HTML page from 4PDA. Sends cookies only when [s] is provided.
 Future<WebPage> fetchWebPage(
   WebSession? s,
   String url, {
@@ -376,12 +372,11 @@ Future<WebPage> fetchWebPage(
   return WebPage(r.status, decodeWebBody(r.bytes, r.contentType), r.finalUrl);
 }
 
-/// Скачать вложение (картинку или файл) с 4PDA.
+/// Downloads an attachment (image or file) from 4PDA.
 ///
-/// Если сайт отдал промежуточную HTML-страницу скачивания
-/// (`/forum/dl/post/<id>/<name>`), автоматически извлекает прямую ссылку
-/// `index.php?act=attach&id=...&dlsess=...` (или CDN `cs*.4pda.to`) и
-/// скачивает сам файл с передачей прогресса в [onProgress].
+/// If the site returns an intermediate HTML download page (`/forum/dl/post/...`),
+/// automatically resolves the direct `act=attach&...&dlsess=...` (or CDN)
+/// URL and downloads the file, reporting progress via [onProgress].
 Future<DownloadedFile> downloadAttachment(
   WebSession? s,
   String url, {
@@ -419,8 +414,8 @@ Future<DownloadedFile> downloadAttachment(
   );
 }
 
-/// Извлекает прямую ссылку скачивания (`act=attach&...&dlsess=...` или
-/// `cs*.4pda.to/...`) со страницы вложения 4PDA.
+/// Extracts the direct download URL (`act=attach&...&dlsess=...` or
+/// `cs*.4pda.to/...`) from a 4PDA attachment page.
 String? extractDirectAttachUrl(String html) {
   final m =
       RegExp(
@@ -476,8 +471,8 @@ String _extractFilename(String? disposition, String url, String fallback) {
   return 'attachment';
 }
 
-/// Тело ответа по `charset` из Content-Type: utf-8 как есть, иначе (как у
-/// страниц форума) windows-1251.
+/// Decodes response body using `charset` from Content-Type (UTF-8 as-is,
+/// otherwise Windows-1251 like forum pages).
 String decodeWebBody(List<int> bytes, String? contentType) {
   final cs =
       RegExp(
@@ -490,7 +485,7 @@ String decodeWebBody(List<int> bytes, String? contentType) {
   return decodeCp1251(bytes);
 }
 
-/// windows-1251 -> строка (в dart:convert такой кодировки нет).
+/// Decodes Windows-1251 bytes to a String (not built into dart:convert).
 String decodeCp1251(List<int> bytes) {
   final sb = StringBuffer();
   for (final b in bytes) {
@@ -502,7 +497,7 @@ String decodeCp1251(List<int> bytes) {
 const String _cp1251High =
     'ЂЃ‚ѓ„…†‡€‰Љ‹ЊЌЋЏђ‘’“”•–—\uFFFD™љ›њќћџ\u00A0ЎўЈ¤Ґ¦§Ё©Є«¬\u00AD®Ї°±Ііґµ¶·ё№є»јЅѕїАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюя';
 
-// ------------------------------------------------------------------ профиль
+// ------------------------------------------------------------------ profile
 
 class WebDevice {
   const WebDevice(this.name, this.url, this.note);
@@ -526,7 +521,7 @@ class WebContact {
   final String label, url;
 }
 
-/// Профиль со страницы `index.php?showuser=ID`.
+/// User profile parsed from `index.php?showuser=ID`.
 class WebProfile {
   const WebProfile({
     required this.nick,
@@ -559,11 +554,11 @@ class WebProfile {
   final List<WebContact> contacts;
   final String about;
 
-  /// Блок «О себе» в виде дерева [BbNode] с кликабельными ссылками, спойлерами и BBCode.
+  /// "About me" section as a [BbNode] tree with links, spoilers, and BBCode.
   final List<BbNode> aboutNodes;
   final List<WebAward> awards;
 
-  /// Разбор HTML страницы профиля. Возвращает null, если это не профиль.
+  /// Parses a profile HTML page. Returns null if not a profile page.
   static WebProfile? parse(String html) {
     final nickM = RegExp(r'<h1>(.*?)</h1>', dotAll: true).firstMatch(html);
     if (nickM == null || !html.contains('user-box')) return null;
@@ -608,7 +603,7 @@ class WebProfile {
       ).allMatches(devList)) {
         final name = t(m.group(2));
         final url = _abs4pdaUrl(_unescape(m.group(1)!));
-        // Пропускаем пустые заглушки `<a href="https://4pda.to/devdb/"></a>`.
+        // Skip empty placeholder links like `<a href="https://4pda.to/devdb/"></a>`.
         if (name.isEmpty) continue;
         devices.add(WebDevice(name, url, t(m.group(3))));
       }
@@ -717,7 +712,7 @@ class WebProfile {
   }
 }
 
-// --------------------------------------------------- редактирование профиля
+// --------------------------------------------------- profile editing
 
 enum ProfileFieldKind { text, password, multiline, select, checkbox }
 
@@ -743,7 +738,7 @@ class ProfileFormField {
   final bool checked;
 }
 
-/// Форма редактирования профиля, подписи или смены пароля из `act=UserCP`.
+/// Profile, signature, or password edit form from `act=UserCP`.
 class ProfileEditForm {
   const ProfileEditForm({
     required this.code,
@@ -757,8 +752,8 @@ class ProfileEditForm {
   final Map<String, String> hiddenFields;
   final List<ProfileFormField> fields;
 
-  /// Ключ набора полей для обнаружения дублирующихся форм (например, если
-  /// `CODE=22` перенаправил на ту же страницу, что и `CODE=01`).
+  /// Field-name signature used to detect duplicate forms (e.g. when
+  /// `CODE=22` redirects to the same page as `CODE=01`).
   String get fieldSignature => fields.map((f) => f.name).join(',');
 
   static String? _attr(String attrs, String name) {
@@ -770,8 +765,8 @@ class ProfileEditForm {
     return _unescape(m.group(1) ?? m.group(2) ?? m.group(3) ?? '');
   }
 
-  /// Ищет подпись поля перед позицией [pos] в HTML формы (работает и с
-  /// вложенными IPB-таблицами `<td>`, и с `<dl><dt>`, и с `<ul><li><span class="title">`).
+  /// Finds the label preceding [pos] in the form HTML (handles nested IPB
+  /// `<td>` tables, `<dl><dt>`, and `<ul><li><span class="title">`).
   static String _labelBefore(
     String formHtml,
     int pos,
@@ -786,7 +781,7 @@ class ProfileEditForm {
     final start = (pos - 900).clamp(0, pos);
     final before = formHtml.substring(start, pos);
 
-    // 1. Последний `<label>...</label>` или `<span class="title">...</span>` или `<dt>...</dt>`
+    // 1. Last `<label>`, `<dt>`, or `<span class="title">`.
     final explicit =
         RegExp(
           r'<(?:label|dt)\b[^>]*>(.*?)</(?:label|dt)>|<span\b[^>]*class=["\x27][^"\x27]*title[^"\x27]*["\x27][^>]*>(.*?)</span>',
@@ -795,7 +790,7 @@ class ProfileEditForm {
         ).allMatches(before).toList();
     if (explicit.isNotEmpty) {
       final last = explicit.last;
-      // Только если между подписью и нашим полем нет другого input/select/textarea
+      // Only accept if no other input/select/textarea appears in between.
       final between = before.substring(last.end);
       if (!RegExp(
         r'<(?:input|select|textarea)\b',
@@ -807,7 +802,7 @@ class ProfileEditForm {
       }
     }
 
-    // 2. Предыдущая ячейка таблицы `<td>Подпись</td><td><input ...>`
+    // 2. Preceding table cell `<td>Label</td><td><input ...>`.
     final tdMatches =
         RegExp(
           r'<td\b[^>]*>(.*?)</td>',
@@ -849,13 +844,13 @@ class ProfileEditForm {
   static ProfileEditForm? parse(String html, {required String code}) {
     final forms = parseAll(html, code: code);
     if (forms.isEmpty) return null;
-    // Предпочитаем форму с наибольшим числом редактируемых полей (а не форму поиска/блокнота).
+    // Prefer the form with the most editable fields (skipping search/notes forms).
     forms.sort((a, b) => b.fields.length.compareTo(a.fields.length));
     return forms.first;
   }
 
-  /// Разбирает все POST-формы `UserCP` на странице (независимо от вложенности
-  /// таблиц `<table>`, списков `<ul>` или `<div>`).
+  /// Parses all `UserCP` POST forms on the page regardless of layout
+  /// (`<table>`, `<ul>`, or `<div>`).
   static List<ProfileEditForm> parseAll(String html, {required String code}) {
     final out = <ProfileEditForm>[];
     for (final fm in RegExp(
@@ -907,7 +902,7 @@ class ProfileEditForm {
       final radioLabels = <String, String>{};
       final radioOrder = <String>[];
 
-      // Обходим ВСЕ контролы формы в точном порядке документа!
+      // Walk all form controls in exact document order.
       final controlRe = RegExp(
         r'<textarea\b([^>]*)>(.*?)</textarea>|<select\b([^>]*)>(.*?)</select>|<input\b([^>]*)>',
         dotAll: true,
@@ -1099,8 +1094,8 @@ class ProfileEditForm {
   }
 }
 
-/// Набор форм редактирования профиля (личные данные + опционально отдельная
-/// подпись + смена пароля). Дублирующиеся формы автоматически отбрасываются.
+/// Bundle of profile edit forms (personal info, optional separate signature,
+/// and password). Duplicate forms are deduplicated automatically.
 class UserProfileForms {
   const UserProfileForms({
     this.personalInfo,
@@ -1151,8 +1146,8 @@ String _friendlyProfileLabel(String name, String rowLabel) {
   return name;
 }
 
-/// Загрузить форму редактирования профиля (`code: '01'` — личные данные,
-/// `code: '22'` — подпись, `code: '28'` — смена пароля).
+/// Fetches a profile edit form (`code: '01'` personal info,
+/// `'22'` signature, `'28'` password).
 Future<ProfileEditForm> fetchUserCpForm(
   WebSession s, {
   String code = '01',
@@ -1181,8 +1176,8 @@ Future<ProfileEditForm> fetchUserCpForm(
   return form;
 }
 
-/// Загрузить объединённый набор форм редактирования профиля (личные данные,
-/// подпись — только если она отличается от личных данных, и смена пароля).
+/// Fetches all profile edit forms (personal info, distinct signature if any,
+/// and password change).
 Future<UserProfileForms> fetchUserProfileForms(WebSession s) async {
   Future<List<ProfileEditForm>> load(String code) async {
     try {
@@ -1231,7 +1226,7 @@ Future<UserProfileForms> fetchUserProfileForms(WebSession s) async {
   return bundle;
 }
 
-/// Сохранить изменения профиля (`act=UserCP`) на сервере 4PDA в Windows-1251.
+/// Submits profile changes (`act=UserCP`) encoded as Windows-1251.
 Future<void> submitUserCpForm(
   WebSession s,
   ProfileEditForm form,
@@ -1300,7 +1295,7 @@ Future<void> submitUserCpForm(
   }
 }
 
-// ---------------------------------------------------------------- репутация
+// ---------------------------------------------------------------- reputation
 
 class WebReputationEntry {
   const WebReputationEntry({
@@ -1342,15 +1337,15 @@ class WebReputationPage {
   int get page => offset ~/ pageSize + 1;
   bool get hasNext => page < totalPages;
 
-  /// Общее количество плюсов (из заголовка `[+N/-M]` или по записям страницы).
+  /// Total upvotes (from `[+N/-M]` header or current page entries).
   int get positiveCount =>
       positiveTotal ?? entries.where((e) => e.isPositive == true).length;
 
-  /// Общее количество минусов (из заголовка `[+N/-M]` или по записям страницы).
+  /// Total downvotes (from `[+N/-M]` header or current page entries).
   int get negativeCount =>
       negativeTotal ?? entries.where((e) => e.isPositive == false).length;
 
-  /// Разбор страницы `index.php?act=rep&view=history&mid=ID`.
+  /// Parses `index.php?act=rep&view=history&mid=ID`.
   static WebReputationPage? parse(
     String html, {
     int offset = 0,
@@ -1377,7 +1372,7 @@ class WebReputationPage {
               '',
         ).replaceAll(RegExp(r'\s*-\s*4PDA\s*$'), '').trim();
 
-    // Итоги плюсов/минусов в заголовке таблицы: `[+6157/-20]`
+    // Upvote/downvote totals in the table header: `[+6157/-20]`.
     final totalsM = RegExp(r'\[\s*\+(\d+)\s*/\s*-(\d+)\s*\]').firstMatch(html);
     final positiveTotal = int.tryParse(totalsM?.group(1) ?? '');
     final negativeTotal = int.tryParse(totalsM?.group(2) ?? '');
@@ -1507,8 +1502,8 @@ Future<WebReputationPage> fetchReputationPage(
   return parsed;
 }
 
-/// Поиск только плюсов (`positive: true`) или только минусов (`positive: false`)
-/// по нескольким страницам истории репутации (4PDA не фильтрует +/- на сервере).
+/// Scans multiple reputation history pages for only upvotes (`positive: true`)
+/// or downvotes (`positive: false`), as 4PDA lacks server-side +/- filtering.
 Future<WebReputationPage> fetchReputationFiltered(
   WebSession? s,
   int memberId, {
@@ -1571,8 +1566,8 @@ Future<WebReputationPage> fetchReputationFiltered(
   );
 }
 
-/// Поднять ([positive] = true) или понизить ([positive] = false) репутацию
-/// пользователя [memberId] (опционально за конкретный пост [postId]).
+/// Upvotes ([positive] = true) or downvotes ([positive] = false) reputation
+/// for [memberId], optionally tied to [postId].
 Future<String> voteReputation({
   required WebSession session,
   required int memberId,
@@ -1596,8 +1591,8 @@ Future<String> voteReputation({
   final voteType = positive ? 'add' : 'minus';
   final postQuery = (postId != null && postId > 0) ? '&p=$postId' : '';
 
-  // 1. Загружаем окно голосования (`view=win_add|win_minus`), чтобы проверить
-  // права и получить скрытые поля формы (`auth_key` и т. д.).
+  // 1. Load vote popup (`view=win_add|win_minus`) to verify permissions
+  // and extract hidden fields (`auth_key`, etc.).
   final winUrl =
       'https://4pda.to/forum/index.php?act=rep&view=$winType&mid=$memberId$postQuery';
   var winPage = await fetchWebPage(session, winUrl, timeout: timeout);
@@ -1686,7 +1681,7 @@ Future<String> voteReputation({
       req.write(payload);
       res = await req.close().timeout(timeout);
     } else {
-      // 2. Прямой AJAX-запрос 4PDA: `act=rep&type=add|minus&mid=ID&p=PID&message=...`
+      // 2. Direct 4PDA AJAX request: `act=rep&type=add|minus&mid=ID&p=PID&message=...`
       final directUrl =
           'https://4pda.to/forum/index.php?act=rep&type=$voteType&mid=$memberId$postQuery&message=${encodeFormCp1251(msg)}&xhr=1';
       final req = await client.getUrl(Uri.parse(directUrl)).timeout(timeout);
@@ -1807,8 +1802,8 @@ class DevDbArticleItem {
   final String title, url, updated, description;
 }
 
-/// Карточка устройства со страницы `https://4pda.to/devdb/<slug>`, включая
-/// вкладки: характеристики, фотогалерея, отзывы, обсуждения, прошивки и публикации.
+/// Device card from `https://4pda.to/devdb/<slug>`, including specs,
+/// gallery, reviews, discussions, firmware, and publications.
 class WebDevDbDevice {
   const WebDevDbDevice({
     required this.name,
@@ -1974,7 +1969,7 @@ class WebDevDbDevice {
         ).firstMatch(html)?.group(1) ??
         '';
 
-    // Фотогалерея устройства
+    // Device photo gallery.
     final gallery = <DevDbPhoto>[];
     final seenPhotos = <String>{};
     for (final gm in RegExp(
@@ -2011,7 +2006,7 @@ class WebDevDbDevice {
       if (rows.isNotEmpty) sections.add(DevDbSection(title, rows));
     }
 
-    // Если подробных секций нет, забираем краткий список характеристик.
+    // Fallback to flat spec rows when no titled sections exist.
     if (sections.isEmpty) {
       final rows = <DevDbSpecRow>[];
       for (final r in RegExp(
@@ -2025,7 +2020,7 @@ class WebDevDbDevice {
       if (rows.isNotEmpty) sections.add(DevDbSection('Характеристики', rows));
     }
 
-    // Вкладка «Отзывы» (`#comments`): сводка оценок + сами отзывы
+    // "Reviews" tab (`#comments`): rating summary and user reviews.
     final commentsSlice = _tabSlice(html, 'comments');
     final summaryUl = RegExp(
       r'<ul class="reviews-list">(.*?)</ul>',
@@ -2123,7 +2118,7 @@ class WebDevDbDevice {
       }
     }
 
-    // Вкладки «Обсуждения», «Прошивки», «Публикации»
+    // "Discussions", "Firmware", and "Publications" tabs.
     final discussions = _parseArticleList(_tabSlice(html, 'discussions'));
     final firmware = _parseArticleList(_tabSlice(html, 'firmware'));
     final publications = _parseArticleList(_tabSlice(html, 'reviews'));
@@ -2196,7 +2191,7 @@ Future<WebDevDbDevice> fetchDevDbDevice(WebSession? s, String url) async {
   return dev;
 }
 
-// -------------------------------------------------- избранное и упоминания
+// -------------------------------------------------- favorites and mentions
 
 class WebFavoriteItem {
   const WebFavoriteItem({
@@ -2216,14 +2211,14 @@ class WebFavoriteItem {
   final bool unread, pinned, isForum;
 }
 
-/// Глобальное объявление форума (из блока `<div class="globalmesscontent">`).
+/// Global forum announcement from `<div class="globalmesscontent">`.
 class SiteAnnouncement {
   const SiteAnnouncement(this.title, this.url);
   final String title, url;
 }
 
-/// Находит индекс конца сбалансированного `<div>...</div>`, начиная с [openEnd]
-/// (позиции сразу после открывающего тега `<div ...>`).
+/// Finds the end index of a balanced `<div>...</div>` starting at [openEnd]
+/// (immediately after the opening `<div ...>` tag).
 int _findBalancedDivEnd(String html, int openEnd) {
   var depth = 1;
   for (final m in RegExp(
@@ -2248,8 +2243,8 @@ String _stripBalancedDivs(String html, RegExp openTag) {
   return sb.toString();
 }
 
-/// Извлекает глобальные объявления сайта из шапки страницы 4PDA, чтобы
-/// показывать их отдельно и не смешивать с темами пользователя / избранным.
+/// Extracts global site announcements from the header so they stay separate
+/// from user topics and favorites.
 List<SiteAnnouncement> extractGlobalAnnouncements(String html) {
   final out = <SiteAnnouncement>[];
   final seen = <String>{};
@@ -2273,8 +2268,8 @@ List<SiteAnnouncement> extractGlobalAnnouncements(String html) {
   return out;
 }
 
-/// Вырезает шапку сайта, глобальные объявления (`globalmesscontent`, `go_1`)
-/// и подвал, оставляя только основное содержимое страницы.
+/// Strips site header, global announcements (`globalmesscontent`, `go_1`),
+/// and footer, leaving main page content.
 String stripPageChrome(String html) {
   var body = html;
   final navIdx = body.indexOf('<div id="navstrip"');
@@ -2282,7 +2277,7 @@ String stripPageChrome(String html) {
     final navEnd = body.indexOf('</div>', navIdx);
     if (navEnd > navIdx) body = body.substring(navEnd + 6);
   }
-  // Убираем глобальные объявления с учётом вложенных <div>.
+  // Remove global announcements while respecting nested <div> tags.
   body = _stripBalancedDivs(
     body,
     RegExp(r'<div\b[^>]*\bid="go_\d+"[^>]*>', caseSensitive: false),
@@ -2311,14 +2306,14 @@ class WebFavoritesPage {
   final bool loggedIn;
   final bool hasMore;
 
-  /// Разбор `https://4pda.to/forum/index.php?act=fav`.
+  /// Parses `https://4pda.to/forum/index.php?act=fav`.
   static WebFavoritesPage parse(String html) {
     final content = stripPageChrome(html);
     final items = <WebFavoriteItem>[];
     final seenTopics = <int>{};
     final seenForums = <int>{};
 
-    // Вариант 1: строки избранного с `data-item-fid` (актуальная разметка 4PDA).
+    // Variant 1: favorite rows with `data-item-fid` (current 4PDA layout).
     final favBlocks =
         RegExp(
           r'<(?:tr|div|li)[^>]+data-item-fid="(\d+)"[^>]*>(.*?)</(?:tr|div|li)>',
@@ -2336,7 +2331,7 @@ class WebFavoritesPage {
       }
     }
 
-    // Вариант 2: табличные строки `<tr>` с `showtopic=` / `showforum=`.
+    // Variant 2: table rows `<tr>` containing `showtopic=` / `showforum=`.
     if (items.isEmpty) {
       for (final row in RegExp(
         r'<tr\b[^>]*>(.*?)</tr>',
@@ -2356,7 +2351,7 @@ class WebFavoritesPage {
       }
     }
 
-    // Вариант 3: прямые ссылки `showtopic=ID` внутри очищенного контента.
+    // Variant 3: direct `showtopic=ID` links within stripped content.
     if (items.isEmpty) {
       for (final m in RegExp(
         r'<a[^>]+href="([^"]*showtopic=(\d+)[^"]*)"[^>]*>(.*?)</a>',
@@ -2524,7 +2519,7 @@ class WebMentionsPage {
   final List<WebMentionItem> items;
   final bool loggedIn;
 
-  /// Разбор `https://4pda.to/forum/index.php?act=mentions`.
+  /// Parses `https://4pda.to/forum/index.php?act=mentions`.
   static WebMentionsPage parse(String html) {
     final content = stripPageChrome(html);
     final items = <WebMentionItem>[];
@@ -2619,7 +2614,7 @@ Future<WebMentionsPage> fetchWebMentions(WebSession s, {int offset = 0}) async {
   return WebMentionsPage.parse(page.html);
 }
 
-// -------------------------------------------------- поиск и общие страницы
+// -------------------------------------------------- search and generic pages
 
 class WebSearchHit {
   const WebSearchHit({
@@ -2646,7 +2641,7 @@ class WebSearchPageData {
   final String title;
   final List<WebSearchHit> hits;
 
-  /// Глобальные объявления сайта вынесены отдельно и никогда не попадают в [hits].
+  /// Global site announcements, kept separate from [hits].
   final List<SiteAnnouncement> announcements;
   final String? prevUrl, nextUrl;
 
@@ -2664,7 +2659,7 @@ class WebSearchPageData {
     final hits = <WebSearchHit>[];
     final seen = <String>{};
 
-    // Пагинация (для страниц поиска форума и `/pages/posts|comments/`).
+    // Pagination (for forum search and `/pages/posts|comments/`).
     String? nextUrl;
     String? prevUrl;
     final nextM =
@@ -2697,7 +2692,7 @@ class WebSearchPageData {
         ).firstMatch(html);
     if (prevM != null) prevUrl = _abs4pdaUrl(_unescape(prevM.group(1)!));
 
-    // 0a. Комментарии пользователя на сайте (`/pages/comments/<id>/`).
+    // 0a. User site comments (`/pages/comments/<id>/`).
     if (content.contains('class="comment-list')) {
       for (final m in RegExp(
         r'<div\b[^>]*\bid="comment-(\d+)"[^>]*>',
@@ -2746,7 +2741,7 @@ class WebSearchPageData {
       }
     }
 
-    // 0b. Статьи/посты пользователя на сайте (`/pages/posts/<id>`).
+    // 0b. User site articles/posts (`/pages/posts/<id>`).
     if (hits.isEmpty && content.contains('schema.org/Article')) {
       for (final art in RegExp(
         r'<article\b[^>]*schema\.org/Article[^>]*>(.*?)</article>',
@@ -2787,7 +2782,7 @@ class WebSearchPageData {
       }
     }
 
-    // 1. Посты в выдаче поиска форума (`data-post="ID"` или `borderwrap` с `post_body`/`postcolor`).
+    // 1. Forum search post hits (`data-post="ID"` or `borderwrap` with `post_body`/`postcolor`).
     if (hits.isEmpty) {
       final starts =
           RegExp(
@@ -2800,7 +2795,7 @@ class WebSearchPageData {
             i + 1 < starts.length ? starts[i + 1].start : content.length;
         final chunk = content.substring(starts[i].start, end);
 
-        // Ищем ссылку на тему/пост (из заголовка блока, а не из тела поста).
+        // Find topic/post link in the block header rather than post body.
         final bodyOpen =
             RegExp(
               r'<div\b[^>]*class="post_body[^"]*"[^>]*>',
@@ -2826,7 +2821,7 @@ class WebSearchPageData {
             ).firstMatch(chunk);
         if (postLinkM == null) continue;
         var url = _abs4pdaUrl(_unescape(postLinkM.group(1)!));
-        // Если в ссылке нет findpost, но известен pid — формируем точную ссылку на пост.
+        // Build an exact post URL when findpost is missing but pid is known.
         if (!url.contains('findpost') && pid.isNotEmpty) {
           final tidM = RegExp(r'showtopic=(\d+)').firstMatch(url);
           if (tidM != null) {
@@ -2836,7 +2831,7 @@ class WebSearchPageData {
         }
         var postTitle =
             _text(postLinkM.group(2)!).replaceAll(RegExp(r'\s+'), ' ').trim();
-        // Если ссылка на пост имела текст вроде `#123` или `Перейти`, берём название темы из заголовка.
+        // Fall back to the topic title if the post link text is `#123` or similar.
         if (postTitle.length < 3 ||
             postTitle.startsWith('#') ||
             RegExp(r'^\d+$').hasMatch(postTitle)) {
@@ -2892,7 +2887,7 @@ class WebSearchPageData {
       }
     }
 
-    // 1b. Посты в классической IPB-выдаче поиска (`<div class="borderwrap">` + `postcolor`).
+    // 1b. Classic IPB post search results (`<div class="borderwrap">` + `postcolor`).
     if (hits.isEmpty && content.contains('class="postcolor')) {
       for (final m in RegExp(
         r'<div\b[^>]*class="borderwrap[^"]*"[^>]*>',
@@ -2958,7 +2953,7 @@ class WebSearchPageData {
       }
     }
 
-    // 2. Темы в таблице результатов поиска (`<tr>` внутри очищенного контента).
+    // 2. Topics in search result table (`<tr>` inside stripped content).
     if (hits.isEmpty) {
       for (final row in RegExp(
         r'<tr\b[^>]*>(.*?)</tr>',
@@ -2998,7 +2993,7 @@ class WebSearchPageData {
       }
     }
 
-    // 3. Fallback: ссылки на темы/посты внутри очищенного контента (без шапки и объявлений).
+    // 3. Fallback: topic/post links in stripped content (excluding header/announcements).
     if (hits.isEmpty) {
       for (final m in RegExp(
         r'<a[^>]+href="([^"]*(?:showtopic=\d+|act=findpost)[^"]*)"[^>]*>(.*?)</a>',
@@ -3060,8 +3055,8 @@ Future<WebSearchPageData> fetchWebSearch(WebSession? s, String url) async {
   return WebSearchPageData.parse(page.html);
 }
 
-/// Произвольная страница сайта 4PDA (правила, объявления и т. п.),
-/// преобразованная в дерево [BbNode] для показа внутри приложения.
+/// Arbitrary 4PDA site page (rules, announcements, etc.) converted to
+/// a [BbNode] tree for in-app rendering.
 class WebGenericPage {
   const WebGenericPage({
     required this.title,
@@ -3116,7 +3111,7 @@ Future<WebGenericPage> fetchGenericSitePage(WebSession? s, String url) async {
   return WebGenericPage.parse(page.html, page.finalUrl);
 }
 
-// ------------------------------------------------------------------ утилиты
+// ------------------------------------------------------------------ helpers
 
 String _abs4pdaUrl(String u) {
   final t = u.trim();
@@ -3133,7 +3128,7 @@ String _awardUrl(String anchor) {
   return _abs4pdaUrl(_unescape(h));
 }
 
-/// Пары «заголовок: значение» из `<span class="title">..</span><div class="area">..</div>`.
+/// Key-value pairs from `<span class="title">..</span><div class="area">..</div>`.
 Map<String, String> _pairs(String html) {
   final out = <String, String>{};
   for (final m in RegExp(

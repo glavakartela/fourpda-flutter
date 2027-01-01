@@ -1,7 +1,6 @@
-// Дымовые и виджет-тесты приложения.
+// Smoke and widget tests.
 //
-// Чтобы тесты никогда не трогали реальный сохранённый вход пользователя,
-// запускайте их с пустым конфигом:
+// Run with an empty config so tests never touch a real saved login:
 //   XDG_CONFIG_HOME=$(mktemp -d) flutter test
 
 import 'dart:async';
@@ -60,10 +59,10 @@ void main() {
     (tester) async {
       await tester.pumpWidget(const FourpdaApp());
 
-      // сначала индикатор автовхода
+      // initial auto-login spinner
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
-      // чтение файла настроек идёт вне fake-async, ждём его по-настоящему
+      // config file read runs outside fake-async; wait in real time
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 300)),
       );
@@ -185,7 +184,7 @@ void main() {
 
     expect(find.text('rom.zip (200.0 КБ)'), findsOneWidget);
     expect(find.byType(ActionChip), findsOneWidget);
-    // Кнопка открытия профиля собеседника в QMS присутствует (contactId == 11)
+    // QMS peer profile button is present (contactId == 11)
     expect(find.byIcon(Icons.person_outline), findsOneWidget);
   });
 
@@ -307,7 +306,7 @@ void main() {
       );
       var active = 0;
 
-      // Проверяем в reduced-motion режиме, чтобы не оставалось бесконечных анимаций
+      // Test under reduced motion to avoid infinite animations
       await tester.pumpWidget(
         MediaQuery(
           data: const MediaQueryData(
@@ -511,7 +510,7 @@ void main() {
       }
       expect(maxWidth, greaterThan(1.12));
 
-      // Доводим до полного успокоения
+      // Step until fully settled
       for (var i = 0; i < 400 && !thumb.isSettled; i++) {
         thumb.step(1.0 / 120.0);
       }
@@ -519,7 +518,7 @@ void main() {
       expect(thumb.left, closeTo(3.0, 0.01));
       expect(thumb.right, closeTo(4.0, 0.01));
 
-      // Перетаскивание и резиновый упор за границей
+      // Drag with rubber-band resistance past boundary
       thumb.drag(-1.5);
       for (var i = 0; i < 40; i++) {
         thumb.step(1.0 / 120.0);
@@ -568,7 +567,7 @@ void main() {
       expect(find.text('Код Live'), findsOneWidget);
       expect(find.text('Интеракции'), findsOneWidget);
 
-      // Переходим во вкладку «Код Live» и применяем шаблон Liquid Glass
+      // Switch to Live Code tab and apply Liquid Glass preset
       await tester.tap(find.text('Код Live'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Шаблон Liquid Glass'));
@@ -578,7 +577,7 @@ void main() {
         ThemeEffect.liquidGlass,
       );
 
-      // Переходим во вкладку «Интеракции» и проверяем переключение реакции
+      // Switch to Interactions tab and verify feedback toggle
       await tester.tap(find.text('Интеракции'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Притягивать'));
@@ -628,12 +627,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Проверяем, что в Liquid Glass режиме реально используются стеклянные контролы
+      // Verify Liquid Glass mode renders actual glass controls
       expect(find.byType(GlassSwitch), findsAtLeastNWidgets(1));
       expect(find.byType(GlassSegmentedControl), findsAtLeastNWidgets(1));
       expect(find.byType(GlassContainer), findsAtLeastNWidgets(1));
 
-      // Прокручиваем до ползунка масштаба и переключателей кнопок дока
+      // Scroll to scale slider and dock button toggles
       await tester.scrollUntilVisible(find.byType(GlassSlider), 250);
       await tester.pumpAndSettle();
       expect(find.byType(GlassSlider), findsOneWidget);

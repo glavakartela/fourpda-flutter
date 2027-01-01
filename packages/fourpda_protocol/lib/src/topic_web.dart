@@ -5,11 +5,10 @@ import 'cp1251.dart';
 import 'smileys.dart';
 import 'web.dart';
 
-/// Чтение тем через сайт: страница `showtopic=ID&st=OFFSET` -> посты.
+/// Topic reading via website: `showtopic=ID&st=OFFSET` -> posts.
 ///
-/// Посты на сайте приходят уже готовым HTML (а не BBCode), поэтому HTML
-/// переводится в то же дерево [BbNode], что и BBCode, и рисуется тем же
-/// виджетом. Разметка сверена с реальными страницами (см. `test/fixtures`).
+/// Website posts arrive as rendered HTML, which is converted to the same
+/// [BbNode] tree as BBCode. Markup verified against `test/fixtures`.
 
 // ------------------------------------------------------------------- HTML
 
@@ -62,8 +61,8 @@ final RegExp _attrRe = RegExp(
   r'>]+)))?',
 );
 
-/// Терпимый разбор фрагмента HTML: незакрытые теги закрываются, лишние
-/// закрывающие игнорируются, `script` и `style` вырезаются.
+/// Lenient HTML fragment parser: closes unclosed tags, ignores stray
+/// closing tags, and strips `script` and `style` elements.
 List<HtmlNode> parseHtmlFragment(String html) {
   final root = HtmlEl('#root', {});
   final stack = <HtmlEl>[root];
@@ -101,7 +100,7 @@ List<HtmlNode> parseHtmlFragment(String html) {
     final selfClosed = tok.endsWith('/>');
     if (!_voidTags.contains(lower) && !selfClosed) stack.add(el);
   }
-  // script и style: содержимое не нужно
+  // Strip script and style elements.
   void strip(HtmlEl e) {
     e.children.removeWhere(
       (c) => c is HtmlEl && (c.name == 'script' || c.name == 'style'),
@@ -146,7 +145,7 @@ const Map<String, String> _entities = {
   'check': '✓',
 };
 
-/// Подстановка HTML-сущностей (именованных и числовых).
+/// Decodes named and numeric HTML entities.
 String htmlUnescape(String s) {
   if (!s.contains('&')) return s;
   return s.replaceAllMapped(RegExp(r'&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);'), (m) {
@@ -163,7 +162,7 @@ String htmlUnescape(String s) {
   });
 }
 
-/// Весь текст внутри (без тегов); `<br>` даёт перевод строки.
+/// Extracts plain text without tags, converting `<br>` to newlines.
 String htmlPlainText(List<HtmlNode> nodes) {
   final sb = StringBuffer();
   void walk(List<HtmlNode> l) {
@@ -187,9 +186,9 @@ String htmlPlainText(List<HtmlNode> nodes) {
 
 // ------------------------------------------------------- HTML -> BbNode
 
-/// Адрес из `href`/`src`: `//host/..` и `/path` приводятся к https://4pda.to,
-/// устаревший домен `4pda.ru` переписывается на `4pda.to`, а `http://` на
-/// хостах 4PDA обновляется до `https://` (на Android 9+ cleartext запрещён).
+/// Resolves a `href`/`src` URL: expands `//host/...` and `/path` to
+/// https://4pda.to, rewrites `4pda.ru` to `4pda.to`, and upgrades `http://`
+/// on 4PDA hosts to `https://` (cleartext is blocked on Android 9+).
 String? resolveSiteUrl(String? raw) {
   var u = (raw ?? '').trim();
   if (u.isEmpty || u.startsWith('#')) return null;
@@ -212,16 +211,16 @@ final RegExp _shortImage = RegExp(
   caseSensitive: false,
 );
 
-/// Относительный путь аватара из атрибута `data-av="01/2397201-22612756.png"`.
+/// Relative avatar path from `data-av="01/2397201-22612756.png"`.
 final RegExp _relativeAvatarPath = RegExp(
   r'^\d{1,3}/[A-Za-z0-9_.-]+\.(?:jpe?g|png|gif|webp|bmp)$',
   caseSensitive: false,
 );
 
-/// Это «короткое имя файла» из протокола (`3fSV63z0...jpg`) без адреса.
+/// Returns true for protocol short filenames (`3fSV63z0...jpg`) without a URL.
 bool isShortImageName(String s) => _shortImage.hasMatch(s.trim());
 
-/// Известный URL стандартной пустой аватарки 4PDA (серая пешка).
+/// Known URLs for the default blank 4PDA avatar (grey pawn).
 bool isBlankAvatarUrl(String url) {
   final low = url.toLowerCase();
   return low.contains('as6yrkvipllhbyviyz0bfq8zbbvbad9wy') ||
@@ -231,8 +230,8 @@ bool isBlankAvatarUrl(String url) {
       low.contains('p_offline');
 }
 
-/// Кодирует строку в `application/x-www-form-urlencoded` в кодировке
-/// Windows-1251 (как ожидает форум IPB на 4PDA).
+/// Encodes a string as `application/x-www-form-urlencoded` in Windows-1251
+/// (as expected by the 4PDA IPB forum).
 String encodeFormCp1251(String s) {
   final sb = StringBuffer();
   for (final r in s.runes) {
@@ -254,7 +253,7 @@ String encodeFormCp1251(String s) {
         final b = 0x80 + idx;
         sb.write('%${b.toRadixString(16).toUpperCase().padLeft(2, '0')}');
       } else {
-        // Не-cp1251 символы (эмодзи и т. п.) кодируем как HTML-сущность `&#NNNN;`.
+        // Encode non-CP1251 characters (e.g. emoji) as HTML entities `&#NNNN;`.
         final ent = '&#$r;';
         for (final c in ent.codeUnits) {
           sb.write('%${c.toRadixString(16).toUpperCase().padLeft(2, '0')}');
@@ -265,8 +264,8 @@ String encodeFormCp1251(String s) {
   return sb.toString();
 }
 
-/// Адрес картинки: протокол отдаёт только имя файла (`https://4pda.to/s/<имя>`),
-/// а `data-av` в постах — относительный путь (`https://4pda.to/static/forum/uploads/<путь>`).
+/// Resolves an image URL: protocol short names -> `https://4pda.to/s/<name>`,
+/// post `data-av` paths -> `https://4pda.to/static/forum/uploads/<path>`.
 String? siteImageUrl(String? raw) {
   final u = (raw ?? '').trim();
   if (u.isEmpty) return null;
@@ -277,7 +276,7 @@ String? siteImageUrl(String? raw) {
   return resolveSiteUrl(u);
 }
 
-/// pt -> размер BBCode 1..7 (8/10/12/14/18/24/36 pt, как в IPB).
+/// Maps CSS pt/px font size to IPB BBCode size 1..7 (8/10/12/14/18/24/36 pt).
 int _sizeFromCss(String v) {
   final m = RegExp(r'([\d.]+)\s*(pt|px)?').firstMatch(v);
   if (m == null) return 3;
@@ -292,7 +291,7 @@ int _sizeFromCss(String v) {
   return 7;
 }
 
-/// HTML поста в дерево [BbNode] (то же, что даёт `parseBbcode`).
+/// Converts post HTML to a [BbNode] tree (matching `parseBbcode`).
 List<BbNode> htmlToBb(List<HtmlNode> nodes) {
   final out = _convertList(nodes);
   return _normalize(out, top: true);
@@ -421,7 +420,7 @@ List<BbNode> _convertEl(HtmlEl e) {
   }
 }
 
-/// Табличная обёртка вложений (`table > tr > td`) не нужна: остаётся содержимое.
+/// Strips attachment wrapper tables (`table > tr > td`), keeping inner content.
 List<BbNode> _unwrapTable(List<BbNode> nodes) {
   final out = <BbNode>[];
   for (final n in nodes) {
@@ -470,7 +469,7 @@ List<BbNode> _anchor(HtmlEl e, List<BbNode> kids) {
   final href = resolveSiteUrl(e.attrs['href']);
   if (href == null) return kids;
 
-  // Значок snapback (`<a href="...findpost&pid=ID"><img alt="*"></a>`) -> кликабельный `[snapback]`.
+  // Snapback icon (`<a href="...findpost&pid=ID"><img alt="*"></a>`) -> clickable `[snapback]`.
   final hasSnapImg = e.children.any(
     (c) =>
         c is HtmlEl && c.name == 'img' && (c.attrs['alt'] ?? '').trim() == '*',
@@ -485,9 +484,8 @@ List<BbNode> _anchor(HtmlEl e, List<BbNode> kids) {
     return const [];
   }
 
-  // Миниатюра вложения (`<a href="full"><img class="attach" src="thumb"></a>`):
-  // если href ведёт на картинку или `dl/post/` с картинкой — открываем просмотрщик,
-  // иначе оборачиваем картинку в `[url=href]` (например, кнопка скачивания / ссылка).
+  // Attachment thumbnail (`<a href="full"><img class="attach" src="thumb"></a>`):
+  // open viewer if href points to an image, otherwise wrap in `[url=href]`.
   final imgs =
       e.children.whereType<HtmlEl>().where((c) => c.name == 'img').toList();
   if (imgs.isNotEmpty && htmlPlainText(e.children).trim().isEmpty) {
@@ -513,7 +511,7 @@ List<BbNode> _anchor(HtmlEl e, List<BbNode> kids) {
     }
   }
 
-  // Ссылка без текста и без картинок ничего не показывает.
+  // Skip links with no visible text or images.
   if (htmlPlainText(e.children).trim().isEmpty &&
       !e.children.any(
         (c) => c is HtmlEl && c.name == 'img' && _image(c).isNotEmpty,
@@ -528,14 +526,14 @@ List<BbNode> _image(HtmlEl e) {
   final alt = (e.attrs['alt'] ?? e.attrs['title'] ?? '').trim();
   final titleAttr = (e.attrs['title'] ?? '').trim();
   final style = (e.attrs['style'] ?? '').toLowerCase();
-  // Внутри закрытых спойлеров 4PDA кладёт адрес картинки в `data-src`!
+  // Inside closed spoilers, 4PDA stores the image URL in `data-src`.
   final rawSrc =
       (e.attrs['data-src'] ?? '').trim().isNotEmpty
           ? e.attrs['data-src']
           : e.attrs['src'];
   final src = resolveSiteUrl(rawSrc);
   if (src == null) return const [];
-  // служебные значки: «*», «Прикрепленный файл»
+  // Service icons: "*", "Attached file".
   if (alt == '*' || alt == 'Прикрепленный файл') return const [];
 
   final w = int.tryParse(e.attrs['width'] ?? '');
@@ -577,7 +575,7 @@ List<BbNode> _image(HtmlEl e) {
 
 List<BbNode> _div(HtmlEl e, List<BbNode> kids) {
   if (e.hasClass('post-block')) return _postBlock(e);
-  // Классическая IPB-разметка цитат/кода (в т. ч. в результатах поиска постов)
+  // Classic IPB quote/code markup (including post search results).
   if (e.hasClass('quotetop')) {
     return [_wrap('b', null, kids), const BbText('\n')];
   }
@@ -687,8 +685,7 @@ List<BbNode> _postBlock(HtmlEl e) {
   return _convertList(e.children);
 }
 
-/// Склеивает соседний текст, убирает пробелы вокруг переводов строки и
-/// на краях (в HTML они не значимы).
+/// Merges adjacent text nodes and trims insignificant whitespace around newlines.
 List<BbNode> _normalize(List<BbNode> nodes, {bool top = false}) {
   final out = <BbNode>[];
   for (final n in nodes) {
@@ -716,7 +713,7 @@ List<BbNode> _normalize(List<BbNode> nodes, {bool top = false}) {
   return out;
 }
 
-// -------------------------------------------------------------- страница
+// -------------------------------------------------------------- topic page
 
 class WebPost {
   const WebPost({
@@ -731,7 +728,7 @@ class WebPost {
     this.avatarUrl = '',
   });
 
-  /// id поста, номер `#N` в теме, время как на сайте («24.03.18, 00:13»).
+  /// Post ID, `#N` number in topic, and site-formatted timestamp.
   final int id, number, authorId;
   final String time, nick, group, avatarUrl;
   final int? reputation;
@@ -755,17 +752,16 @@ class WebTopicPage {
   final String title, authKey;
   final List<WebPost> posts;
 
-  /// Шапка темы (пост №1), которую сайт дублирует над другими страницами.
+  /// Pinned topic header (post #1), repeated by the site on subsequent pages.
   final WebPost? pinned;
 
   int get page => offset ~/ pageSize + 1;
   bool get hasNext => page < totalPages;
   bool get canReply => forumId > 0 && authKey.isNotEmpty;
 
-  /// Разбор страницы темы. Поддерживает как мобильную/гостевую разметку
-  /// (`<div data-post="ID">` + `post_body`), так и классическую десктопную
-  /// IPB-разметку авторизованных аккаунтов (`<table ... data-post="ID">` +
-  /// `postcolor`). Null, если это не страница темы.
+  /// Parses a topic page in either mobile/guest layout (`<div data-post="ID">`
+  /// + `post_body`) or desktop IPB layout (`<table ... data-post="ID">` +
+  /// `postcolor`). Returns null if the HTML is not a topic page.
   static WebTopicPage? parse(String html, {String? sourceUrl}) {
     var starts =
         RegExp(
@@ -781,8 +777,8 @@ class WebTopicPage {
     }
     if (starts.isEmpty) return null;
 
-    // Заголовок темы: сначала `topic_title_post`, иначе `<title>` (без `- 4PDA`).
-    // `maintitle` не используем, так как у авторизованных на нём бывает «Вошли как: ...».
+    // Topic title: prefer `topic_title_post`, then `<title>` (strip `- 4PDA`).
+    // Avoid `maintitle` as logged-in pages may show login info there.
     final titleRaw = RegExp(
       r'class="topic_title_post"[^>]*>(.*?)<br',
       dotAll: true,
@@ -808,7 +804,7 @@ class WebTopicPage {
       dotAll: true,
     ).firstMatch(html)?.group(1);
 
-    // Ищем текущую страницу по `pagecurrent` (учитывая вложенные `<b>`/`[`).
+    // Find current page via `pagecurrent` (handling nested `<b>`/`[`).
     int? parsedCurrent = int.tryParse(
       RegExp(
             r'class="pagecurrent"[^>]*>(?:<[^>]+>|\s|\[)*(\d+)',
@@ -816,7 +812,7 @@ class WebTopicPage {
           ).firstMatch(pag ?? html)?.group(1) ??
           '',
     );
-    // Фолбэк по `st=` в конечном URL страницы.
+    // Fallback to `st=` in the final page URL.
     if (parsedCurrent == null) {
       final stFromUrl = int.tryParse(
         RegExp(r'[?&]st=(\d+)').firstMatch(sourceUrl ?? '')?.group(1) ?? '',
@@ -890,8 +886,8 @@ class WebTopicPage {
       final block = html.substring(starts[i].start, end);
       final p = _parsePost(block, int.parse(starts[i].group(1)!));
       if (p == null || !seen.add(p.id)) continue;
-      // на страницах после первой сайт дублирует шапку темы с кнопкой
-      // «Скрыть опрос и шапку»; её номер на странице не настоящий
+      // On pages after #1, the site repeats the pinned header post with a close
+      // button; its displayed number is not the actual post number on this page.
       if (pinned == null &&
           block.contains('data-spoil-poll-pinned-action="close"')) {
         pinned = WebPost(
@@ -911,8 +907,8 @@ class WebTopicPage {
     }
     if (posts.isEmpty && pinned == null) return null;
 
-    // Если страница так и осталась «1», но номера постов явно с дальней
-    // страницы (например, #36593) — вычисляем точную страницу по номеру поста.
+    // If current page still resolved to 1 but post numbers belong to a later
+    // page (e.g. #36593), compute the exact page from the post number.
     if (parsedCurrent == null || current == 1) {
       final firstRegular = posts.where((p) => p.number > pageSize).firstOrNull;
       if (firstRegular != null) {
@@ -922,7 +918,7 @@ class WebTopicPage {
     if (current > totalPages) totalPages = current;
     final offset = (current - 1) * pageSize;
 
-    // На первой странице шапка не должна пропадать, если у неё случайно совпал флаг.
+    // Do not drop the header post on page 1 if the pinned flag matched.
     if (offset == 0 && pinned != null) {
       posts.insert(0, pinned);
       pinned = null;
@@ -956,7 +952,7 @@ WebPost? _parsePost(String block, int id) {
         caseSensitive: false,
       ).firstMatch(block);
   if (open == null) return null;
-  // тело поста: до парного </div>
+  // Post body: scan until matching </div>.
   var depth = 1;
   var end = block.length;
   for (final t in RegExp(r'<(/?)div\b[^>]*>').allMatches(block, open.end)) {
@@ -1007,11 +1003,10 @@ WebPost? _parsePost(String block, int id) {
     final resolved = siteImageUrl(htmlUnescape(avM.group(1)!)) ?? '';
     if (!isBlankAvatarUrl(resolved)) avatarUrl = resolved;
   }
-  // В классическом десктопном скине IPB аватарки могут лежать в `uploads/`
-  // или `/s/as6y...` без `data-av` и без `<div class="avatar">`.
-  // ВАЖНО: в шапке поста рядом с ником стоит служебная иконка статуса
-  // (маленькая пешка `/s/as6y...gif` без width/height), поэтому берём <img>
-  // только если это явно аватар (`uploads/`, `alt="Аватар"` или размер >= 40x40).
+  // In desktop IPB skin, avatars may appear under `uploads/` or `/s/as6y...`
+  // without `data-av` or `<div class="avatar">`. Only accept `<img>` that is
+  // clearly an avatar (`uploads/`, avatar alt/title, or size >= 40x40) to avoid
+  // picking up tiny online/offline status icons next to the username.
   if (avatarUrl.isEmpty) {
     for (final im in RegExp(
       r'<img\b[^>]*>',
@@ -1129,8 +1124,8 @@ WebPost? _parsePost(String block, int id) {
   );
 }
 
-/// Адрес страницы темы. [postId] ведёт на страницу с этим постом (сайт сам
-/// перенаправит); без [topicId] используется `act=findpost`.
+/// Builds a topic page URL. [postId] navigates to the page containing that
+/// post; uses `act=findpost` when [topicId] is omitted.
 String topicUrl({int topicId = 0, int offset = 0, int? postId}) {
   if (postId != null) {
     return topicId > 0
@@ -1142,14 +1137,12 @@ String topicUrl({int topicId = 0, int offset = 0, int? postId}) {
       : 'https://4pda.to/forum/index.php?showtopic=$topicId';
 }
 
-/// Скачать и разобрать страницу темы (при переданном [session] доступны
-/// закрытые для гостей разделы и куки для вложений).
+/// Fetches and parses a topic page (with [session] for restricted forums
+/// and attachment cookies).
 ///
-/// Если пост по [postId] был удалён/перенесён, сайт отдаёт страницу с ссылкой
-/// `zfp_proceed` (переход к ближайшему посту) — переходим по ней автоматически,
-/// а при ошибке `findpost` и известном [topicId] открываем саму тему.
-/// Если запрос с куками [session] не разобрался (например, кастомный скин или
-/// сброшенная сессия), автоматически повторяем один раз в гостевом режиме.
+/// Automatically follows `zfp_proceed` redirects for deleted/moved posts,
+/// falls back to the topic URL on `findpost` errors, and retries once as a
+/// guest if an authenticated response fails to parse (e.g. custom skin).
 Future<WebTopicPage> fetchTopicPage({
   int topicId = 0,
   int offset = 0,
@@ -1217,7 +1210,7 @@ Future<WebTopicPage> fetchTopicPage({
   );
 }
 
-/// Отправить ответ в тему через стандартную форму IPB (`act=Post&CODE=03`).
+/// Posts a reply to a topic via the standard IPB form (`act=Post&CODE=03`).
 Future<void> sendTopicReply({
   required WebSession session,
   required int forumId,

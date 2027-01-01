@@ -1,15 +1,10 @@
 import 'client.dart';
 import 'content.dart';
 
-/// Поиск на стороне клиента.
-///
-/// Команда серверного поиска в трассах не встречалась (см. `docs/PROTOCOL.md`,
-/// «Не изучено»), поэтому здесь поиск идёт по тому, что уже умеем читать:
-/// список разделов (`fi`), темы раздела (`fs`, постранично) и новости (`sl`).
-/// Это не полнотекстовый поиск по постам: ищется по названию, описанию,
-/// нику, тегам и лиду.
+/// Client-side search over forum index (`fi`), forum topics (`fs`), and news (`sl`).
+/// Matches titles, descriptions, authors, tags, and leads (not full-text post search).
 
-/// Нижний регистр, `ё` = `е`, схлопнутые пробелы.
+/// Lowercases text, folds Cyrillic yo (U+0451) to ye (U+0435), and collapses whitespace.
 String normalizeText(String s) =>
     s.toLowerCase().replaceAll('ё', 'е').replaceAll(RegExp(r'\s+'), ' ').trim();
 
@@ -26,10 +21,8 @@ List<String> _words(String s) => [
   for (final m in _wordRe.allMatches(normalizeText(s))) m.group(0)!,
 ];
 
-/// Слово запроса подходит слову текста: число только целиком (`5` не
-/// совпадает с `5g`, `15`, `5a`), остальное по началу слова (`redmi` ~
-/// `redmi`), а у длинных русских слов без последней буквы (`прошивки` ~
-/// `прошивка`).
+/// Checks if a query token matches a text word: exact match for digits, prefix
+/// match otherwise (allowing a 1-char Russian stem drop for 5+ Cyrillic chars).
 bool _wordMatches(String token, String w) {
   if (_digitsRe.hasMatch(token)) return w == token;
   if (w.startsWith(token)) return true;
@@ -38,14 +31,13 @@ bool _wordMatches(String token, String w) {
       w.startsWith(token.substring(0, token.length - 1));
 }
 
-/// Оценка совпадения: 0 нет, иначе больше значит лучше. Все слова запроса
-/// должны найтись целыми словами (см. [_wordMatches]); фраза подряд и слова
-/// в порядке запроса поднимают выше.
+/// Match relevance score (0 = no match, higher is better). Requires all tokens
+/// via [_wordMatches]; contiguous phrases and preserved order boost the score.
 int matchScore(String haystack, String query) {
   final qt = queryTokens(query);
   if (qt.isEmpty) return 0;
   final hw = _words(haystack);
-  // позиции первых подходящих слов
+  // First matching word positions.
   final pos = <int>[];
   for (final t in qt) {
     var found = -1;
@@ -59,7 +51,7 @@ int matchScore(String haystack, String query) {
     pos.add(found);
   }
   var score = 10;
-  // фраза подряд
+  // Contiguous phrase bonus.
   for (var st = 0; st + qt.length <= hw.length; st++) {
     var ok = true;
     for (var k = 0; k < qt.length; k++) {
@@ -82,11 +74,11 @@ int matchScore(String haystack, String query) {
   return score;
 }
 
-/// Все слова запроса должны найтись в тексте (см. [matchScore]).
+/// Returns true if all query words match (see [matchScore]).
 bool matchesQuery(String haystack, String query) =>
     matchScore(haystack, query) > 0;
 
-/// Поиск по списку разделов; заголовки групп в выдачу не попадают.
+/// Searches the forum index, excluding category headers.
 List<ForumIndexEntry> searchForumIndex(
   List<ForumIndexEntry> all,
   String query,
@@ -95,7 +87,7 @@ List<ForumIndexEntry> searchForumIndex(
     for (final e in all)
       if (!e.isHeader) (matchScore(e.name, query), e),
   ]..removeWhere((x) => x.$1 == 0);
-  // лучшие выше; при равенстве порядок как в списке разделов
+  // Sort by descending score, preserving original order on ties.
   final order = {for (var i = 0; i < scored.length; i++) scored[i].$2: i};
   scored.sort((a, b) {
     final c = b.$1.compareTo(a.$1);
@@ -114,15 +106,13 @@ class TopicHit {
 class ScanProgress {
   const ScanProgress(this.scanned, this.total, this.forumTitle);
 
-  /// Сколько тем просмотрено и сколько их известно (сумма по разделам,
-  /// которые уже открыли).
+  /// Scanned topic count and known total across opened forums.
   final int scanned, total;
   final String forumTitle;
 }
 
-/// Просматривает темы раздела [forumId] страницами и отдаёт подходящие по
-/// мере нахождения. Отмена подписки останавливает просмотр до следующего
-/// запроса. [deep] заходит и в подразделы (не глубже [maxDepth]).
+/// Streams matching topics from [forumId] page by page. Canceling the stream
+/// stops scanning; [deep] recurses into subforums up to [maxDepth].
 Stream<TopicHit> scanForumTopics(
   FourpdaClient client,
   int forumId,
@@ -149,7 +139,7 @@ Stream<TopicHit> scanForumTopics(
       }
       for (final t in page.topics) {
         scanned++;
-        // совпадение в названии весомее, чем в описании или нике
+        // Weight title matches higher than description or author matches.
         final inTitle = matchScore(t.title, query);
         final sc =
             inTitle > 0
@@ -175,8 +165,7 @@ Stream<TopicHit> scanForumTopics(
   yield* walk(forumId, 0);
 }
 
-/// Просматривает новости страницами и отдаёт подходящие по заголовку, лиду,
-/// автору или тегам.
+/// Streams news items matching title, lead, author, or tags.
 Stream<NewsItem> scanNews(
   FourpdaClient client,
   String query, {

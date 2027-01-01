@@ -17,9 +17,8 @@ import 'liquid_lens.dart';
 import 'liquid_thumb.dart';
 import 'local_store.dart';
 
-/// Полное расширение Material [ThemeData] с пиксельными токенами темы:
-/// эффекты (Liquid Glass, Neo-Brutalism, Neomorphic, AMOLED, Retro), цвета
-/// BBCode/виджетов, геометрия, типографика, тени, текстуры холста, док и анимации.
+/// Material [ThemeData] extension with full theme tokens: surface effects,
+/// BBCode/widget colors, geometry, typography, shadows, textures, dock, and animations.
 class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
   const FourpdaThemeExt({
     required this.effect,
@@ -314,7 +313,7 @@ class FourpdaThemeExt extends ThemeExtension<FourpdaThemeExt> {
   }
 }
 
-/// Тонкие пользовательские переопределения поверх выбранной темы.
+/// Fine-grained user overrides applied on top of the active theme.
 class ThemeOverrides {
   const ThemeOverrides({
     this.effect,
@@ -413,10 +412,10 @@ class ThemeOverrides {
   final double? dockHeight;
   final double? appBarHeight;
 
-  /// Точечные переопределения цветов отдельных элементов интерфейса
-  /// (`scaffoldBackground`, `appBarBackground`, `cardBackground`,
-  /// `quoteBackground`, `quoteBorderColor`, `codeBackground`, `dockBackground`,
-  /// `dockActiveColor`, `dockIndicatorColor`, `buttonBackground`, `gradientStart` и др.).
+  /// Per-element color overrides (`scaffoldBackground`, `appBarBackground`,
+  /// `cardBackground`, `quoteBackground`, `quoteBorderColor`, `codeBackground`,
+  /// `dockBackground`, `dockActiveColor`, `dockIndicatorColor`, `buttonBackground`,
+  /// `gradientStart`, etc.).
   final Map<String, int> paletteColors;
 
   bool get isEmpty => toJson().isEmpty;
@@ -673,9 +672,8 @@ class InstalledThemeRecord {
   final String? monoFontFilePath;
 }
 
-/// Менеджер тем оформления: стандартная тема Material You, импорт кастомных тем
-/// из `.zip`, Flutter (`theme.dart`), GitHub и `theme.json`, динамическая
-/// загрузка шрифтов (основного и моноширинного) и пиксельные переопределения.
+/// Theme manager: Material You defaults, `.zip`/`theme.dart`/GitHub/`theme.json`
+/// imports, dynamic font loading, and user overrides.
 class ThemeManager extends ChangeNotifier {
   ThemeManager._();
   static final ThemeManager instance = ThemeManager._();
@@ -710,8 +708,8 @@ class ThemeManager extends ChangeNotifier {
     return _activeCustom?.pack ?? builtInThemePacks.first;
   }
 
-  /// Разбирает код темы (`theme.dart` или `theme.json`) и мгновенно применяет
-  /// его в живой предпросмотр без перезаписи сохранённых тем.
+  /// Parses `theme.dart` or `theme.json` source for live preview without
+  /// overwriting saved themes.
   AppThemePack applyLiveCode(String source, {bool preferDart = true}) {
     final trimmed = source.trim();
     if (trimmed.isEmpty) {
@@ -786,7 +784,7 @@ class ThemeManager extends ChangeNotifier {
     );
   }
 
-  /// Итоговая тема с применёнными пользовательскими ползунками и флагами.
+  /// Active theme with user overrides applied.
   AppThemePack get effectivePack {
     final base = activeBasePack;
     final o = _overrides;
@@ -876,10 +874,8 @@ class ThemeManager extends ChangeNotifier {
     'com.glavakartela.fourpda/files',
   );
 
-  /// Открывает системный проводник Android (Storage Access Framework — без
-  /// запроса разрешений на доступ к памяти!) и сразу импортирует выбранный
-  /// `.zip`, `.dart` или `.json` файл темы. Возвращает `null`, если пользователь
-  /// отменил выбор.
+  /// Opens Android's SAF file picker (no storage permission needed) and imports
+  /// the chosen `.zip`, `.dart`, or `.json` theme. Returns `null` if cancelled.
   Future<AppThemePack?> pickAndImportThemeFile() async {
     final res = await _filesChannel.invokeMethod<Map<Object?, Object?>>(
       'pickThemeFile',
@@ -905,8 +901,7 @@ class ThemeManager extends ChangeNotifier {
     );
   }
 
-  /// Сохраняет текущую конфигурацию из «Движка кастомизации» как отдельную
-  /// пользовательскую тему, чтобы к ней можно было возвращаться и делиться ею.
+  /// Saves the current customizer configuration as a reusable custom theme.
   Future<AppThemePack> saveCurrentAsCustomTheme(String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
@@ -1323,9 +1318,8 @@ class ThemeManager extends ChangeNotifier {
     _ => null,
   };
 
-  /// Строит полную Material 3 [ThemeData] + [FourpdaThemeExt], применяя все
-  /// пиксельные токены (цвета, кнопки, инпуты, чипы, диалоги, шторки, типографику,
-  /// тени, обводки, высоту AppBar, переходы экранов и кастомные эффекты).
+  /// Builds Material 3 [ThemeData] with [FourpdaThemeExt] applying all theme
+  /// tokens (colors, widgets, typography, shadows, transitions, and effects).
   ThemeData buildTheme(Brightness brightness, AppLayout layout) {
     final pack = effectivePack;
     final palette = brightness == Brightness.dark ? pack.dark : pack.light;
@@ -1480,7 +1474,7 @@ class ThemeManager extends ChangeNotifier {
         typo.monoFontFamily ??
         (rec?.monoFontFilePath != null ? 'theme_mono_${pack.id}' : null);
 
-    // Типографика
+    // Typography
     final baseTheme = ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
@@ -1864,7 +1858,7 @@ class ThemeManager extends ChangeNotifier {
   }
 }
 
-/// Кастомный переход между экранами, управляемый токеном `chrome.pageTransition`.
+/// Custom page transition driven by `chrome.pageTransition`.
 class _ThemedPageTransitionsBuilder extends PageTransitionsBuilder {
   const _ThemedPageTransitionsBuilder(this.kind);
   final ThemePageTransition kind;
@@ -1906,9 +1900,8 @@ class _ThemedPageTransitionsBuilder extends PageTransitionsBuilder {
   }
 }
 
-/// Подложка-холст приложения: градиенты (`linear`/`radial`/`sweep`), живые
-/// световые пятна Liquid Glass, процедурные текстуры (`dots`/`grid`/`diagonal`/
-/// `crosshatch`/`scanlines`) и обои из `.zip` / URL.
+/// App backdrop canvas: gradients, Liquid Glass ambient blobs, procedural
+/// textures (`dots`/`grid`/`diagonal`/`crosshatch`/`scanlines`), and wallpapers.
 class ThemeBackdropCanvas extends StatefulWidget {
   const ThemeBackdropCanvas({super.key, required this.child});
   final Widget child;
@@ -2058,8 +2051,7 @@ class _ThemeBackdropCanvasState extends State<ThemeBackdropCanvas>
   }
 }
 
-/// Процедурный рисовальщик текстур фона: точки, сетка, диагонали, штриховка и
-/// CRT-линии (scanlines) — пиксельная кастомизация холста без внешних ассетов.
+/// Procedural backdrop pattern painter (dots, grid, diagonal, crosshatch, scanlines).
 class _ThemePatternPainter extends CustomPainter {
   const _ThemePatternPainter({
     required this.pattern,
@@ -2224,17 +2216,15 @@ class _LiquidGlassRimPainter extends CustomPainter {
 
     final spec = specularIntensity.clamp(0.0, 1.0);
     final hw = highlightWidth.clamp(0.0, 1.0);
-    // CSS-конвенция угла: 135° = верхний левый -> нижний правый, 180° = верх -> низ.
+    // CSS angle convention: 135 deg = top-left -> bottom-right, 180 deg = top -> bottom.
     final theta = highlightAngle * math.pi / 180.0;
     final dx = math.sin(theta);
     final dy = -math.cos(theta);
     final begin = Alignment(-dx, -dy);
     final end = Alignment(dx, dy);
 
-    // Двойной блик по оптике `IconRecolorLiquid/engine.rs`:
-    // 1) мягкий верхний глянец (top sheen),
-    // 2) яркая освещённая грань + прозрачная середина + противоположная каустика,
-    // 3) внутренняя тонкая световая линия (hairline).
+    // Dual highlight matching `IconRecolorLiquid/engine.rs` optics:
+    // 1) soft top sheen, 2) lit edge + clear center + opposite caustic, 3) inner hairline.
     if (spec > 0.08) {
       final sheenPaint =
           Paint()
@@ -2315,12 +2305,8 @@ class _LiquidGlassRimPainter extends CustomPainter {
       old.dark != dark;
 }
 
-/// Универсальная тематическая поверхность:
-/// - в `liquidGlass`: настоящее размытие `BackdropFilter` + перелив + фаска;
-/// - в `brutalist`: жёсткая смещённая 0-blur тень и контрастная обводка;
-/// - в `neomorphic`: мягкая двойная объёмная тень (свет + тень);
-/// - в `retro`: чёткая пиксельная рамка;
-/// - в любой теме: поддерживает кастомные тени (`chrome.shadow*`).
+/// Themed surface supporting `liquidGlass` blur/bevel, `brutalist` hard shadow,
+/// `neomorphic` dual shadow, `retro` pixel border, and custom `chrome.shadow*`.
 class LiquidGlassSurface extends StatelessWidget {
   const LiquidGlassSurface({
     super.key,
@@ -2438,7 +2424,7 @@ class LiquidGlassSurface extends StatelessWidget {
             : t.colorScheme.surfaceContainerLow);
     final shadows = _buildShadows(ext, t, dark);
 
-    // Не-стеклянные кастомные эффекты (Neo-Brutalism, Neomorphic, Retro, кастомные тени)
+    // Non-glass surface effects (Neo-Brutalism, Neomorphic, Retro, custom shadows)
     if (!ext.isGlass) {
       final bw =
           ext.borderWidth > 0.05
@@ -2568,7 +2554,7 @@ class LiquidGlassSurface extends StatelessWidget {
   }
 }
 
-/// Стеклянная подложка `flexibleSpace` для AppBar в режиме Liquid Glass.
+/// Liquid Glass `flexibleSpace` backdrop for AppBar.
 class GlassAppBarBackdrop extends StatelessWidget {
   const GlassAppBarBackdrop({super.key});
 
@@ -2600,7 +2586,7 @@ class GlassAppBarBackdrop extends StatelessWidget {
   }
 }
 
-/// Выполняет тактильный виброотклик согласно `ThemeHapticStyle`.
+/// Triggers haptic feedback for [ThemeHapticStyle].
 void triggerThemeHaptic(ThemeHapticStyle style) {
   switch (style) {
     case ThemeHapticStyle.none:
@@ -2616,9 +2602,8 @@ void triggerThemeHaptic(ThemeHapticStyle style) {
   }
 }
 
-/// Тактильный отклик нажатия с полноценной физикой пружины (`SpringSimulation`),
-/// 7 режимами отклика (`scale`, `bounce`, `glow`, `lift`, `wiggle`, `ripple`,
-/// `none`), виброоткликом (`haptics`) и оповещением соседей (`onPressStateChanged`).
+/// Spring-based tactile press wrapper with 7 feedback styles (`scale`, `bounce`,
+/// `glow`, `lift`, `wiggle`, `ripple`, `none`), haptics, and neighbor notifications.
 class TactileGlassPress extends StatefulWidget {
   const TactileGlassPress({
     super.key,
@@ -2730,7 +2715,7 @@ class _TactileGlassPressState extends State<TactileGlassPress>
         animation: _springCtrl,
         builder: (context, child) {
           final p =
-              _springCtrl.value; // 0 = покой, 1 = нажато, <0 = перелёт пружины
+              _springCtrl.value; // 0 = rest, 1 = pressed, <0 = spring overshoot
           double sc = 1.0;
           double dy = 0.0;
           double rot = 0.0;
@@ -2797,9 +2782,7 @@ class _TactileGlassPressState extends State<TactileGlassPress>
   }
 }
 
-/// Группа интерактивных кнопок с живым взаимодействием между соседями:
-/// при нажатии на одну кнопку соседние могут отталкиваться (`repel`),
-/// притягиваться (`magnetic`), приглушаться (`dim`) или пускать волну (`wave`).
+/// Button group with neighbor interaction effects (`repel`, `magnetic`, `dim`, `wave`).
 class InteractiveButtonGroup extends StatefulWidget {
   const InteractiveButtonGroup({
     super.key,
@@ -3063,8 +3046,7 @@ class _NeighborReactiveSlot extends StatelessWidget {
   }
 }
 
-/// Анимированный переключатель вкладок в `HomeShell`, управляемый
-/// `interaction.tabTransition` (`none`, `fade`, `slide`, `scaleFade`).
+/// Animated tab switcher for `HomeShell` controlled by `interaction.tabTransition`.
 class ThemedTabSwitcher extends StatelessWidget {
   const ThemedTabSwitcher({
     super.key,
@@ -3134,10 +3116,8 @@ class GlassNavDestination {
   final Color? accentColor;
 }
 
-/// Полностью кастомизируемый док (поддерживает 5 стилей индикатора: `pill`,
-/// `line`, `dot`, `glow`, `none`, 4 режима морфинга `slide`/`stretch`/`fade`/`pop`,
-/// взаимодействие между соседними кнопками `repel`/`magnetic`/`dim`/`wave`,
-/// высоту, радиусы, цвета, Liquid Glass, Neo-Brutalism, Neomorphic и reduced motion).
+/// Customizable dock supporting indicator styles (`pill`/`line`/`dot`/`glow`/`none`),
+/// morph modes, neighbor interactions, themed surfaces, and reduced motion.
 class LiquidGlassNavBar extends StatefulWidget {
   const LiquidGlassNavBar({
     super.key,
@@ -3268,9 +3248,8 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
     final indStyle = ext.chrome.dockIndicator;
     final morph = inter.dockMorph;
 
-    // В режиме Liquid Glass со стандартным пилюльным индикатором используем
-    // настоящий iOS 27 `GlassTabBar.bottom` из `liquid_glass_widgets` с
-    // увеличивающей хрустальной линзой и плавным скраббингом пальцем.
+    // Use `GlassTabBar.bottom` in Liquid Glass pill mode for native
+    // magnifying lens optics and smooth finger scrubbing.
     if (ext.isGlass &&
         indStyle == ThemeDockIndicator.pill &&
         !widget.atTop &&
@@ -3520,9 +3499,8 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
   }
 }
 
-/// Рисует «жидкую каплю» индикатора дока (порт `drawLiquidThumb` из
-/// `IconRecolorLiquid/GlassUi.kt`), читая состояние [LiquidThumbEngine]
-/// напрямую в `paint` без пересборки виджетов на каждом кадре.
+/// Paints the liquid-drop dock indicator (ported from `IconRecolorLiquid/GlassUi.kt`),
+/// reading [LiquidThumbEngine] directly in `paint` without per-frame rebuilds.
 class _LiquidThumbPainter extends CustomPainter {
   _LiquidThumbPainter({
     required this.thumb,
@@ -3554,8 +3532,7 @@ class _LiquidThumbPainter extends CustomPainter {
     final glow = thumb.glow.clamp(0.0, 1.0);
     double scaleY = thumb.scaleY;
 
-    // Для режимов `slide` и `fade` оставляем аккуратную фиксированную ширину,
-    // а для `stretch` (по умолчанию) и `pop` используем полное растяжение двух пружин.
+    // Keep fixed width for `slide`/`fade`; use dual-spring stretch for `stretch`/`pop`.
     if (morph == ThemeDockMorph.slide || morph == ThemeDockMorph.fade) {
       final mid = 0.5 * (left + right);
       left = mid - slotW * 0.5;
@@ -3613,7 +3590,7 @@ class _LiquidThumbPainter extends CustomPainter {
       return;
     }
 
-    // ThemeDockIndicator.pill — стеклянная капля из IconRecolorLiquid
+    // ThemeDockIndicator.pill: liquid glass drop
     if (!dark) {
       canvas.drawRRect(
         rrect.shift(const Offset(0, 1.5)),
@@ -3638,7 +3615,7 @@ class _LiquidThumbPainter extends CustomPainter {
         ).createShader(rect),
     );
 
-    // Верхний глянцевый блик капли (как в `drawLiquidThumb`)
+    // Top glossy sheen (matching `drawLiquidThumb`)
     canvas.drawRRect(
       rrect,
       Paint()
@@ -3655,7 +3632,7 @@ class _LiquidThumbPainter extends CustomPainter {
         ).createShader(rect),
     );
 
-    // Стеклянная фаска с диагональным бликом и противоположной каустикой
+    // Glass bevel with diagonal highlight and opposite caustic
     canvas.drawRRect(
       rrect.deflate(0.6),
       Paint()
@@ -3847,13 +3824,11 @@ class GlassDockFrame extends StatelessWidget {
 }
 
 // =========================================================================
-// Адаптивные виджеты Liquid Glass: когда активна стеклянная тема (`ext.isGlass`),
-// все экраны, карточки, переключатели, ползунки, сегменты и кнопки становятся
-// настоящим стеклом из `liquid_glass_widgets`; в обычной теме — чистый Material 3.
+// Adaptive Liquid Glass widgets: render native `liquid_glass_widgets` when
+// `ext.isGlass` is active, falling back to standard Material 3 otherwise.
 // =========================================================================
 
-/// Адаптивный AppBar: в Liquid Glass прозрачен и рисует стеклянную подложку
-/// [GlassAppBarBackdrop] поверх прокручиваемого контента.
+/// Adaptive AppBar: transparent with [GlassAppBarBackdrop] in Liquid Glass mode.
 class ThemedAppBar extends StatelessWidget implements PreferredSizeWidget {
   const ThemedAppBar({
     super.key,
@@ -3893,14 +3868,9 @@ class ThemedAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-/// Адаптивная карточка:
-/// - в обычной теме — стандартная `Card`;
-/// - в Liquid Glass:
-///   - `containsControls == false` (посты, инфо, объявления, QMS) — настоящий
-///     преломляющий `LiquidGlassSurface` (`GlassContainer`);
-///   - `containsControls == true` (карточка с `GlassSwitch`/`GlassSlider`/
-///     `GlassSegmentedControl` внутри) — лёгкая стеклянная подложка без
-///     `avoidsRefraction` и без обрезания желе-анимаций внутренних контролов.
+/// Adaptive card: standard `Card` normally; in Liquid Glass uses refractive
+/// [LiquidGlassSurface] when `containsControls` is false, or a lightweight glass
+/// backdrop when true so inner glass controls animate without clipping.
 class ThemedCard extends StatelessWidget {
   const ThemedCard({
     super.key,
@@ -3958,8 +3928,7 @@ class ThemedCard extends StatelessWidget {
   }
 }
 
-/// Одиночный адаптивный переключатель: в Liquid Glass — `GlassSwitch`,
-/// в обычной теме — `Switch`.
+/// Adaptive switch: `GlassSwitch` in Liquid Glass, `Switch` otherwise.
 class ThemedSwitch extends StatelessWidget {
   const ThemedSwitch({super.key, required this.value, required this.onChanged});
 
@@ -3991,8 +3960,7 @@ class ThemedSwitch extends StatelessWidget {
   }
 }
 
-/// Адаптивный переключатель: в Liquid Glass использует настоящий `GlassSwitch`
-/// с пружинным «прыжком» и бликом, в обычной теме — `SwitchListTile`.
+/// Adaptive switch tile: `GlassSwitch` in Liquid Glass, `SwitchListTile` otherwise.
 class ThemedSwitchTile extends StatelessWidget {
   const ThemedSwitchTile({
     super.key,
@@ -4054,8 +4022,7 @@ class ThemedSwitchTile extends StatelessWidget {
   }
 }
 
-/// Адаптивный ползунок: в Liquid Glass использует `GlassSlider` со стеклянным
-/// треком и увеличивающейся каплей-бегунком, в обычной теме — `Slider`.
+/// Adaptive slider: `GlassSlider` in Liquid Glass, `Slider` otherwise.
 class ThemedSlider extends StatelessWidget {
   const ThemedSlider({
     super.key,
@@ -4113,7 +4080,7 @@ class ThemedSlider extends StatelessWidget {
   }
 }
 
-/// Элемент для [ThemedSegmented].
+/// Segment item for [ThemedSegmented].
 class ThemedSegmentItem<T> {
   const ThemedSegmentItem({
     required this.value,
@@ -4125,9 +4092,8 @@ class ThemedSegmentItem<T> {
   final IconData? icon;
 }
 
-/// Адаптивный сегментный переключатель: в Liquid Glass — настоящий
-/// `GlassSegmentedControl` с перетаскиваемой хрустальной линзой, в обычной
-/// теме — `SegmentedButton`.
+/// Adaptive segmented control: `GlassSegmentedControl` in Liquid Glass,
+/// `SegmentedButton` otherwise.
 class ThemedSegmented<T> extends StatelessWidget {
   const ThemedSegmented({
     super.key,
@@ -4184,8 +4150,7 @@ class ThemedSegmented<T> extends StatelessWidget {
   }
 }
 
-/// Адаптивная стеклянная кнопка: в Liquid Glass рисует `GlassButton.custom`,
-/// в обычной теме — `FilledButton` / `OutlinedButton`.
+/// Adaptive button: `GlassButton.custom` in Liquid Glass, `FilledButton`/`OutlinedButton` otherwise.
 class ThemedButton extends StatelessWidget {
   const ThemedButton({
     super.key,

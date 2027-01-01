@@ -16,8 +16,7 @@ import 'pages/topic.dart';
 import 'pages/web_views.dart';
 import 'theme_engine.dart';
 
-/// Клиент и веб-сессия для любого экрана, включая вложенные маршруты
-/// (виджет стоит над Navigator, см. `MaterialApp.builder`).
+/// Exposes the client and web session to all screens and nested routes (above Navigator).
 class ClientScope extends InheritedWidget {
   const ClientScope({
     super.key,
@@ -41,12 +40,10 @@ class ClientScope extends InheritedWidget {
       old.web?.passHash != web?.passHash;
 }
 
-/// Адрес картинки: короткое имя файла (`3fSV...jpg`), `//host/..` и `/path`
-/// приводятся к полному https-адресу 4PDA.
+/// Normalizes short filenames, `//host/..`, and `/path` into full 4PDA HTTPS image URLs.
 String normalizeImageUrl(String url) => siteImageUrl(url) ?? url.trim();
 
-/// Заголовки для запросов картинок на хосты 4PDA: Referer и (для приватных
-/// вложений вне `/s/` и `/static/`) куки сессии.
+/// Request headers for 4PDA images: Referer plus session cookies for private attachments.
 Map<String, String>? imageHeaders(String url, {WebSession? web}) {
   final uri = Uri.tryParse(url);
   final h = uri?.host ?? '';
@@ -72,7 +69,7 @@ String fmtTime(int ts) {
   return '${two(d.day)}.${two(d.month)}.${d.year} ${two(d.hour)}:${two(d.minute)}';
 }
 
-/// «5 мин назад», «вчера», иначе дата.
+/// Relative timestamp ("5 min ago", "yesterday", or date).
 String fmtAgo(int ts) {
   if (ts <= 0) return '';
   final now = DateTime.now();
@@ -85,7 +82,7 @@ String fmtAgo(int ts) {
   return fmtTime(ts).split(' ').first;
 }
 
-/// Читаемый размер файла (`12.4 КБ`, `1.8 МБ`).
+/// Human-readable file size (e.g. KB, MB).
 String fmtBytes(int bytes) {
   if (bytes <= 0) return '';
   if (bytes < 1024) return '$bytes Б';
@@ -104,10 +101,8 @@ Future<void> copyText(BuildContext context, String text, [String? what]) async {
   if (context.mounted) snack(context, what ?? 'Скопировано');
 }
 
-/// Открывает ссылку: ВСЕ внутренние ссылки 4PDA (темы, посты, разделы,
-/// новости, профили, репутация, избранное, упоминания, DevDB, вложения,
-/// поиск и прочие страницы 4pda.to) открываются внутри приложения.
-/// Только сторонние сайты уходят во внешний браузер.
+/// Opens a URL: all internal 4PDA links (topics, posts, forums, news, profiles,
+/// DevDB, attachments, search, etc.) open in-app; external sites open in the browser.
 Future<void> openLink(BuildContext context, String url) async {
   final link = classifyLink(url);
   final client = ClientScope.maybeOf(context);
@@ -261,8 +256,7 @@ Future<void> openLink(BuildContext context, String url) async {
   await openExternal(context, url);
 }
 
-/// Открывает адрес во внешнем браузере (для сторонних сайтов или по явному
-/// выбору пользователя из меню).
+/// Opens a URL in the external browser.
 Future<void> openExternal(BuildContext context, String url) async {
   final uri = Uri.tryParse(url.trim());
   var opened = false;
@@ -282,7 +276,7 @@ Future<void> openExternal(BuildContext context, String url) async {
   }
 }
 
-// --------------------------------------------------- вложения и картинки
+// --------------------------------------------------- attachments and images
 
 final Map<String, Future<DownloadedFile>> _attachCache = {};
 
@@ -328,10 +322,8 @@ Future<File> _saveBytesToDisk(Uint8List bytes, String filename) async {
   return f;
 }
 
-/// Скачивает вложение с 4PDA внутри приложения (без перехода на сайт):
-/// картинки открывает сразу в просмотрщике, а остальные файлы (APK, ZIP,
-/// PDF, документы и т. д.) скачивает через [DownloadManager] с отображением
-/// прогресса и сохранением в истории загрузок.
+/// Downloads a 4PDA attachment in-app: opens images directly in the viewer and
+/// downloads other files via [DownloadManager] with progress and history.
 Future<void> openAttachmentInApp(
   BuildContext context,
   String url, {
@@ -409,7 +401,7 @@ Future<void> openAttachmentInApp(
   }
 }
 
-/// Просмотр уже загруженной картинки из памяти с масштабированием и сохранением.
+/// Fullscreen viewer for an in-memory image with zoom and save.
 void showMemoryImageViewer(
   BuildContext context,
   Uint8List bytes, {
@@ -468,7 +460,7 @@ void showMemoryImageViewer(
   );
 }
 
-/// Картинка на весь экран с масштабированием, поддержкой куки 4PDA и сохранением.
+/// Fullscreen network image viewer with zoom, 4PDA cookies, and save.
 void showImageViewer(
   BuildContext context,
   String url, {
@@ -539,8 +531,8 @@ void showImageViewer(
   );
 }
 
-/// Сетевая картинка с куками 4PDA и автоматическим фолбэком через
-/// `downloadAttachment` (для `dl/post/` и `act=attach` со страницей `dlsess`).
+/// Network image with 4PDA cookies and fallback via `downloadAttachment`
+/// (for `dl/post/` and `act=attach` `dlsess` redirects).
 class NetImage extends StatefulWidget {
   const NetImage(
     this.url, {
@@ -668,7 +660,7 @@ class _NetImageState extends State<NetImage> {
   }
 }
 
-/// Загрузка Future с индикатором, ошибкой и повтором.
+/// Future loader with progress indicator, error display, and retry.
 class AsyncView<T> extends StatefulWidget {
   const AsyncView({super.key, required this.load, required this.builder});
   final Future<T> Function() load;
@@ -701,8 +693,7 @@ class _AsyncViewState<T> extends State<AsyncView<T>> {
   }
 }
 
-/// Форматирует исключение для показа пользователю без сырых технических
-/// префиксов (`Bad state:`, `HttpException:`, `SocketException:`).
+/// Formats an exception for display, stripping raw technical prefixes.
 String formatUserError(Object error) {
   if (error is WebSiteException) return error.message;
   if (error is ProtocolException) return error.message;

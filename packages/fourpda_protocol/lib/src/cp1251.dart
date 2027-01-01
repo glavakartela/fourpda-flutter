@@ -1,5 +1,5 @@
-// Сгенерировано: windows-1251, байты 0x80..0xFF -> кодовые точки.
-// 0x98 в cp1251 не определён; клиент 4PDA подставляет пробел.
+// Generated windows-1251 table for bytes 0x80..0xFF -> Unicode code points.
+// 0x98 is undefined in cp1251; the 4PDA client maps it to space.
 const List<int> cp1251High = [
   0x0402,
   0x0403,

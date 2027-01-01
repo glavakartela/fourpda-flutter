@@ -10,9 +10,8 @@ import '../theme_engine.dart';
 import '../translator.dart';
 import 'web_views.dart';
 
-/// Свой профиль: данные аккаунта (`ms`), подробная информация с сайта и
-/// редактирование профиля (`act=UserCP`).
-/// Все вкладки (репутация, темы, посты, устройства) открываются внутри приложения.
+/// Own profile: account data (`ms`), site details, and profile editor (`act=UserCP`).
+/// All sections (reputation, topics, posts, devices) open in-app.
 class ProfilePage extends StatefulWidget {
   const ProfilePage({
     super.key,
@@ -24,7 +23,7 @@ class ProfilePage extends StatefulWidget {
   final FourpdaClient client;
   final bool authenticated;
 
-  /// Данные для чтения и редактирования профиля на сайте.
+  /// Web session for reading and editing the site profile.
   final WebSession? web;
   final VoidCallback? onLogout;
 
@@ -213,13 +212,13 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 }
 
-/// Очистить кэш страницы профиля (после редактирования).
+/// Clears the cached profile page (e.g. after editing).
 void invalidateProfileCache(int memberId) {
   _webCache.remove(memberId);
 }
 
-/// Страница профиля с сайта, кэшируется на 30 минут (используется шапкой и
-/// аватарками в постах). Одновременно идут не больше трёх загрузок.
+/// Site profile page cache (30 min TTL, used by headers and post avatars).
+/// Caps concurrent fetches at 3.
 final Map<int, ({DateTime at, Future<WebPage> page})> _webCache = {};
 
 int _active = 0;
@@ -252,8 +251,8 @@ Future<WebPage> loadWebPage(
   final f = _gated(() async {
     final url = 'https://4pda.to/forum/index.php?showuser=$memberId';
     var page = await fetchWebPage(web, url);
-    // Если с куками профиль не отдался (или вернулся скин без user-box),
-    // пробуем гостевой запрос, чтобы аватар и профиль всё равно загрузились.
+    // Fall back to a guest request if the cookie-authenticated page fails
+    // or returns a skin without user-box.
     if (web != null &&
         (page.status != 200 || WebProfile.parse(page.html) == null)) {
       try {
@@ -276,9 +275,9 @@ Future<WebPage> loadWebPage(
   return f;
 }
 
-/// Аватар пользователя: использует переданный [fallbackUrl] (из поста,
-/// комментария, QMS или `ms`), а при [fetchProfile] подгружает его со страницы
-/// профиля. При ошибке загрузки картинки аккуратно показывает первую букву ника.
+/// User avatar: uses [fallbackUrl] (from post, comment, QMS, or `ms`), or
+/// fetches from the profile page when [fetchProfile] is set. Falls back to the
+/// first letter of the username on error.
 class ProfileAvatar extends StatelessWidget {
   const ProfileAvatar({
     super.key,
@@ -362,8 +361,8 @@ class ProfileAvatar extends StatelessWidget {
   }
 }
 
-/// Профиль любого участника: статус, репутация, темы, регистрация, устройства,
-/// достижения. Все внутренние ссылки открываются внутри приложения.
+/// Member profile view (status, reputation, topics, registration, devices,
+/// achievements) with in-app navigation for internal links.
 class WebProfileView extends StatelessWidget {
   const WebProfileView({
     super.key,
@@ -779,7 +778,7 @@ class WebProfileView extends StatelessWidget {
   }
 }
 
-/// Профиль другого участника по id.
+/// Another member's profile page by ID.
 class ProfileViewPage extends StatelessWidget {
   const ProfileViewPage({super.key, required this.memberId});
   final int memberId;
@@ -812,9 +811,8 @@ class ProfileViewPage extends StatelessWidget {
   }
 }
 
-/// Единый экран редактирования профиля: личные данные (город, дата рождения,
-/// пол, контакты, «О себе»), отдельная подпись (если она отличается от
-/// личных данных) и смена пароля — всё на одной странице без дублирования.
+/// Unified profile editor: personal info, signature (if separate), and
+/// password change on a single page.
 class EditProfilePage extends StatefulWidget {
   const EditProfilePage({super.key, required this.web, required this.memberId});
   final WebSession web;
@@ -1031,7 +1029,7 @@ class _UserCpSectionCardState extends State<_UserCpSectionCard> {
       }
       await submitUserCpForm(widget.web, widget.form, values);
       if (!mounted) return;
-      // Очищаем поля пароля после успешной смены.
+      // Clear password fields after a successful change.
       for (final field in widget.form.fields) {
         if (field.kind == ProfileFieldKind.password) {
           _textCtrls[field.name]?.clear();

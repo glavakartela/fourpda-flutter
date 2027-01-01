@@ -1,4 +1,4 @@
-// Тесты без внешних зависимостей: dart run test/run_tests.dart
+// Dependency-free protocol test suite: dart run test/run_tests.dart
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -39,7 +39,7 @@ Uint8List hex(String s) => Uint8List.fromList([
 
 String fx(String name) => 'test/fixtures/$name';
 
-/// Мини-сервер, имитирующий поведение, видимое в трассе.
+/// Minimal mock server mimicking captured 4PDA protocol behavior.
 class MockServer {
   MockServer({this.ws = false, this.hang = false});
   final bool ws, hang;
@@ -82,7 +82,7 @@ class MockServer {
           }
           if (i < 0) return;
           handshakeHead = ascii.decode(b.sublist(0, i));
-          // ответ 101 и первый кадр в одном сегменте: проверка «хвоста»
+          // Send 101 response and first frame in one segment to test trailing data.
           s.add([
             ...ascii.encode(
               'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n'
@@ -128,7 +128,7 @@ class MockServer {
         _send(s, [rid, 0, '0.2.2']);
       case 'ma':
         _send(s, [rid, args[1] == 'good' ? 0 : 1]);
-      case 'zz': // три запроса, ответы в обратном порядке
+      case 'zz': // Hold three requests and reply in reverse order.
         _held.add((rid, args[0] as int));
         if (_held.length == 3) {
           for (final h in _held.reversed) {
@@ -137,8 +137,8 @@ class MockServer {
           _held.clear();
         }
       case 'ml':
-        // [логин, пароль, скрытый, код]: 'cap' требует капчу (статус 4), 'bad'
-        // отказ, 'odd' успех с неожиданным телом, остальные успех
+        // [login, password, hidden, code]: 'cap' -> captcha (status 4),
+        // 'bad' -> rejected, 'odd' -> malformed OK body, else success.
         final login = args[0] as String, code = args[3] as int;
         if (login == 'bad') {
           _send(s, [rid, 1]);
@@ -223,7 +223,7 @@ class MockServer {
           ],
         ]);
       case 'fs':
-        // синтетический раздел: id 10 = 120 тем и один подраздел 11 (3 темы)
+        // Synthetic forum: id 10 has 120 topics and subforum 11 (3 topics).
         final fid = args[0] as int, off = args[1] as int, lim = args[2] as int;
         final totalT = fid == 10 ? 120 : 3;
         final rows = <Object>[
@@ -311,7 +311,7 @@ class MockServer {
           <Object>[],
         ]);
       case 'fj':
-        // как у настоящего сервера: чужая раскладка = статус 3
+        // Match real server: wrong argument layout returns status 3.
         _send(
           s,
           args.length == 2
@@ -362,7 +362,7 @@ Endpoint ep(int port, [TransportKind k = TransportKind.rawTcp]) =>
     Endpoint('127.0.0.1', port, k);
 
 Future<void> main() async {
-  // ---------- формат u
+  // ---------- u codec
   test('u: roundtrip и точное совпадение байтов с Python-кодеком', () async {
     final j = jsonDecode(File(fx('u_cases.json')).readAsStringSync()) as Map;
     for (final c in j['roundtrip'] as List) {
@@ -402,7 +402,7 @@ Future<void> main() async {
     expect(threw, 'int32 переполнение');
   });
 
-  // ---------- кадры
+  // ---------- frames
   test(
     'кадры: настоящий поток сервера (общий inflate, ping, несжатый), любые куски',
     () async {
@@ -451,7 +451,7 @@ Future<void> main() async {
     },
   );
 
-  // ---------- сеть
+  // ---------- network
   test(
     'клиент: вход, ping->pong, конвейер вперемешку, неизвестная команда',
     () async {
@@ -575,7 +575,7 @@ Future<void> main() async {
     },
   );
 
-  // ---------- вход и QMS
+  // ---------- auth & QMS
   test('подключение без хэша: только ah, не авторизовано', () async {
     final srv = MockServer();
     final port = await srv.start();
@@ -731,7 +731,7 @@ Future<void> main() async {
     expect(m.attachments.isEmpty, 'вложение не списком игнорируется');
   });
 
-  // ---------- выбор endpoint
+  // ---------- endpoint selection
   test(
     'endpoint: упавший первый -> следующий, preferred идёт первым',
     () async {
@@ -746,7 +746,7 @@ Future<void> main() async {
       );
       expect(s.endpoint == ep(port), 'выбран рабочий');
       await s.client.close();
-      // порядок попыток при preferred
+      // Attempt order with preferred endpoint.
       final order = <int>[];
       final res = await connectBest<int>([ep(1), ep(2), ep(3)], (e, t) async {
         order.add(e.port);
@@ -822,7 +822,7 @@ Future<void> main() async {
     );
   });
 
-  // ---------- кастомизация
+  // ---------- layout customization
   test('layout: JSON туда-обратно и мягкий разбор мусора', () async {
     var l = const AppLayout().copyWith(
       dock: DockPosition.end,
@@ -1030,7 +1030,7 @@ Future<void> main() async {
           }
 
           flat(tree);
-          // текст без тегов не может быть длиннее исходника
+          // Plain text cannot be longer than raw BBCode source.
           expect(sb.length <= x.length, 'текст не раздулся');
           n++;
         }
@@ -1041,7 +1041,7 @@ Future<void> main() async {
     },
   );
 
-  // ---------- модели на реальных фикстурах
+  // ---------- models against captured fixtures
   Map<int, List<Object>> bodies() {
     final j =
         jsonDecode(File(fx('server_messages.json')).readAsStringSync()) as List;
@@ -1176,7 +1176,7 @@ Future<void> main() async {
         candidates: [ep(port)],
       );
       final c = s.client;
-      // k % 40 == 7: 7, 47, 87 в разделе 10 (120 тем), страницами по 50
+      // k % 40 == 7: hits 7, 47, 87 in forum 10 (120 topics, page size 50).
       final hits =
           await scanForumTopics(c, 10, 'redmi pro', pageSize: 50).toList();
       expectEq(hits.map((h) => h.topic.title.split('#').last).toList(), [
@@ -1205,7 +1205,7 @@ Future<void> main() async {
     },
   );
 
-  // ---------- исследование протокола
+  // ---------- protocol exploration
   test(
     'explore: разбор аргументов, шаблон, отказ на недопустимых типах',
     () async {
@@ -1240,8 +1240,8 @@ Future<void> main() async {
   test(
     'explore: эвристика постов находит строки на реальных фикстурах',
     () async {
-      // строки тем из `fs` выглядят как [id, ..., ts, ..., ник]: проверяем, что
-      // эвристика находит самый длинный список «постоподобных» строк
+      // Topic rows from `fs` look like [id, ..., ts, ..., nick]; verify
+      // the heuristic picks the longest list of post-like rows.
       final posts = guessPosts(bodies()[5]!);
       expectEq(posts.length, 30);
       expectEq(posts.first.id, 1106654);
@@ -1376,7 +1376,7 @@ Future<void> main() async {
   });
 
   test('web: windows-1251 и разбор страницы профиля', () async {
-    // «Привет, Ёж!» в windows-1251
+    // Windows-1251 encoded Cyrillic sample.
     final bytes = [
       0xCF,
       0xF0,
@@ -1445,7 +1445,7 @@ Future<void> main() async {
     );
   });
 
-  // ---------- темы через сайт
+  // ---------- web topics
   String dumpBb(List<BbNode> l) {
     final sb = StringBuffer();
     for (final n in l) {
@@ -1970,7 +1970,7 @@ Future<void> main() async {
       [500, 9001],
     );
 
-    // Объявления сайта из globalmesscontent не должны попадать в темы пользователя!
+    // Site announcements in globalmesscontent must not leak into user topics.
     final searchWithAnn = WebSearchPageData.parse('''
       <title>Поиск - 4PDA</title>
       <div id="go_1"><h4>Объявления</h4>
@@ -1995,7 +1995,7 @@ Future<void> main() async {
       'С наступающим Новым Годом!',
     );
 
-    // Самозакрытие [attachment="1:dummy"], HTML-сущности, youtube, rgb, size px.
+    // Self-closing [attachment="1:dummy"], HTML entities, youtube, rgb, and size px.
     final bb = parseBbcode(
       'До [attachment="1:dummy"] После &nbsp; &#8594; [youtube]dQw4w9WgXcQ[/youtube] [h2]Заголовок[/h2]',
     );
@@ -2018,7 +2018,7 @@ Future<void> main() async {
     const err = WebSiteException('Тема не найдена', statusCode: 404);
     expectEq(err.toString(), 'Тема не найдена', 'без префикса Bad state:');
 
-    // Извлечение текста ошибки без JS-кода и редиректа zfp_proceed.
+    // Error message extraction without JS noise and zfp_proceed redirect.
     const zfpHtml = '''
       <div id="html-err-doc-content">
         <div class="content">
@@ -2050,7 +2050,7 @@ Future<void> main() async {
       'распознан Cloudflare',
     );
 
-    // Вложенные <div> в globalmesscontent не должны утекать в выдачу поиска.
+    // Nested <div> inside globalmesscontent must not leak into search results.
     const nestedAnnHtml = '''
       <div id="go_1">
         <h4>Объявления</h4>
@@ -2066,7 +2066,7 @@ Future<void> main() async {
     expectEq(sr.hits.length, 1, 'в темах только тема пользователя');
     expectEq(sr.hits.single.title, 'Тема пользователя');
 
-    // Парсинг /pages/comments/<id>/ и /pages/posts/<id>.
+    // Parsing /pages/comments/<id>/ and /pages/posts/<id>.
     const commentsHtml = '''
       <title>User - Комментарии - 4PDA</title>
       <ul class="comment-list level-0">
@@ -2094,7 +2094,7 @@ Future<void> main() async {
     expectEq(sp.hits.length, 1);
     expectEq(sp.hits.single.title, 'Новый смартфон');
 
-    // DevDB не должен срабатывать на страницах ошибок и каталога.
+    // DevDB parser must reject error and catalog pages.
     expect(
       WebDevDbDevice.parse(
             '<h1>Кто здесь?</h1>Enable JavaScript and cookies to continue',
@@ -2107,7 +2107,7 @@ Future<void> main() async {
       'каталог без спецификаций не парсится как карточка устройства',
     );
 
-    // Ссылки: каталог DevDB vs карточка устройства, /pages/posts и /pages/comments.
+    // Links: DevDB catalog vs device page, /pages/posts and /pages/comments.
     expectEq(
       classifyLink('https://4pda.to/devdb/phones').kind,
       LinkKind.sitePage,
@@ -2125,7 +2125,7 @@ Future<void> main() async {
       LinkKind.search,
     );
 
-    // Профиль игнорирует пустую заглушку устройства.
+    // Profile skips empty device placeholders.
     final prof =
         WebProfile.parse('''
       <div class="user-box"><h1>Tester</h1></div>
@@ -2137,7 +2137,7 @@ Future<void> main() async {
     expectEq(prof.devices.length, 1);
     expectEq(prof.devices.single.name, 'Xiaomi 14');
 
-    // HTML-сущности в названиях разделов и объявлений.
+    // HTML entities in forum and announcement titles.
     final fp = ForumPageData.fromBody([
       <Object>[],
       212,
@@ -2167,7 +2167,7 @@ Future<void> main() async {
     expectEq(fp.topics.single.title, 'Тема "Тест"');
     expectEq(fp.topics.single.description, 'Описание & FAQ');
 
-    // Классический IPB-скин темы (`<table data-post>` + `postcolor`) + `data-av`.
+    // Classic IPB topic skin (`<table data-post>` + `postcolor`) and `data-av`.
     final classicTopic =
         WebTopicPage.parse('''
       <title>Классическая тема - 4PDA</title>
@@ -2187,7 +2187,7 @@ Future<void> main() async {
       'https://4pda.to/static/forum/uploads/01/42-999.png',
     );
 
-    // URL-нормализация картинок (4pda.ru -> 4pda.to, http -> https, data-av).
+    // Image URL normalization (4pda.ru -> 4pda.to, http -> https, data-av).
     expectEq(
       siteImageUrl('http://4pda.ru/static/forum/uploads/01/1-2.jpg'),
       'https://4pda.to/static/forum/uploads/01/1-2.jpg',
@@ -2197,7 +2197,7 @@ Future<void> main() async {
       'https://4pda.to/static/forum/uploads/01/2397201-22612756.png',
     );
 
-    // Посты пользователя в поиске (вложенные <div> не обрывают текст).
+    // User posts in search (nested <div> must not truncate post body).
     final userPosts = WebSearchPageData.parse('''
       <title>Поиск - 4PDA</title>
       <div class="borderwrap">
@@ -2223,7 +2223,7 @@ Future<void> main() async {
       'https://4pda.to/forum/index.php?act=search&st=20',
     );
 
-    // Ссылки на скачивание файлов 4PDA (CDN cs*, /dl/post/, /stat/go?u=).
+    // 4PDA attachment download links (cs* CDN, /dl/post/, /stat/go?u=).
     expectEq(
       classifyLink('https://cs5-3.4pda.to/36193219/app_v1.apk').kind,
       LinkKind.attachment,
@@ -2245,9 +2245,8 @@ Future<void> main() async {
       'https://cs5-1.4pda.to/999/test.apk',
     );
 
-    // Заголовок темы не должен затираться «Вошли как: ...», текущая страница
-    // определяется даже при `<b>1830</b>` или по номеру поста #36593, а пустая
-    // пешка `as6yrkVipllhByvIyz0bfQ8ZBBvbAD9WY.jpg` отбрасывается.
+    // Keep real topic title (not "logged in as"), parse `<b>1830</b>` page
+    // number, and drop the default placeholder avatar.
     final loggedTopic =
         WebTopicPage.parse('''
       <title>PixelOS для Redmi Note 8 - 4PDA</title>
@@ -2279,8 +2278,8 @@ Future<void> main() async {
     );
     expectEq(encodeFormCp1251('Привет 4PDA!'), '%CF%F0%E8%E2%E5%F2+4PDA%21');
 
-    // Официальные смайлы 4PDA (`splitSmileys`): :4PDA:, :-) без ложных
-    // срабатываний внутри URL и времени `12:30`.
+    // Official 4PDA smileys (`splitSmileys`): match :4PDA: and :-) without
+    // false positives in URLs or timestamps like `12:30`.
     final sm = splitSmileys(
       'С Новым Годом :4PDA: и :-) в 12:30 https://a.b/c:d',
     );
@@ -2294,8 +2293,8 @@ Future<void> main() async {
     );
     expectEq(smileyTags[1].arg, ':-)');
 
-    // BBCode: квадратные скобки внутри кавычек спойлера, одинарные кавычки в
-    // quote, `data-src` картинка внутри спойлера и snapback-иконка `alt="*"`.
+    // BBCode: brackets inside quoted spoiler args, single-quoted quote attrs,
+    // lazy `data-src` images, and snapback `alt="*"` links.
     final spBracket =
         parseBbcode('[spoiler="Android 14 [PixelOS]"]Текст[/spoiler]').single
             as BbTag;
@@ -2336,8 +2335,8 @@ Future<void> main() async {
       'data-src картинка внутри спойлера подхвачена',
     );
 
-    // Десктопный IPB-пост: иконка статуса (в т. ч. безымянная пешка без width/height)
-    // пропускается, а настоящий аватар 100x100 из `/s/` извлекается.
+    // Desktop IPB post: skip status icons (including unsized pawns) and pick
+    // the real 100x100 avatar from `/s/`.
     final desktopAv =
         WebTopicPage.parse('''
       <title>Тест аватарок - 4PDA</title>
@@ -2477,7 +2476,7 @@ Future<void> main() async {
     expect(l.autoTranslate, 'autoTranslate сохранён');
     expectEq(l.translateTarget, 'de');
 
-    // Итоги плюсов/минусов репутации `[+6157/-20]` и смайлы с `emoid` / IPB-цитаты
+    // Reputation totals `[+6157/-20]`, `emoid` smileys, and classic IPB quotes.
     final repTotals =
         WebReputationPage.parse('''
         <div class="borderwrap">
@@ -2600,8 +2599,7 @@ Future<void> main() async {
     expectEq(builtInThemePacks.length, 1);
     expectEq(builtInThemePacks.single.id, 'default_indigo');
 
-    // Тест тем на Flutter / Dart: FourpdaTheme -> экспорт -> обратный парсинг,
-    // стандартный ThemeData и .zip архив с theme.dart
+    // Flutter/Dart themes: FourpdaTheme roundtrip, ThemeData, and .zip with theme.dart.
     final dartRoundtrip = parseFlutterThemeSource(
       extracted.pack.toFlutterDart(),
     );
@@ -2646,7 +2644,7 @@ Future<void> main() async {
     expectEq(dartZipExtracted.pack.effect, ThemeEffect.liquidGlass);
     expectEq(dartZipExtracted.backgroundBytes?.length, fakePng.length);
 
-    // Полный пиксельный тест v2: geometry + typography + chrome + BBCode цвета + monoFontFile
+    // Full v2 theme test: geometry, typography, chrome, BBCode colors, monoFontFile.
     final pixelThemeDart = '''
       final theme = FourpdaTheme(
         id: 'cyber_brutalist',
@@ -2706,7 +2704,7 @@ Future<void> main() async {
     expectEq(pixelRoundtrip.dark.codeTextColor, 0xFF7CFFB2);
     expectEq(pixelRoundtrip.dark.gradientType, ThemeGradientType.radial);
 
-    // Тест ThemeLens: toJson -> fromJson, toFlutterDart -> parseFlutterThemeSource и жёсткий clamp
+    // ThemeLens: JSON/Dart roundtrip and strict clamping.
     const customLens = ThemeLens(
       width: 26.0,
       strength: 20.0,
@@ -2739,12 +2737,12 @@ Future<void> main() async {
     expectEq(lensDartRound.lens.highlightAngle, 180.0);
     expectEq(lensDartRound.lens.highlightWidth, 0.55);
 
-    // Недоверенные/битые значения в чужой теме жёстко ограничиваются
+    // Untrusted/invalid theme values are clamped to safe bounds.
     final hostileLens = ThemeLens.fromJson({
       'width': -999,
       'strength': 99999,
       'chromatic': 5.0,
-      'profile': [-2.0, 0.5, 42.0], // меньше 5 и вне [0, 1]
+      'profile': [-2.0, 0.5, 42.0], // fewer than 5 points and outside [0, 1]
       'highlightAngle': -45.0,
       'highlightWidth': 9.0,
     });
@@ -2773,7 +2771,7 @@ Future<void> main() async {
     expectEq(nanLens.highlightAngle, ThemeLens.defaultHighlightAngle);
     expectEq(nanLens.highlightWidth, ThemeLens.defaultHighlightWidth);
 
-    // Тест ThemeInteraction: toJson/fromJson, toFlutterDart/parseFlutterThemeSource и clamp
+    // ThemeInteraction: JSON/Dart roundtrip and clamping.
     const customInter = ThemeInteraction(
       buttonFeedback: ThemeButtonFeedback.bounce,
       neighborReaction: ThemeNeighborReaction.repel,
@@ -2856,7 +2854,7 @@ Future<void> main() async {
         httpsWebEndpoint,
       );
 
-      // 1. Внутренний транспорт `WebFallbackTransport` отвечает на `ah`, `ea`, `mb`
+      // 1. Internal `WebFallbackTransport` handles `ah`, `ea`, `mb`.
       final wt = WebFallbackTransport();
       final client = FourpdaClient(wt);
       final ah = await client.call('ah', ['1.9.43', '', 'test', 0, 0]);
@@ -2867,7 +2865,7 @@ Future<void> main() async {
       client.ping();
       await client.close();
 
-      // 2. Парсер ленты новостей `parseWebNewsList`
+      // 2. News list parser `parseWebNewsList`.
       final newsHtml = '''
       <article class="post ad" itemid="999999"></article>
       <article class="post" itemid="464975">
@@ -2888,7 +2886,7 @@ Future<void> main() async {
       expectEq(news.items.first.author, 'Автор');
       expectEq(news.items.first.commentsCount, 7);
 
-      // 3. Парсер статьи и комментариев `parseWebNewsArticle`
+      // 3. News article and comments parser `parseWebNewsArticle`.
       final artHtml = '''
       <meta property="og:image" content="https://4pda.to/s/hero.webp"/>
       <div class="article">
@@ -2911,7 +2909,7 @@ Future<void> main() async {
       expectEq(art.comments.first.author, 'Alice');
       expectEq(art.comments.first.text, 'Отлично!');
 
-      // 4. Парсер форума (`parseWebForumIndex`, `parseWebForumPage`)
+      // 4. Forum parsers (`parseWebForumIndex`, `parseWebForumPage`).
       final idxHtml = '''
       <div id="fo_281"><div class="cat_name"><a href="https://4pda.to/forum/index.php?showforum=281">Android</a></div>
       <div class="board_forum_row"><div class="board_forum_name"><a href="https://4pda.to/forum/index.php?showforum=212">Программы</a></div></div></div>
@@ -2938,7 +2936,7 @@ Future<void> main() async {
       expectEq(fp.topics.first.lastAuthor, 'Tester');
       expectEq(fp.totalTopics, 150);
 
-      // 5. Десктопный скин IPB + объявления `st=` + отсев ngagr
+      // 5. Desktop IPB skin, `st=` announcements, and ngagr filtering.
       final deskIdx = '''
       <div class="borderwrap">
         <div class="maintitle"><a href="https://4pda.to/forum/index.php?showforum=281">Android</a></div>
@@ -2969,7 +2967,7 @@ Future<void> main() async {
       expectEq(dfp.topics.first.replies, 42);
       expectEq(dfp.topics.first.lastAuthor, 'Admin');
 
-      // 6. Парсер формы входа `parseWebAuthForm`
+      // 6. Auth form parser `parseWebAuthForm`.
       final authHtml = '''
       <form id="auth" method="POST">
         <div class="captcha">

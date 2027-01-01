@@ -8,11 +8,10 @@ import 'package:fourpda_protocol/fourpda_protocol.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// 4PDA Lite: максимально лёгкий клиент без шейдеров, движка тем, фоновых
-/// таймеров и тяжёлых анимаций, с жёстким лимитом кэша изображений (8 МБ).
+/// 4PDA Lite: ultra-lightweight client without shaders, theme engine, or timers (8 MB image cache).
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Жёстко ограничиваем кэш изображений в ОЗУ (по умолчанию Flutter держит 100 МБ).
+  // Cap image cache in RAM (Flutter defaults to 100 MB).
   PaintingBinding.instance.imageCache.maximumSize = 18;
   PaintingBinding.instance.imageCache.maximumSizeBytes = 8 << 20;
 
@@ -31,7 +30,7 @@ Future<void> main() async {
 }
 
 // =========================================================================
-// Минимальное локальное хранилище (только сессия + светлая/тёмная + экономия ОЗУ)
+// Minimal local store (session, theme mode, low-RAM toggle)
 // =========================================================================
 
 class _LiteStore {
@@ -103,7 +102,7 @@ class _LiteStore {
 }
 
 // =========================================================================
-// Корень приложения
+// App root
 // =========================================================================
 
 class FourpdaLiteApp extends StatefulWidget {
@@ -230,7 +229,7 @@ class _FourpdaLiteAppState extends State<FourpdaLiteApp> {
 }
 
 // =========================================================================
-// Вход (с авто-фоллбэком и тумблером HTTPS для 4G/LTE)
+// Login (auto-fallback and HTTPS toggle for 4G/LTE)
 // =========================================================================
 
 class _LiteLoginScreen extends StatefulWidget {
@@ -454,7 +453,7 @@ class _LiteLoginScreenState extends State<_LiteLoginScreen> {
 }
 
 // =========================================================================
-// Главный экран (4 вкладки, минимум виджетов и памяти)
+// Home screen (4 tabs, minimal widgets and memory)
 // =========================================================================
 
 class _LiteHomeShell extends StatefulWidget {
@@ -515,7 +514,7 @@ class _LiteHomeShellState extends State<_LiteHomeShell> {
         selectedIndex: _tab,
         onDestinationSelected: (i) {
           if (i != _tab) {
-            // Сбрасываем неиспользуемый кэш картинок при смене вкладки.
+            // Evict unused images when switching tabs.
             PaintingBinding.instance.imageCache.clearLiveImages();
             setState(() => _tab = i);
           }
@@ -548,7 +547,7 @@ class _LiteHomeShellState extends State<_LiteHomeShell> {
 }
 
 // =========================================================================
-// 1. Новости + статья + комментарии
+// 1. News + article + comments
 // =========================================================================
 
 class _LiteNewsTab extends StatefulWidget {
@@ -744,7 +743,7 @@ class _LiteArticlePage extends StatelessWidget {
 }
 
 // =========================================================================
-// 2. Форум -> раздел -> тема
+// 2. Forum -> section -> topic
 // =========================================================================
 
 class _LiteForumIndexTab extends StatefulWidget {
@@ -1185,7 +1184,7 @@ class _LiteTopicPageState extends State<_LiteTopicPage> {
 }
 
 // =========================================================================
-// 3. Избранное
+// 3. Favorites
 // =========================================================================
 
 class _LiteFavoritesTab extends StatefulWidget {
@@ -1297,7 +1296,7 @@ class _LiteFavoritesTabState extends State<_LiteFavoritesTab> {
 }
 
 // =========================================================================
-// 4. Профиль / QMS / Минимальные настройки
+// 4. Profile / QMS / Minimal settings
 // =========================================================================
 
 class _LiteAccountTab extends StatelessWidget {
@@ -1514,7 +1513,7 @@ class _LiteQmsThreadPage extends StatelessWidget {
 }
 
 // =========================================================================
-// Сверхлёгкий рендер BBCode (текст, цитаты, код, спойлеры, ссылки, картинки)
+// Ultra-light BBCode renderer (text, quotes, code, spoilers, links, images)
 // =========================================================================
 
 class _LiteBbView extends StatelessWidget {

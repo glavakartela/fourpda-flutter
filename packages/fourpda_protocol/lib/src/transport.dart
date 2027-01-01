@@ -6,12 +6,8 @@ import 'dart:typed_data';
 
 import 'web_transport.dart';
 
-/// Как подключаться. Официальный клиент знает два пути:
-///  * rawTcp: обычный TCP, кадры сразу, БЕЗ HTTP-upgrade и без TLS;
-///  * tlsWebSocket: TLS + `GET /ws/` (Sec-WebSocket-Protocol: app) + кадры;
-///  * httpsWeb: запасной HTTPS-режим поверх `https://4pda.to` (Cloudflare),
-///    когда сотовый оператор (4G/LTE) блокирует сервер `app.4pda.to:993`.
-/// tcpWebSocket (upgrade без TLS) нужен для тестов.
+/// Transport mode: `rawTcp` (direct binary frames), `tlsWebSocket` (TLS + `/ws/`),
+/// `httpsWeb` (Cloudflare fallback via `https://4pda.to`), or `tcpWebSocket` (tests).
 enum TransportKind { rawTcp, tlsWebSocket, tcpWebSocket, httpsWeb }
 
 class Endpoint {
@@ -50,19 +46,15 @@ class Endpoint {
   String toString() => label;
 }
 
-/// Запасной HTTPS-эндпоинт через `https://4pda.to` (Cloudflare) —
-/// работает по мобильной сети 4G/LTE, даже когда `app.4pda.to:993` заблокирован.
+/// HTTPS fallback endpoint via `https://4pda.to` when `app.4pda.to:993` is blocked.
 const Endpoint httpsWebEndpoint = Endpoint(
   '4pda.to',
   443,
   TransportKind.httpsWeb,
 );
 
-/// Пути подключения к мобильному серверу 4PDA:
-/// 1) `app.4pda.to:993` (основной TCP из официального клиента),
-/// 2) прямой IP `31.131.253.250:993` (обход битого/блокирующего DNS мобильных операторов),
-/// 3) `app.4pda.to:443` (TLS WebSocket на случай блокировки порта 993),
-/// 4) `app.4pda.ru:443` (запасной TLS WebSocket).
+/// Default 4PDA mobile endpoints: primary TCP, direct IP (DNS bypass),
+/// and TLS WebSocket fallbacks on port 443.
 const List<Endpoint> stockEndpoints = [
   Endpoint('app.4pda.to', 993, TransportKind.rawTcp),
   Endpoint('31.131.253.250', 993, TransportKind.rawTcp),
@@ -91,9 +83,8 @@ class SocketTransport implements Transport {
       onDone: _onDone,
       cancelOnError: true,
     );
-    // Перехватываем асинхронные ошибки записи на разорванном сокете
-    // (например, при переключении Wi-Fi <-> 4G+ на Android), чтобы
-    // `Socket.done` не падал неперехваченным `SocketException`.
+    // Catch async write errors on dropped sockets (e.g. Wi-Fi <-> LTE handoff)
+    // so `Socket.done` never surfaces an unhandled `SocketException`.
     unawaited(_socket.done.then((_) {}, onError: _onError));
   }
 
@@ -118,8 +109,7 @@ class SocketTransport implements Transport {
     }
   }
 
-  /// HTTP-upgrade для путей 443 и тестов; остаток после заголовков
-  /// (кадры, пришедшие в том же сегменте) уходит в [input].
+  /// Performs the HTTP WebSocket upgrade; trailing bytes after headers go to [input].
   Future<void> upgrade(String host, {required Duration timeout}) {
     _upgraded = false;
     final c = _upgrade = Completer<void>();
@@ -214,9 +204,7 @@ class SocketTransport implements Transport {
   }
 }
 
-/// Открывает TCP-сокет с приоритетом IPv4 (устойчиво к «сломанному» IPv6
-/// у мобильных 4G/LTE-операторов, где `Socket.connect` иначе падает с
-/// `errno = 101 Network is unreachable`).
+/// Opens a TCP socket preferring IPv4 to avoid broken IPv6 routes on mobile networks.
 Future<Socket> _connectSocketSmart(
   String host,
   int port,
@@ -258,8 +246,8 @@ Future<Socket> _connectSocketSmart(
   throw lastError ?? SocketException('Не удалось подключиться к $host:$port');
 }
 
-/// Открывает транспорт к [e] (TCP/TLS + при необходимости upgrade,
-/// либо HTTPS-транспорт `https://4pda.to` для [TransportKind.httpsWeb]).
+/// Opens a transport to [e] (TCP/TLS + optional WebSocket upgrade, or
+/// HTTPS fallback for [TransportKind.httpsWeb]).
 Future<Transport> openEndpoint(Endpoint e, Duration timeout) async {
   if (e.kind == TransportKind.httpsWeb) {
     return WebFallbackTransport.connect(timeout: timeout);

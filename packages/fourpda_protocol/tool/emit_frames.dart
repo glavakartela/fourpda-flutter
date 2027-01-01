@@ -1,4 +1,4 @@
-// Печатает клиентские кадры, собранные Dart, для проверки Python-кодеком:
+// Emits Dart-encoded client frames for Python codec interop verification:
 //   dart run tool/emit_frames.dart | python3 ../../tools/check_interop.py frames -
 import 'dart:convert';
 import 'dart:typed_data';

@@ -24,8 +24,7 @@ import 'translator.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Защита от падения приложения на Android при резком обрыве TCP/TLS сокета
-  // во время переключения Wi-Fi <-> 4G/LTE или потери сотового сигнала.
+  // Prevent Android crashes on abrupt TCP/TLS disconnects during Wi-Fi <-> 4G/LTE handoffs.
   PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
     if (error is SocketException ||
         error is HttpException ||
@@ -116,8 +115,7 @@ class _FourpdaAppState extends State<FourpdaApp> with WidgetsBindingObserver {
     });
   }
 
-  /// Прозрачное переподключение при обрыве TCP/TLS-сокета (например, после
-  /// сна устройства или смены сети).
+  /// Transparently reconnects after a dropped TCP/TLS socket (e.g. wake or network switch).
   Future<void> _ensureConnected() async {
     final cur = session;
     if (cur == null || cur.client.isOpen || _reconnecting) return;
@@ -139,13 +137,13 @@ class _FourpdaAppState extends State<FourpdaApp> with WidgetsBindingObserver {
       NotificationCenter.instance.attach(fresh);
       setState(() => session = fresh);
     } catch (_) {
-      // повторим на следующем тике
+      // retry on next tick
     } finally {
       _reconnecting = false;
     }
   }
 
-  /// Загрузка настроек и автовход по сохранённому ключу (если включён).
+  /// Loads saved settings and auto-logs in with the stored key if enabled.
   Future<void> _restore() async {
     final savedLayout = await LayoutStore.load();
     if (savedLayout != null && mounted) {
@@ -295,9 +293,8 @@ class _FourpdaAppState extends State<FourpdaApp> with WidgetsBindingObserver {
   }
 }
 
-/// Вход по логину и паролю (с капчей) или в гостевом режиме.
-/// Пароль нигде не хранится; при включённом «Запомнить вход» на диск
-/// записывается только ключ входа (`SessionStore`).
+/// Login screen (credentials + captcha) or guest mode.
+/// Passwords are never stored; "Remember login" persists only the login key via `SessionStore`.
 class ConnectScreen extends StatefulWidget {
   const ConnectScreen({
     super.key,
@@ -366,8 +363,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     final s = await _openSession();
     var captcha = 0;
     while (true) {
-      // Основной мобильный сервер 4PDA (`app.4pda.to:993`) работает по
-      // raw TCP без TLS (как и официальный клиент).
+      // Primary 4PDA mobile server (`app.4pda.to:993`) uses raw TCP without TLS.
       final outcome = await loginWithPassword(
         s,
         login: login,
@@ -612,8 +608,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       _ => (icon: Icons.help_outline, selected: Icons.help, label: id),
     };
 
-/// Каркас с доком: позиция, порядок и цвета кнопок берутся из [AppLayout],
-/// а счётчики непрочитанного и всплывающие уведомления — из [NotificationCenter].
+/// Main shell with dock configured by [AppLayout] and badges/toasts from [NotificationCenter].
 class HomeShell extends StatefulWidget {
   const HomeShell({
     super.key,
@@ -898,8 +893,7 @@ class _HomeShellState extends State<HomeShell> {
                     );
                   }
 
-                  // В режиме Liquid Glass, кастомной поверхности или плавающего
-                  // дока используем настраиваемую панель навигации.
+                  // Use custom nav bar for Liquid Glass, custom surfaces, or floating dock.
                   final useCustomDock =
                       ext.hasCustomSurface ||
                       ext.floatingDock ||
@@ -1504,7 +1498,7 @@ class _QmsThreadPageState extends State<QmsThreadPage> {
   }
 }
 
-// ---------------------------------------------------------------- настройки
+// ---------------------------------------------------------------- settings
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key, required this.layout});

@@ -2,16 +2,15 @@ import 'dart:convert';
 
 import 'client.dart';
 
-/// Инструменты исследования протокола: отправить любую команду, показать
-/// сырой ответ, попробовать эвристику «похоже на посты».
+/// Protocol exploration utilities: send raw commands, inspect responses,
+/// and heuristically extract post-like rows.
 ///
-/// Нужны там, где раскладка ещё не снята трассой (чтение темы `fj`,
-/// профиль `md`/`mp`, избранное). Всё, что здесь угадано, помечено как
-/// гипотеза и не должно выдаваться за факт.
+/// Used where layouts lack packet traces (`fj` topics, `md`/`mp` profiles,
+/// favorites). Guessed fields are hypotheses and not guaranteed facts.
 
-/// Разбор аргументов из JSON-подобной строки: `[123, "текст", [1,2]]`.
-/// Формат `u` знает только массивы, int32 и строки, поэтому числа с точкой,
-/// bool и null отвергаются.
+/// Parses arguments from a JSON-like string: `[123, "text", [1,2]]`.
+/// The `u` format only supports lists, int32, and strings; floats, bools,
+/// and nulls are rejected.
 List<Object> parseConsoleArgs(String text) {
   final t = text.trim();
   if (t.isEmpty) return const [];
@@ -39,8 +38,7 @@ Object _checkU(Object? v) {
   throw FormatException('недопустимое значение ${v.runtimeType}: $v');
 }
 
-/// Подставляет `{id}`, `{offset}`, `{limit}` в шаблон аргументов и
-/// разбирает результат.
+/// Substitutes `{id}`, `{offset}`, `{limit}` in [template] and parses the result.
 List<Object> expandArgsTemplate(
   String template, {
   int id = 0,
@@ -53,7 +51,7 @@ List<Object> expandArgsTemplate(
       .replaceAll('{limit}', '$limit'),
 );
 
-/// Читаемый вывод значения с обрезкой длинных строк и глубины.
+/// Human-readable formatting with string and depth truncation.
 String prettyU(Object? v, {int maxString = 160, int maxDepth = 8}) {
   final sb = StringBuffer();
   void w(Object? x, int depth, int indent) {
@@ -96,10 +94,10 @@ String prettyU(Object? v, {int maxString = 160, int maxDepth = 8}) {
   return sb.toString();
 }
 
-/// Ответ как текст для консоли: статус и тело.
+/// Formats a response for console display (status and body).
 String formatResponse(Response r) => 'status ${r.status}\n${prettyU(r.body)}';
 
-/// «Пост», найденный эвристикой. Все поля догаданы по типам значений.
+/// Post record inferred heuristically by value types.
 class GuessedPost {
   const GuessedPost({
     required this.id,
@@ -111,17 +109,15 @@ class GuessedPost {
   final int id, time;
   final String author, text;
 
-  /// Исходная строка ответа, чтобы показать неопознанные поля.
+  /// Raw response row for displaying unidentified fields.
   final List<Object> raw;
 }
 
 bool _looksLikeTs(int n) => n >= 946684800 && n <= 4102444800; // 2000..2100
 
-/// Эвристика: ищет в ответе самый длинный список списков, строки которого
-/// содержат int (id), правдоподобную метку времени и текст. Автором
-/// считается самая короткая непустая строка без пробелов и квадратных
-/// скобок, текстом самая длинная строка.
-/// Это ГИПОТЕЗА на случай, пока раскладка `fj` не подтверждена трассой.
+/// Heuristically finds the longest list of rows containing an int (id),
+/// a plausible timestamp, and text. Shortest spaceless non-bracket string
+/// is treated as author; longest string as text. Hypothesis until `fj` is traced.
 List<GuessedPost> guessPosts(List<Object> body) {
   List<List<Object>>? best;
 
@@ -170,8 +166,8 @@ GuessedPost _toPost(List<Object> r) {
   return GuessedPost(id: id, time: ts, author: author, text: text, raw: r);
 }
 
-/// Варианты раскладки аргументов `fj` для подбора. Реальная раскладка не
-/// снята трассой; на `[{id}, {offset}, {limit}]` сервер отвечает статусом 3.
+/// Candidate `fj` argument layouts for probing. Actual layout is untraced;
+/// `[{id}, {offset}, {limit}]` returns status 3.
 const List<String> fjCandidateTemplates = [
   '[{id}]',
   '[{id}, 0]',
@@ -193,17 +189,15 @@ class ProbeResult {
   const ProbeResult(this.template, this.status, [this.flags = 0]);
   final String template;
 
-  /// Флаги, отправленные в старших битах id запроса.
+  /// Flags sent in the high bits of the request ID.
   final int flags;
 
-  /// Статус ответа или -1, если ответа не было (таймаут/ошибка).
+  /// Response status, or -1 on timeout/error.
   final int status;
 }
 
-/// Перебирает [templates] для читающей команды [cmd], останавливается на
-/// первом ответе со статусом 0 и непустым телом. Возвращает всё, что
-/// успели попробовать (последний элемент успешный, если подбор удался).
-/// Только для читающих команд: изменяющие отвергаются.
+/// Probes [templates] for read-only command [cmd], stopping at the first
+/// status 0 response with a non-empty body. Rejects mutating commands.
 Future<List<ProbeResult>> probeTemplates(
   FourpdaClient client,
   String cmd,
@@ -240,10 +234,9 @@ Future<List<ProbeResult>> probeTemplates(
   return out;
 }
 
-/// Команды, которые по `docs/PROTOCOL.md` что-то меняют на сервере или
-/// аккаунте (отправка сообщений и постов, репутация, жалобы, профиль,
-/// регистрация, вход, заметки модерации, ответ на опрос). Консоль не
-/// отправляет их без явного разрешения.
+/// Commands that mutate server or account state per `docs/PROTOCOL.md`
+/// (posting, reputation, reports, profile, auth, moderation, polls).
+/// The console blocks them unless explicitly allowed.
 const Set<String> mutatingCommands = {
   'qp',
   'mr',
@@ -269,7 +262,7 @@ const Set<String> mutatingCommands = {
 
 bool isMutatingCommand(String cmd) => mutatingCommands.contains(cmd.trim());
 
-/// Тонкая обёртка: отправить произвольную команду и вернуть ответ.
+/// Thin wrapper to send an arbitrary command and return its response.
 extension ExploreApi on FourpdaClient {
   Future<Response> raw(String cmd, [List<Object> args = const []]) =>
       call(cmd, args);

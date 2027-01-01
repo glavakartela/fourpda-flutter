@@ -3,9 +3,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-/// WebSocket-подобные кадры клиента 4PDA: RFC 6455, но клиентские кадры
-/// без маски, а бит RSV1 означает «payload сжат»: uint32 LE длины
-/// распакованного + raw DEFLATE.
+/// 4PDA WebSocket-like frames (RFC 6455): unmasked client frames, RSV1 marks
+/// compressed payloads (uint32 LE uncompressed length + raw DEFLATE).
 const int rsv1 = 0x40;
 const int opText = 1, opBinary = 2, opClose = 8, opPing = 9, opPong = 10;
 
@@ -92,11 +91,10 @@ class _Inflater {
 
 const List<int> _syncTail = [0x00, 0x00, 0xFF, 0xFF];
 
-/// Разбор входящего потока кадров.
+/// Inbound frame stream parser.
 ///
-/// [persistentInflate] = true: один inflate-контекст на соединение (так
-/// клиент читает ответы сервера). false: свежий контекст на каждое
-/// сообщение (так клиент сжимает свои запросы, у каждого свой finish).
+/// [persistentInflate] `true` shares one inflate context per connection (server
+/// responses); `false` resets per message (client requests).
 class InboundParser {
   InboundParser({this.persistentInflate = true});
   final bool persistentInflate;

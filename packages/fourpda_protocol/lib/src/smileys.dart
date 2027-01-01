@@ -1,9 +1,9 @@
 import 'bbcode.dart';
 
-/// Официальный базовый путь смайлов 4PDA (из `jsEmoticons` форума).
+/// Official 4PDA smiley base URL (from forum `jsEmoticons`).
 const String fourpdaSmileyBaseUrl = 'https://4pda.to/s/as6yuPiz0p3HexBT/';
 
-/// Полная таблица официальных смайлов 4PDA (`код -> имя GIF-файла`).
+/// Full table of official 4PDA smileys (`code -> GIF filename`).
 const Map<String, String> fourpdaSmileys = {
   ':happy:': 'happy.gif',
   ';)': 'wink.gif',
@@ -186,7 +186,7 @@ const Map<String, String> fourpdaSmileys = {
   ';-)': 'wink.gif',
 };
 
-/// URL официального GIF-смайла 4PDA по его текстовому коду (или null).
+/// Returns the official 4PDA GIF URL for a smiley code, or `null`.
 String? fourpdaSmileyUrl(String code) {
   final file = fourpdaSmileys[code];
   return file == null ? null : '$fourpdaSmileyBaseUrl$file';
@@ -204,20 +204,18 @@ RegExp _buildSmileyRegex() {
     if (k.startsWith(':') && k.endsWith(':') && k.length > 2) {
       parts.add(esc);
     } else {
-      // Пунктуационные смайлы (`:)`, `:-D`, `B)`, `o_O`) срабатывают только на
-      // границах пробелов/переводов строк/знаков препинания в конце фразы, чтобы
-      // не ломать URL, время `12:30` и пути `C:\`.
+      // Match punctuation smileys only at whitespace/punctuation boundaries so
+      // URLs, timestamps (`12:30`), and paths (`C:\`) stay intact.
       parts.add('(?<=^|[\\s(\\[])($esc)(?=\$|\\s|[.,!?;:\\)\\]])');
     }
   }
   return RegExp(parts.join('|'));
 }
 
-/// Разбивает обычный текст на узлы [BbText] и встроенные смайлы
-/// `BbTag('smiley', code, [BbText(gifUrl)])`.
+/// Splits plain text into [BbText] and inline `BbTag('smiley', code, [BbText(gifUrl)])` nodes.
 List<BbNode> splitSmileys(String text) {
   if (text.isEmpty) return const [];
-  // Быстрый выход, если в строке нет ни одного символа, с которого начинаются смайлы.
+  // Fast exit if no smiley-leading characters are present.
   if (!text.contains(':') &&
       !text.contains(';') &&
       !text.contains('(') &&

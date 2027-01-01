@@ -1,4 +1,4 @@
-/// Клиент протокола мобильного приложения 4PDA. Чистый Dart (dart:io).
+/// 4PDA mobile protocol client. Pure Dart (dart:io).
 library fourpda_protocol;
 
 export 'src/client.dart';

@@ -1,14 +1,13 @@
-/// Разбор BBCode форума 4PDA в дерево (чистый Dart, без Flutter).
+/// Pure-Dart 4PDA BBCode parser into a node tree.
 ///
-/// Парсер терпимый: незакрытые теги закрываются в конце, лишние закрывающие
-/// игнорируются как текст, неизвестные теги остаются обычным текстом.
-/// Внутри `code`, `codebox`, `php`, `html`, `sql` разбор отключён.
-/// В обычном тексте подставляются HTML-сущности (`&nbsp;`, `&#128514;` и т. п.).
+/// Lenient: unclosed tags close at EOF, stray closing/unknown tags stay as text,
+/// markup is disabled inside `code`/`codebox`/`php`/`html`/`sql`, and HTML entities
+/// are decoded in plain text.
 library;
 
 import 'topic_web.dart' show htmlUnescape;
 
-/// Узел дерева: либо текст, либо тег с аргументом и детьми.
+/// Tree node: either plain text or a tag with an optional argument and children.
 sealed class BbNode {
   const BbNode();
 }
@@ -23,14 +22,14 @@ final class BbText extends BbNode {
 final class BbTag extends BbNode {
   BbTag(this.name, this.arg, this.children);
 
-  /// Имя в нижнем регистре.
+  /// Lowercase tag name.
   final String name;
 
-  /// Аргумент после `=` (`[color=red]` -> `red`), без внешних кавычек.
+  /// Unquoted argument after `=` (e.g. `[color=red]` -> `red`).
   final String? arg;
   final List<BbNode> children;
 
-  /// Простой текст внутри (без тегов), для подписей и ссылок без аргумента.
+  /// Concatenated plain text of all descendants (for labels and bare links).
   String get plainText {
     final sb = StringBuffer();
     void walk(List<BbNode> l) {
@@ -53,7 +52,7 @@ final class BbTag extends BbNode {
       '[$name${arg == null ? '' : '=$arg'}](${children.join(',')})';
 }
 
-/// Теги, которые парсер понимает как теги. Остальное остаётся текстом.
+/// Recognized BBCode tags; all other bracketed text remains plain text.
 const Set<String> knownBbTags = {
   'b',
   'strong',
@@ -151,13 +150,13 @@ const Set<String> knownBbTags = {
   'devdb',
 };
 
-/// Теги без закрывающей пары.
+/// Self-closing tags without a closing counterpart.
 const Set<String> _selfClosing = {'hr', 'br', '*'};
 
-/// Теги-списки, внутри которых `[*]` закрывает предыдущий пункт.
+/// List containers where `[*]` implicitly closes the previous item.
 const Set<String> _listContainers = {'list', 'numlist', 'ul', 'ol'};
 
-/// Внутри этих тегов разметка не разбирается.
+/// Raw tags whose contents are not parsed as BBCode.
 const Set<String> _rawTags = {'code', 'codebox', 'php', 'html', 'sql'};
 
 class _Open {
@@ -168,9 +167,8 @@ class _Open {
   final List<BbNode> children;
 }
 
-/// Находит закрывающую `]` для тега, начавшегося в [openBracket],
-/// игнорируя `]` внутри двойных или одинарных кавычек (например,
-/// `[spoiler="Android 14 [PixelOS]"]`).
+/// Finds the closing `]` for a tag at [openBracket], ignoring `]` inside quotes
+/// (e.g. `[spoiler="Android 14 [PixelOS]"]`).
 int _findClosingBracket(String src, int openBracket) {
   String? quote;
   for (var j = openBracket + 1; j < src.length; j++) {
@@ -201,7 +199,7 @@ String? _stripQuotes(String? a) {
   return s;
 }
 
-/// Разобрать [src] в список узлов верхнего уровня.
+/// Parses [src] into top-level BBCode nodes.
 List<BbNode> parseBbcode(String src) {
   final root = _Open('', null, '');
   final stack = <_Open>[root];
@@ -241,7 +239,7 @@ List<BbNode> parseBbcode(String src) {
     final inner = src.substring(lb + 1, rb);
     final raw = src.substring(lb, rb + 1);
 
-    // Внутри «сырого» тега ищем только его закрытие.
+    // Inside a raw tag, only match its closing tag.
     final top = stack.last;
     if (_rawTags.contains(top.name)) {
       if (inner.trim().toLowerCase() == '/${top.name}') {
@@ -265,7 +263,7 @@ List<BbNode> parseBbcode(String src) {
         }
       }
       if (idx < 0) {
-        // Лишний [/attachment] или [/*] не печатаем как мусор.
+        // Drop stray [/attachment] or [/*] instead of emitting noise.
         if (name != 'attachment' && name != '*') addText(raw);
       } else {
         while (stack.length > idx + 1) {
@@ -277,7 +275,7 @@ List<BbNode> parseBbcode(String src) {
       continue;
     }
 
-    // Открывающий тег: имя (буквы/цифры/*/_/-) до '=' или пробела.
+    // Opening tag: name (alphanumeric/*/_/-) followed by '=' or whitespace.
     final m = RegExp(
       r'^([a-zA-Z0-9*_-]+)(?:[=\s](.*))?$',
       dotAll: true,
@@ -298,7 +296,7 @@ List<BbNode> parseBbcode(String src) {
     }
 
     if (name == '*') {
-      // новый пункт закрывает предыдущий, если тот ещё открыт в этом списке
+      // Close the previous list item if still open in this list.
       var k = stack.length - 1;
       while (k > 0 &&
           stack[k].name != '*' &&
@@ -315,8 +313,7 @@ List<BbNode> parseBbcode(String src) {
       stack.last.children.add(BbTag(name, arg, []));
     } else if (name == 'attachment' &&
         (arg != null || lowerSrc.indexOf('[/attachment]', rb + 1) < 0)) {
-      // На 4PDA `[attachment="1:dummy"]` и `[attachment=123:file]` не имеют
-      // закрывающего тега; без самозакрытия они съедают остаток текста!
+      // On 4PDA, `[attachment="1:dummy"]` / `[attachment=123:file]` are self-closing.
       stack.last.children.add(BbTag(name, arg, []));
     } else {
       stack.add(_Open(name, arg, raw));
@@ -330,8 +327,7 @@ List<BbNode> parseBbcode(String src) {
   return root.children;
 }
 
-/// Разбор цвета BBCode: `#RRGGBB`, `#RGB`, `rgb(r,g,b)`, `rgba(...)`, CSS имя.
-/// Возвращает ARGB или null.
+/// Parses a BBCode color (`#RRGGBB`, `#RGB`, `rgb()`, `rgba()`, CSS name) to ARGB.
 int? parseBbColor(String? s) {
   if (s == null) return null;
   final v = s.trim().toLowerCase();
@@ -439,8 +435,7 @@ const Map<String, int> _cssColors = {
   'rebeccapurple': 0xFF663399,
 };
 
-/// Размер BBCode `[size=N]`: понимает шкалу 4PDA `1..7`, а также `px`, `pt`
-/// и проценты (`120%`).
+/// Maps `[size=N]` (4PDA scale `1..7`, `px`, `pt`, or `%`) to a font-size multiplier.
 double bbSizeScale(String? arg) {
   final raw = (arg ?? '').trim().toLowerCase();
   if (raw.isEmpty) return 1.0;
@@ -460,8 +455,7 @@ double bbSizeScale(String? arg) {
   return 1.0;
 }
 
-/// Заголовок цитаты: `[quote name="Ник" date="..." post=123]` на 4PDA
-/// приходит как `[quote name="..." date="..." post=...]` либо `[quote=Ник]`.
+/// Parsed quote metadata from `[quote name="..." date="..." post=...]` or `[quote=Nick]`.
 class QuoteMeta {
   const QuoteMeta({this.author, this.date, this.postId});
   final String? author, date;

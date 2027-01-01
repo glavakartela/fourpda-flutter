@@ -9,8 +9,8 @@ import '../translator.dart';
 import 'profile.dart';
 import 'search.dart';
 
-/// Диалог повышения (+) или понижения (-) репутации пользователя на 4PDA.
-/// Возвращает `true`, если голос успешно отправлен.
+/// Dialog to upvote (+) or downvote (-) a 4PDA user's reputation.
+/// Returns `true` if the vote was submitted.
 Future<bool> showReputationVoteDialog(
   BuildContext context, {
   required int memberId,
@@ -134,9 +134,8 @@ Future<bool> showReputationVoteDialog(
   return result == true;
 }
 
-/// История репутации пользователя внутри приложения со счётчиками +/-,
-/// фильтрами (Все / Плюсы / Минусы), режимом «Получено / Выдано» и кнопками
-/// голосования (+) / (-).
+/// In-app user reputation history with +/- counters, filters, received/given
+/// toggle, and voting buttons.
 class ReputationPage extends StatefulWidget {
   const ReputationPage({super.key, required this.memberId, this.nick});
   final int memberId;
@@ -651,8 +650,8 @@ class _ReputationCard extends StatelessWidget {
   }
 }
 
-/// Карточка устройства DevDB внутри приложения с вкладками:
-/// Характеристики, Отзывы, Обсуждения, Прошивки и Публикации.
+/// In-app DevDB device page with Specs, Reviews, Discussions, Firmware,
+/// and Publications tabs.
 class DevDbPage extends StatefulWidget {
   const DevDbPage({super.key, required this.url, this.title});
   final String url;
@@ -1200,8 +1199,8 @@ class _DevDbPageState extends State<DevDbPage> {
   }
 }
 
-/// Результаты поиска по сайту внутри приложения (темы/посты пользователя),
-/// с плавным переходом к встроенному поиску при защите Cloudflare.
+/// In-app site search results (user topics/posts), with fallback to built-in
+/// search if Cloudflare blocks the request.
 class WebSearchResultsPage extends StatefulWidget {
   const WebSearchResultsPage({
     super.key,
@@ -1498,8 +1497,7 @@ class _WebSearchResultsPageState extends State<WebSearchResultsPage> {
   }
 }
 
-/// Просмотр любой прочей страницы 4pda.to (правила, справка и т. д.) внутри
-/// приложения.
+/// In-app viewer for miscellaneous 4pda.to pages (rules, help, etc.).
 class SitePageScreen extends StatefulWidget {
   const SitePageScreen({super.key, required this.url, this.title});
   final String url;

@@ -10,12 +10,9 @@ import 'news.dart';
 
 enum SearchTab { forums, topics, news }
 
-/// Поиск. Серверной команды поиска в трассах нет, поэтому поиск идёт на
-/// стороне клиента (см. `search.dart` в `fourpda_protocol`):
-/// - «Разделы»: мгновенный фильтр по списку разделов;
-/// - «Темы»: просмотр тем выбранного раздела страницами с отбором по
-///   названию, описанию и нику последнего автора;
-/// - «Новости»: просмотр ленты с отбором по заголовку, лиду, автору, тегам.
+/// Client-side search (no server search command in traces; see `search.dart`
+/// in `fourpda_protocol`): instant forum filter, paginated topic scan, and
+/// news feed scan.
 class SearchPage extends StatefulWidget {
   const SearchPage({
     super.key,
@@ -44,11 +41,11 @@ class _SearchPageState extends State<SearchPage>
     text: widget.initialQuery,
   );
 
-  // разделы
+  // Forums
   List<ForumIndexEntry>? _index;
   Object? _indexError;
 
-  // темы
+  // Topics
   ForumIndexEntry? _forum;
   bool _deep = false;
   final List<TopicHit> _topicHits = [];
@@ -58,7 +55,7 @@ class _SearchPageState extends State<SearchPage>
   Object? _topicError;
   bool _topicsStarted = false;
 
-  // новости
+  // News
   final List<NewsItem> _newsHits = [];
   StreamSubscription<NewsItem>? _newsSub;
   bool _newsRunning = false;
@@ -255,7 +252,7 @@ class _SearchPageState extends State<SearchPage>
     );
   }
 
-  // ------------------------------------------------------------------ вкладки
+  // ------------------------------------------------------------------ tabs
 
   Widget _forumsTab() {
     if (_indexError != null) return ErrorView(error: _indexError!);

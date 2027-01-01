@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Падает, если в репозиторий попало то, чего там быть не должно:
-# трассы (в них хэш сессии), APK и smali официального клиента (чужой
-# закрытый код), ключи подписи, похожие на секреты строки.
+# Fails if forbidden files or secret-like tokens are tracked in the repo
+# (traces with session hashes, stock APK/smali, signing keys, tokens).
 set -euo pipefail
 fail=0
 
@@ -12,14 +11,14 @@ if [ -n "$bad" ]; then
   fail=1
 fi
 
-# хэш сессии в пакете ma: ["ma", id, "<32 hex>"]
+# Session hash in `ma` packet: ["ma", id, "<32 hex>"]
 if git grep -nE '"ma",[0-9]+,"[0-9a-f]{32}"' >/dev/null; then
   echo "::error::похоже на хэш сессии (пакет ma) в исходниках"
   git grep -nE '"ma",[0-9]+,"[0-9a-f]{32}"' | sed 's/"[0-9a-f]\{32\}"/"<хэш скрыт>"/' || true
   fail=1
 fi
 
-# push-токен FCM
+# FCM push token
 if git grep -nE 'APA91b[A-Za-z0-9_-]{20,}' >/dev/null; then
   echo "::error::похоже на push-токен FCM в исходниках"
   fail=1

@@ -2,14 +2,12 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-/// Двухпружинный физический движок «жидкой капли» (liquid thumb), портированный
-/// из `IconRecolorLiquid` (`rust/iconcore/src/motion.rs`).
+/// Dual-spring "liquid thumb" physics engine ported from `IconRecolorLiquid`
+/// (`rust/iconcore/src/motion.rs`).
 ///
-/// Левый и правый края пилюли управляются двумя независимыми затухающими
-/// пружинами: ведущий край быстрее (`leadK > trailK`), догоняющий мягче —
-/// благодаря этому индикатор органично растягивается в полёте, слегка
-/// сплющивается при приземлении, подсвечивается от скорости (`glow`) и
-/// упруго «резиново» тормозит у границ панели при перетаскивании пальцем.
+/// Independent damped springs drive the left and right edges (`leadK > trailK`),
+/// creating natural stretch-in-flight, landing squash, velocity glow, and
+/// rubber-band resistance at bar edges.
 class LiquidThumbEngine extends ChangeNotifier {
   LiquidThumbEngine({
     required int count,
@@ -27,7 +25,7 @@ class LiquidThumbEngine extends ChangeNotifier {
     _targetRight = _right;
   }
 
-  // Базовые константы из `IconRecolorLiquid/rust/iconcore/src/motion.rs`
+  // Base spring constants from `IconRecolorLiquid/rust/iconcore/src/motion.rs`
   static const double _leadK = 250.0;
   static const double _leadZ = 0.80;
   static const double _trailK = 180.0;
@@ -69,7 +67,7 @@ class LiquidThumbEngine extends ChangeNotifier {
   bool get isSettled => _settled;
   bool get isDragging => _dragging;
 
-  /// Обновляет число вкладок или масштаб жёсткости/демпфирования из темы.
+  /// Updates slot count and theme spring stiffness/damping multipliers.
   void configure({
     required int count,
     double? stiffnessScale,
@@ -96,7 +94,7 @@ class LiquidThumbEngine extends ChangeNotifier {
     }
   }
 
-  /// Переводит целевой слот на [index].
+  /// Moves target slot to [index].
   void select(int index, {bool snap = false}) {
     final next = index.clamp(0, _count - 1);
     _selected = next;
@@ -118,7 +116,7 @@ class LiquidThumbEngine extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Устанавливает состояние нажатия пальца на панель.
+  /// Sets finger press state on the bar.
   void setPressed(bool pressed) {
     if (_pressed == pressed) return;
     _pressed = pressed;
@@ -126,7 +124,7 @@ class LiquidThumbEngine extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Обновляет позицию перетаскиваемого центра в единицах слотов (`0..count`).
+  /// Updates dragged center position in slot units (`0..count`).
   void drag(double centerInSlots) {
     _dragging = true;
     final clamped = _rubberBand(centerInSlots, 0.5, _count - 0.5);
@@ -136,11 +134,11 @@ class LiquidThumbEngine extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Отпускает перетаскивание и возвращает выбранный индекс ближайшего слота.
+  /// Releases drag and returns the nearest snapped slot index.
   int release() {
     _dragging = false;
     final center = 0.5 * (_left + _right) - 0.5;
-    // Учитываем остаточную инерцию при броске (flick).
+    // Account for flick inertia.
     final vCenter = 0.5 * (_vLeft + _vRight);
     final projected = center + vCenter * 0.06;
     final next = projected.round().clamp(0, _count - 1);
@@ -148,8 +146,8 @@ class LiquidThumbEngine extends ChangeNotifier {
     return next;
   }
 
-  /// Продвигает симуляцию на [dtSeconds] (с подшагами <= 1/240с для стабильности).
-  /// Возвращает `true`, если симуляция всё ещё активна и нужен следующий кадр.
+  /// Advances simulation by [dtSeconds] (sub-stepped <= 1/240s for stability).
+  /// Returns `true` if still active and another frame is needed.
   bool step(double dtSeconds) {
     final dt = dtSeconds.clamp(0.0, 0.05);
     if (dt <= 0) return !_settled;
@@ -162,8 +160,7 @@ class LiquidThumbEngine extends ChangeNotifier {
     }
 
     final width = math.max(0.35, _right - _left);
-    // Сжатие по высоте при вытягивании (сохранение площади капли) + лёгкий
-    // отклик при нажатии пальца.
+    // Area-preserving vertical squash on stretch + subtle press compression.
     final stretchRatio = (width - 1.0).clamp(-0.3, 1.4);
     final rawScaleY =
         1.0 -
@@ -235,7 +232,7 @@ class LiquidThumbEngine extends ChangeNotifier {
     _left += _vLeft * h;
     _right += _vRight * h;
 
-    // Гарантируем минимальную ширину пилюли (края не пересекаются).
+    // Enforce minimum pill width so edges never cross.
     const minWidth = 0.65;
     if (_right - _left < minWidth) {
       final mid = 0.5 * (_left + _right);
@@ -248,7 +245,7 @@ class LiquidThumbEngine extends ChangeNotifier {
     _pressEnv += (pressTarget - _pressEnv) * (1.0 - math.exp(-h * envRate));
   }
 
-  /// Резиновое торможение за пределами `[lo, hi]` через `0.35 * tanh(|over|/0.35)`.
+  /// Rubber-band clamping outside `[lo, hi]` via `0.35 * tanh(|over|/0.35)`.
   static double _rubberBand(double x, double lo, double hi) {
     if (x < lo) {
       final over = lo - x;

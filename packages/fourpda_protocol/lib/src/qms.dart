@@ -12,8 +12,7 @@ final RegExp _imageExtRe = RegExp(
   caseSensitive: false,
 );
 
-/// Модели QMS: раскладка полей сверена с реальными ответами `ql` и `qt`
-/// (типы, числа и согласованность между ними). Время: Unix-секунды UTC.
+/// QMS models matching `ql` and `qt` responses. Timestamps are UTC Unix seconds.
 class QmsDialogSummary {
   const QmsDialogSummary({
     required this.id,
@@ -68,11 +67,10 @@ class QmsContact {
   final int memberId, group, lastActivity, lastMessageTime, unread;
   final String nick, avatarUrl;
 
-  /// Системный контакт («Сообщения 4PDA», id 0): в его диалоге «Оповещения»
-  /// приходят события аккаунта (репутация, упоминания и т. д.).
+  /// System contact (id 0) delivering account notifications.
   bool get isSystem => memberId == 0;
 
-  /// В `ql []` обычно пусто; заполняется ответом на `ql [memberId]`.
+  /// Usually empty in `ql []`; populated by `ql [memberId]`.
   final List<QmsDialogSummary> dialogs;
 }
 
@@ -80,7 +78,7 @@ class QmsAttachment {
   const QmsAttachment(this.raw);
   factory QmsAttachment.fromList(List<Object> l) => QmsAttachment(l);
 
-  /// Раскладка: `[id, kind, name, size, preview_or_url, width, height]`.
+  /// Field layout: `[id, kind, name, size, preview_or_url, width, height]`.
   final List<Object> raw;
   int get id => _i(raw, 0);
   int get kind => _i(raw, 1);
@@ -89,10 +87,9 @@ class QmsAttachment {
   int get width => _i(raw, 5);
   int get height => _i(raw, 6);
 
-  /// Имя или URL превью-картинки из полей вложения (короткий токен `3fSV...jpg`,
-  /// либо полный/относительный URL).
+  /// Preview image token or URL extracted from attachment fields.
   String? get imageName {
-    // Сначала проверяем поля помимо имени файла (обычно индекс 4).
+    // Check fields other than filename first (typically index 4).
     for (var i = 0; i < raw.length; i++) {
       if (i == 2) continue;
       final v = raw[i];
@@ -111,13 +108,13 @@ class QmsAttachment {
     return null;
   }
 
-  /// Полный URL превью (если пришло в полях ответа).
+  /// Full preview URL if present in the response fields.
   String? get previewUrl {
     final token = imageName;
     return token == null ? null : siteImageUrl(token);
   }
 
-  /// Прямой адрес скачивания вложения с сайта 4PDA.
+  /// Direct 4PDA attachment download URL.
   String? get downloadUrl {
     if (id > 0) {
       final safeName = Uri.encodeComponent(name.isEmpty ? 'file' : name);
@@ -126,13 +123,13 @@ class QmsAttachment {
     return previewUrl;
   }
 
-  /// Является ли вложение изображением (по расширению, размерам или превью).
+  /// Whether this attachment is an image (by extension, dimensions, or preview).
   bool get isImage =>
       previewUrl != null ||
       _imageExtRe.hasMatch(name) ||
       (width > 0 && height > 0);
 
-  /// Лучший URL для показа картинки в клиенте (превью или адрес скачивания).
+  /// Best URL to display the image (preview or download fallback).
   String? get imageUrl => previewUrl ?? (isImage ? downloadUrl : null);
 }
 
@@ -200,9 +197,9 @@ List<Object> _ok(Response r, String what) {
   return r.body;
 }
 
-/// Чтение QMS.
+/// QMS read API.
 extension QmsApi on FourpdaClient {
-  /// Список контактов (до ~20 последних).
+  /// Recent QMS contacts (up to ~20).
   Future<List<QmsContact>> qmsContacts() async {
     final b = _ok(await call('ql'), 'ql');
     return [
@@ -211,7 +208,7 @@ extension QmsApi on FourpdaClient {
     ];
   }
 
-  /// Диалоги одного контакта.
+  /// Dialogs for a single contact.
   Future<List<QmsDialogSummary>> qmsDialogs(int contactId) async {
     final b = _ok(await call('ql', [contactId]), 'ql');
     final rows = _l(b, 0);
@@ -219,8 +216,7 @@ extension QmsApi on FourpdaClient {
     return QmsContact.fromList((rows.first as List).cast<Object>()).dialogs;
   }
 
-  /// Последние [last] сообщений диалога, по возрастанию id
-  /// (`qt [id, 0, -last]`).
+  /// Last [last] messages of a dialog ordered by ascending id (`qt [id, 0, -last]`).
   Future<QmsThread> qmsThread(int dialogId, {int last = 60}) async {
     final b = _ok(await call('qt', [dialogId, 0, -last]), 'qt');
     return QmsThread.fromBody(b);

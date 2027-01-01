@@ -8,7 +8,7 @@ import 'package:fourpda_protocol/fourpda_protocol.dart';
 import 'bbcode_view.dart';
 import 'l10n.dart';
 
-/// Теги, содержимое которых не должно переводиться (код, картинки, смайлы, медиа).
+/// Tags whose contents must not be translated (code, images, smileys, media).
 const Set<String> _nonTranslatableTags = {
   'code',
   'codebox',
@@ -46,11 +46,10 @@ bool _isTranslatableText(String s) {
   return _hasLettersRe.hasMatch(t);
 }
 
-/// Сервис автоматического перевода постов, статей, отзывов и QMS без API-ключей.
+/// Keyless auto-translation service for posts, articles, reviews, and QMS.
 ///
-/// Поддерживает перевод с сохранением дерева BBCode ([translateBbNodes]):
-/// переводит только текстовые листья и заголовки спойлеров, не ломая теги
-/// `[b]`, `[url]`, `[quote]`, `[spoiler]`, `[img]`, смайлы и списки.
+/// [translateBbNodes] translates only text leaves and spoiler titles while
+/// preserving BBCode structure, tags, smileys, and lists.
 class TranslationService {
   TranslationService._();
   static final TranslationService instance = TranslationService._();
@@ -68,7 +67,7 @@ class TranslationService {
     _ => code,
   };
 
-  /// Переводит обычную строку [text] на язык [targetLang] с кэшированием.
+  /// Translates plain [text] to [targetLang] with caching.
   Future<String> translate(
     String text, {
     required String targetLang,
@@ -98,17 +97,14 @@ class TranslationService {
     return future;
   }
 
-  /// Переводит дерево [BbNode], полностью сохраняя структуру BBCode и смайлы:
-  /// сначала выделяет коды смайлов (`:4PDA:`, `:-)` и т. д.) в защищённые
-  /// теги `smiley`, затем переводит только текстовые листья и заголовки
-  /// спойлеров, не ломая ссылки, жирный/цвет, цитаты, спойлеры, картинки и код.
+  /// Translates a [BbNode] tree while preserving BBCode structure and smileys:
+  /// isolates smiley codes first, then translates only text leaves and spoiler titles.
   Future<List<BbNode>> translateBbNodes(
     List<BbNode> nodes, {
     required String targetLang,
     String sourceLang = 'auto',
   }) async {
-    // 1. Выделяем смайлы до перевода, чтобы Google Translate не переводил
-    // `:wallbash:`, `:thank_you:`, `:4PDA:` и не портил их.
+    // 1. Isolate smileys before translation so Google Translate does not mangle them.
     List<BbNode> prepSmileys(List<BbNode> list) {
       final out = <BbNode>[];
       for (final n in list) {
@@ -133,7 +129,7 @@ class TranslationService {
     final masks = <List<String>>[];
 
     String maskTokens(String s, List<String> saved) {
-      // Защищаем случайные остаточные [bbcode]-фрагменты и URL внутри текста.
+      // Protect stray [bbcode] fragments and URLs inside plain text.
       return s.replaceAllMapped(
         RegExp(r'\[/?[a-zA-Z0-9_*]+(?:=[^\]]*)?\]|https?://\S+'),
         (m) {
@@ -190,8 +186,7 @@ class TranslationService {
       if (cursor >= translated.length) return original;
       final idx = cursor++;
       final t = unmaskTokens(translated[idx], masks[idx]);
-      // Сохраняем исходные ведущие и хвостовые пробелы/переводы строк, чтобы
-      // форматирование вроде `[b]Слово[/b] текст` не склеивалось.
+      // Preserve leading/trailing whitespace so adjacent formatting stays separated.
       final lead = RegExp(r'^\s*').firstMatch(original)?.group(0) ?? '';
       final trail = RegExp(r'\s*$').firstMatch(original)?.group(0) ?? '';
       return '$lead$t$trail';
@@ -222,7 +217,7 @@ class TranslationService {
     return rebuild(prepped);
   }
 
-  /// Переводит список текстовых сегментов батчем с кэшированием каждого сегмента.
+  /// Batch-translates text segments with per-segment caching.
   Future<List<String>> _translateBatch(
     List<String> segments, {
     required String targetLang,
@@ -251,9 +246,8 @@ class TranslationService {
       return [for (final r in results) r ?? ''];
     }
 
-    // Группируем по 1200 символов с числовыми маркерами `⟦0⟧` для 1 быстрого
-    // HTTP-запроса; если переводчик изменил маркер, аккуратно переводим
-    // сегменты по отдельности.
+    // Batch up to 1200 chars with `⟦0⟧` markers into one request;
+    // fall back to per-segment translation if markers are altered.
     final groups = <List<int>>[];
     var cur = <int>[];
     var curLen = 0;
@@ -296,7 +290,7 @@ class TranslationService {
         }
       } catch (_) {}
 
-      // Фолбэк: переводим сегменты этой группы по отдельности.
+      // Fallback: translate segments in this group individually.
       for (final idx in grp) {
         results[idx] = await translate(
           segments[idx],
@@ -437,7 +431,7 @@ class TranslationService {
   }
 }
 
-/// Извлекает читаемый текст из дерева [BbNode] (для определения языка и поиска).
+/// Extracts readable plain text from a [BbNode] tree (for language detection and search).
 String bbNodesToPlainText(List<BbNode> nodes) {
   final sb = StringBuffer();
   void walk(List<BbNode> list) {
@@ -473,15 +467,14 @@ String bbNodesToPlainText(List<BbNode> nodes) {
 String _pickEffectiveTarget(String plainText) {
   final target = AppL10n.instance.resolvedTargetLang;
   if (target != 'ru') return target;
-  // Если выбран русский и перевод запущен вручную на русском тексте — переведём на английский.
+  // If target is Russian and manual translation is triggered on Russian text, translate to English.
   return RegExp(r'[А-Яа-яЁё]').hasMatch(plainText) ? 'en' : 'ru';
 }
 
-/// Виджет BBCode со встроенным автопереводом, НЕ ломающим разметку (ссылки,
-/// спойлеры, цитаты, картинки, смайлы и форматирование сохраняются).
+/// BBCode widget with inline auto-translation that preserves markup.
 ///
-/// При включённом автопереводе переводит пост на месте и показывает прямо
-/// **над** текстом компактную кнопку «Посмотреть оригинал» / «Показать перевод».
+/// When enabled, translates in place and shows a compact "Show original" /
+/// "Show translation" toggle above the content.
 class TranslatableBbcodeView extends StatefulWidget {
   const TranslatableBbcodeView({
     super.key,
@@ -707,7 +700,7 @@ class _TranslatableBbcodeViewState extends State<TranslatableBbcodeView> {
         );
       } else if (_translatedNodes != null ||
           AppL10n.instance.shouldAutoTranslateText(_plain)) {
-        // Пользователь переключился на оригинал: кнопка «Показать перевод» сверху.
+        // User switched to original: show "Show translation" toggle on top.
         topBar = Padding(
           padding: const EdgeInsets.only(bottom: 6),
           child: Align(
@@ -784,8 +777,8 @@ class _TranslatableBbcodeViewState extends State<TranslatableBbcodeView> {
   }
 }
 
-/// Обычный текст с автопереводом на месте и кнопкой «Посмотреть оригинал» сверху
-/// (для отзывов DevDB, заголовков и т. п.).
+/// Plain text with inline auto-translation and a "Show original" toggle on top
+/// (for DevDB reviews, titles, etc.).
 class TranslatableTextView extends StatefulWidget {
   const TranslatableTextView(
     this.text, {
@@ -1037,8 +1030,8 @@ class _TranslatableTextViewState extends State<TranslatableTextView> {
   }
 }
 
-/// Лёгкий автопереводимый текст без лишних кнопок — для названий тем,
-/// заголовков новостей, разделов форума, статусов и полей профиля.
+/// Lightweight auto-translated text without toggle buttons (for topic titles,
+/// news headlines, forum sections, statuses, and profile fields).
 class AutoTranslatedText extends StatefulWidget {
   const AutoTranslatedText(
     this.text, {
@@ -1113,7 +1106,7 @@ class _AutoTranslatedTextState extends State<AutoTranslatedText> {
         });
       }
     } catch (_) {
-      // При сбое просто остаётся оригинал
+      // Keep original text on failure.
     } finally {
       _loading = false;
     }

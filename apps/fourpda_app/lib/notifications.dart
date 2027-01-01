@@ -38,9 +38,8 @@ class AppNotification {
   bool read;
 }
 
-/// Центр уведомлений: подписка на события сокета (`ea ["u<id>"]`),
-/// периодический опрос QMS, упоминаний и обновлений в избранном,
-/// плюс системные уведомления ОС (Android/Linux/macOS/Windows).
+/// Notification center: socket event subscription (`ea ["u<id>"]`), periodic
+/// polling for QMS, mentions, and favorites, plus OS notifications.
 class NotificationCenter extends ChangeNotifier {
   NotificationCenter._();
   static final NotificationCenter instance = NotificationCenter._();
@@ -93,7 +92,7 @@ class NotificationCenter extends ChangeNotifier {
       session.client.subscribeUserEvents(uid).catchError((_) {});
     }
     _unsolicitedSub = session.client.unsolicited.listen((_) {
-      // Серверное событие (id=0 / "ev"): сразу обновляем состояние.
+      // Server push event (id=0 / "ev"): refresh immediately.
       checkNow();
     });
     _timer = Timer.periodic(const Duration(seconds: 45), (_) => checkNow());
@@ -152,7 +151,7 @@ class NotificationCenter extends ChangeNotifier {
       _baselineDone = true;
       notifyListeners();
     } catch (_) {
-      // временная ошибка сети не прерывает цикл уведомлений
+      // ignore transient network errors during polling
     } finally {
       _checking = false;
     }
@@ -170,7 +169,7 @@ class NotificationCenter extends ChangeNotifier {
           _lastProtoFavTime[f.topicId] = f.lastTime;
           continue;
         }
-        // Срабатываем ТОЛЬКО при строго более новом времени последнего поста.
+        // Trigger only on strictly newer last-post timestamps.
         if (f.lastTime > prev) {
           _lastProtoFavTime[f.topicId] = f.lastTime;
           if (f.unread && _baselineDone && _notifiedFavTopics.add(f.topicId)) {
@@ -293,9 +292,8 @@ class NotificationCenter extends ChangeNotifier {
     }
   }
 
-  /// Нормализует строку времени последнего поста из веб-избранного, убирая
-  /// относительные «Сегодня» / «Вчера», чтобы переход через полночь не вызывал
-  /// ложное уведомление о «новом» сообщении.
+  /// Normalizes web-favorites timestamp strings, stripping relative "Today"/"Yesterday"
+  /// prefixes so midnight rollovers do not trigger false notifications.
   String _stableWebTime(String raw) {
     final m = RegExp(r'(\d{2}:\d{2})').firstMatch(raw);
     return m?.group(1) ?? raw.trim();
@@ -309,8 +307,7 @@ class NotificationCenter extends ChangeNotifier {
       for (final f in page.items) {
         if (f.unread) unread++;
         if (f.topicId <= 0) continue;
-        // Если тема уже отслеживается через точный протокольный timestamp (`mf`),
-        // веб-опрос не дублирует и не перезаписывает её сигнатуру.
+        // Skip web polling if the topic is already tracked via exact protocol timestamp (`mf`).
         if (_lastProtoFavTime.containsKey(f.topicId)) continue;
         final stableTime = _stableWebTime(f.lastTime);
         if (stableTime.isEmpty && f.lastAuthor.isEmpty) continue;
@@ -387,12 +384,12 @@ class NotificationCenter extends ChangeNotifier {
         ]);
       }
     } catch (_) {
-      // Если системный демон уведомлений недоступен, остаётся внутриприложенческий баннер.
+      // Fall back to the in-app banner if the OS notification daemon is unavailable.
     }
   }
 }
 
-/// Экран всех входящих уведомлений (QMS, упоминания, обновления избранного).
+/// Screen listing all incoming notifications (QMS, mentions, favorite updates).
 class NotificationsPage extends StatelessWidget {
   const NotificationsPage({super.key, required this.onOpenNotification});
   final void Function(BuildContext context, AppNotification n)

@@ -12,11 +12,9 @@ import 'topic.dart';
 
 enum FavoritesTab { favorites, mentions }
 
-/// Избранное и упоминания внутри приложения:
-/// - вкладка «Избранное»: серверное избранное по протоколу (`mf`) и с сайта
-///   (`act=fav`), протокольные закладки (`mb`) и локальные звёздочки;
-/// - вкладка «Упоминания»: упоминания (`mn` / `act=mentions`) и системные
-///   оповещения 4PDA из QMS.
+/// In-app favorites and mentions:
+/// - Favorites tab: protocol (`mf`) and site (`act=fav`) favorites, bookmarks (`mb`), local stars.
+/// - Mentions tab: mentions (`mn` / `act=mentions`) and 4PDA QMS system alerts.
 class FavoritesPage extends StatefulWidget {
   const FavoritesPage({
     super.key,
@@ -64,7 +62,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
     final seenForums = <int>{};
     List<ServerBookmark> bm = const [];
 
-    // 1. Нативное избранное по протоколу (`mf`): не зависит от веб-куки.
+    // 1. Native protocol favorites (`mf`), independent of web cookies.
     try {
       final protoFavs = await widget.client.memberFavorites();
       for (final f in protoFavs) {
@@ -86,7 +84,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
       }
     } catch (_) {}
 
-    // 2. Серверное избранное с сайта (`act=fav`), если веб-куки приняты.
+    // 2. Site favorites (`act=fav`) if web cookies are available.
     if (web != null) {
       try {
         final page = await fetchWebFavorites(web);
@@ -102,7 +100,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
       } catch (_) {}
     }
 
-    // 3. Закладки 4PDA (`mb`).
+    // 3. 4PDA bookmarks (`mb`).
     try {
       bm = await widget.client.serverBookmarks();
     } catch (_) {}
@@ -122,7 +120,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
     final seen = <String>{};
     List<QmsMessage> alerts = const [];
 
-    // 1. Протокольные упоминания (`mn`).
+    // 1. Protocol mentions (`mn`).
     try {
       final proto = await widget.client.memberMentions();
       for (final m in proto) {
@@ -150,7 +148,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
       }
     } catch (_) {}
 
-    // 2. Упоминания с сайта (`act=mentions`), если веб-куки приняты.
+    // 2. Site mentions (`act=mentions`) if web cookies are available.
     if (web != null) {
       try {
         final page = await fetchWebMentions(web);
@@ -161,7 +159,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
         }
       } catch (_) {}
 
-      // 3. Системные оповещения 4PDA из QMS.
+      // 3. 4PDA system alerts from QMS.
       try {
         final contacts = await widget.client.qmsContacts();
         for (final c in contacts) {

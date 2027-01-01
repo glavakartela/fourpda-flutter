@@ -4,8 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
-/// Обёртка поверх `liquid_glass_widgets` (`GlassContainer`), преобразующая
-/// параметры [ThemeLens] в калиброванные настройки [LiquidGlassSettings].
+/// Wrapper over `liquid_glass_widgets` (`GlassContainer`) mapping [ThemeLens] to [LiquidGlassSettings].
 class LiquidLens extends StatelessWidget {
   const LiquidLens({
     super.key,
@@ -39,8 +38,8 @@ class LiquidLens extends StatelessWidget {
   }) {
     final l = lens.clamped();
     final spec = intensity.clamp(0.0, 1.0);
-    // Переводим параметры ThemeLens (width 0..64, strength 0..48, chromatic 0..0.5,
-    // highlightAngle 0..360) в оптические параметры LiquidGlassSettings.
+    // Map ThemeLens (width 0..64, strength 0..48, chromatic 0..0.5, highlightAngle 0..360)
+    // to LiquidGlassSettings optical parameters.
     final thickness = (l.width * 1.15).clamp(6.0, 64.0);
     final refractiveIndex = (1.05 + (l.strength / 48.0) * 0.45).clamp(
       1.05,

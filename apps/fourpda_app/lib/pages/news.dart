@@ -7,7 +7,7 @@ import '../translator.dart';
 import 'profile.dart';
 import 'search.dart';
 
-/// Лента новостей: подгрузка страницами при прокрутке, обновление жестом.
+/// News feed with infinite pagination and pull-to-refresh.
 class NewsPage extends StatefulWidget {
   const NewsPage({super.key, required this.client});
   final FourpdaClient client;
@@ -28,7 +28,7 @@ class _NewsPageState extends State<NewsPage> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    _loading = true; // первая загрузка без setState в initState
+    _loading = true; // initial load without setState in initState
     _fetch();
   }
 
@@ -63,7 +63,7 @@ class _NewsPageState extends State<NewsPage> {
       if (!mounted) return;
       setState(() {
         _total = page.total;
-        // на случай пересечения страниц, если пришла свежая новость
+        // Deduplicate across page boundaries if a new article arrived
         final known = {for (final n in _items) n.id};
         _items.addAll(page.items.where((n) => !known.contains(n.id)));
         if (page.items.isEmpty) _total = _items.length;
@@ -264,7 +264,7 @@ class NewsCard extends StatelessWidget {
   }
 }
 
-/// Полная новость (`sa`) и ветвистое дерево комментариев к ней.
+/// Full news article (`sa`) and threaded comment tree.
 class NewsArticlePage extends StatefulWidget {
   const NewsArticlePage({
     super.key,
@@ -275,7 +275,7 @@ class NewsArticlePage extends StatefulWidget {
   final FourpdaClient client;
   final int id;
 
-  /// Что уже известно из ленты, чтобы показать заголовок до загрузки.
+  /// Feed preview data used to show the title before loading completes.
   final NewsItem? preview;
 
   @override
@@ -292,7 +292,7 @@ class _NewsArticlePageState extends State<NewsArticlePage> {
     try {
       await next;
     } catch (_) {
-      // ошибку отобразит FutureBuilder
+      // Error is handled by FutureBuilder
     }
   }
 
@@ -473,7 +473,7 @@ class _NewsArticlePageState extends State<NewsArticlePage> {
 
 final RegExp _bareUrlRe = RegExp(r'(https?://[^\s<>()\[\]]+)');
 
-/// Оборачивает голые ссылки в `[url]...[/url]`, если в тексте ещё нет тегов url.
+/// Wraps bare URLs in `[url]...[/url]` if the text has no url tags yet.
 String _linkifyComment(String text) {
   if (text.contains('[url') || text.contains('[URL')) return text;
   return text.replaceAllMapped(

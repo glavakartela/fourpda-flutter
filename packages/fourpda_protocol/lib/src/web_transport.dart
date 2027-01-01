@@ -18,16 +18,15 @@ import 'transport.dart';
 import 'u_codec.dart';
 import 'web.dart';
 
-/// Запасной HTTPS-транспорт поверх `https://4pda.to` (Cloudflare).
+/// Fallback HTTPS transport over `https://4pda.to` (Cloudflare).
 ///
-/// Используется автоматически, когда сотовый оператор (4G/LTE) блокирует
-/// прямой TCP-сервер `app.4pda.to:993` / `31.131.253.250`, но сам сайт
-/// `https://4pda.to` доступен. Поддерживает и мобильный, и десктопный (IPB)
-/// скины форума.
+/// Used automatically when mobile carriers block direct TCP to
+/// `app.4pda.to:993`, while `https://4pda.to` remains reachable.
+/// Supports both mobile and desktop (IPB) forum skins.
 class WebFallbackTransport implements Transport {
   WebFallbackTransport({WebSession? initialWeb}) : _web = initialWeb;
 
-  /// Проверяет доступность `https://4pda.to/` и создаёт HTTPS-транспорт.
+  /// Checks `https://4pda.to/` availability and creates the HTTPS transport.
   static Future<WebFallbackTransport> connect({
     Duration timeout = const Duration(seconds: 12),
     WebSession? initialWeb,
@@ -252,8 +251,7 @@ class WebFallbackTransport implements Transport {
       _ => '',
     };
 
-    // На главной странице 4pda.to ~30 постов на веб-страницу (иногда больше);
-    // собираем окно точно под [offset .. offset + limit], не перепрыгивая.
+    // Main page has ~30 posts per web page; collect the exact [offset..offset+limit] window.
     final page1 = await _loadNewsWebPage(catPath, 1);
     final perWebPage = page1.isEmpty ? 30 : page1.length;
     final startPage = (offset ~/ perWebPage) + 1;
@@ -356,8 +354,7 @@ class WebFallbackTransport implements Transport {
     const url = 'https://4pda.to/forum/index.php?act=idx';
     final p = await fetchWebPage(_web, url);
     var entries = parseWebForumIndex(p.html);
-    // Если у вошедшего пользователя нестандартный скин и индекс не разобрался —
-    // повторяем в гостевом скине (как в `fetchTopicPage`).
+    // If a logged-in user's custom skin fails to parse, retry with the guest skin.
     if (entries.isEmpty && _web != null) {
       final guest = await fetchWebPage(null, url);
       entries = parseWebForumIndex(guest.html);
@@ -630,7 +627,7 @@ class WebFallbackTransport implements Transport {
 }
 
 // =========================================================================
-// Веб-авторизация по HTTPS (`https://4pda.to/forum/index.php?act=auth`)
+// HTTPS web authentication (`https://4pda.to/forum/index.php?act=auth`)
 // =========================================================================
 
 class WebAuthFormData {
@@ -781,13 +778,13 @@ Future<_WebLoginResult> _submitWebLogin({
 }
 
 // =========================================================================
-// DOM-утилиты и чистые HTML-парсеры (поддержка мобильного и десктопного IPB)
+// DOM utilities and HTML parsers (mobile and desktop IPB skins)
 // =========================================================================
 
 String _plain(String html) =>
     htmlPlainText(parseHtmlFragment(html)).replaceAll('\u00A0', ' ');
 
-/// Находит индекс закрывающего тега `</tag>` с учётом вложенности.
+/// Finds the index of the matching closing `</tag>` handling nesting.
 int _findBalancedTagEnd(String html, String tag, int contentStart) {
   final re = RegExp('<(/?)$tag\\b[^>]*>', caseSensitive: false);
   var depth = 1;
@@ -800,7 +797,7 @@ int _findBalancedTagEnd(String html, String tag, int contentStart) {
   return html.length;
 }
 
-/// Чистый DOM-сериализатор HTML -> BBCode (без хрупких регэкспов).
+/// DOM-based HTML -> BBCode serializer.
 String _domToBb(String html) {
   final nodes = parseHtmlFragment(html);
   final sb = StringBuffer();
@@ -883,7 +880,7 @@ String _domToBb(String html) {
           final href = _absUrl(n.attrs['href'] ?? '');
           final inner = _renderChildren(n.children).trim();
           if (inner.isEmpty) {
-            // Если внутри ссылки была только картинка — не теряем её.
+            // Preserve image-only links.
             final img = n.children.whereType<HtmlEl>().where(
               (c) => c.name == 'img',
             );
@@ -986,8 +983,8 @@ int _parseIsoOrDotDate(String raw) {
   return 0;
 }
 
-/// Разбор ленты новостей с `https://4pda.to/` (или `/page/N/`).
-/// Исключает рекламные и рекомендованные виджеты (`utm_source=ngagr`, `data-ztm="0:`).
+/// Parses the news feed from `https://4pda.to/` (or `/page/N/`),
+/// excluding promoted/recommended widgets (`utm_source=ngagr`, `data-ztm="0:`).
 NewsListPage parseWebNewsList(String html) {
   final items = <NewsItem>[];
   final seen = <int>{};
@@ -996,7 +993,7 @@ NewsListPage parseWebNewsList(String html) {
     final attrs = m.group(1)!;
     final body = m.group(2)!;
     if (!body.contains('list-post-title')) continue;
-    // Отсеиваем блоки «похожие/рекомендованные материалы» из сайдбара/подвала.
+    // Filter out recommended/sidebar widgets.
     if (attrs.contains('data-ztm="0:') || body.contains('utm_source=ngagr')) {
       continue;
     }
@@ -1077,7 +1074,7 @@ NewsListPage parseWebNewsList(String html) {
   return NewsListPage(total, items);
 }
 
-/// Разбор полной статьи новости и вложенного дерева комментариев.
+/// Parses a full news article and its nested comment tree.
 NewsArticle parseWebNewsArticle(String html, {required int fallbackId}) {
   final titleM =
       RegExp(r'<h1[^>]*>(.*?)</h1>', dotAll: true).firstMatch(html) ??
@@ -1106,7 +1103,7 @@ NewsArticle parseWebNewsArticle(String html, {required int fallbackId}) {
   ).firstMatch(html);
   var heroImage = ogImg != null ? _absUrl(ogImg.group(1)!) : '';
 
-  // Вырезаем сбалансированный блок `<div class="article">` (или `content-box`).
+  // Extract balanced `<div class="article">` (or `content-box`).
   var bodyHtml = '';
   final artOpen =
       RegExp(r'<div[^>]+class="article"[^>]*>').firstMatch(html) ??
@@ -1114,7 +1111,7 @@ NewsArticle parseWebNewsArticle(String html, {required int fallbackId}) {
   if (artOpen != null) {
     final endIdx = _findBalancedTagEnd(html, 'div', artOpen.end);
     bodyHtml = html.substring(artOpen.end, endIdx);
-    // Убираем заголовок h1 (он уже показан в шапке экрана).
+    // Strip h1 heading (already shown in the screen header).
     bodyHtml = bodyHtml.replaceFirst(
       RegExp(r'<h1[^>]*>.*?</h1>', dotAll: true),
       '',
@@ -1144,7 +1141,7 @@ NewsArticle parseWebNewsArticle(String html, {required int fallbackId}) {
     bbText = htmlUnescape(ogDesc?.group(1) ?? '').trim();
   }
 
-  // Дерево комментариев (`<ul class="comment-list level-0">...`) через DOM.
+  // Parse nested comment tree (`<ul class="comment-list level-0">...`) via DOM.
   final comments = <NewsComment>[];
   final clMatch = RegExp(
     r'<ul[^>]+class="[^"]*comment-list[^"]*"[^>]*>',
@@ -1237,14 +1234,13 @@ NewsArticle parseWebNewsArticle(String html, {required int fallbackId}) {
   );
 }
 
-/// Разбор списка разделов с `https://4pda.to/forum/index.php?act=idx`.
-/// Поддерживает мобильный скин (`fo_<id>` / `board_forum_name`) и десктопный
-/// IPB-скин (`borderwrap` / `maintitle` / `ipbtable`).
+/// Parses forum index from `https://4pda.to/forum/index.php?act=idx`.
+/// Supports mobile (`fo_<id>` / `board_forum_name`) and desktop IPB skins.
 List<ForumIndexEntry> parseWebForumIndex(String html) {
   final out = <ForumIndexEntry>[];
   final seen = <int>{};
 
-  // Вариант 1: мобильный скин (`<div id="fo_<catId>">`)
+  // Variant 1: mobile skin (`<div id="fo_<catId>">`).
   final catBlocks = html.split(RegExp(r'<div id="fo_\d+"[^>]*>'));
   for (var i = 1; i < catBlocks.length; i++) {
     final block = catBlocks[i];
@@ -1272,7 +1268,7 @@ List<ForumIndexEntry> parseWebForumIndex(String html) {
   }
   if (out.isNotEmpty) return out;
 
-  // Вариант 2: десктопный скин IPB (`<div class="borderwrap"` + `maintitle`)
+  // Variant 2: desktop IPB skin (`<div class="borderwrap"` + `maintitle`).
   final stripped = stripPageChrome(html);
   final wraps = stripped.split(
     RegExp(r'<div[^>]+class="[^"]*borderwrap[^"]*"[^>]*>'),
@@ -1309,7 +1305,7 @@ List<ForumIndexEntry> parseWebForumIndex(String html) {
   }
   if (out.isNotEmpty) return out;
 
-  // Вариант 3: чистый резерв по очищенному телу страницы.
+  // Variant 3: fallback scan over stripped page body.
   for (final m in RegExp(
     r'<a[^>]+href="([^"]*showforum=(\d+)[^"]*)"[^>]*>(.*?)</a>',
     dotAll: true,
@@ -1325,14 +1321,14 @@ List<ForumIndexEntry> parseWebForumIndex(String html) {
   return out;
 }
 
-/// Разбор страницы раздела (`showforum=<id>&st=<offset>`).
-/// Поддерживает и мобильный (`data-topic`), и десктопный IPB-скин (`ipbtable` / `<tr>`).
+/// Parses a forum section page (`showforum=<id>&st=<offset>`).
+/// Supports both mobile (`data-topic`) and desktop IPB (`<tr>`) skins.
 ForumPageData parseWebForumPage(
   String html, {
   required int forumId,
   int offset = 0,
 }) {
-  // 1. Хлебные крошки (`<div id="navstrip">`)
+  // 1. Breadcrumbs (`<div id="navstrip">`).
   final crumbs = <Crumb>[];
   final navM = RegExp(
     r'<div id="navstrip"[^>]*>(.*?)</div>',
@@ -1360,8 +1356,7 @@ ForumPageData parseWebForumPage(
                 '',
           ).replaceAll(RegExp(r'\s*-\s*4PDA.*$'), '').trim();
 
-  // Вырезаем основной контент после `navstrip`, убирая глобальный баннер
-  // `globalmesscontent`, чтобы ссылки из него не попадали в темы раздела.
+  // Slice main content after `navstrip` and strip `globalmesscontent` banner.
   var body = navM != null ? html.substring(navM.end) : stripPageChrome(html);
   body = body.replaceAll(
     RegExp(
@@ -1373,7 +1368,7 @@ ForumPageData parseWebForumPage(
   final footIdx = body.indexOf('<div id="gfooter"');
   if (footIdx > 0) body = body.substring(0, footIdx);
 
-  // 2. Объявления раздела (`act=announce` с параметром `st=ID` или `id=ID`)
+  // 2. Forum announcements (`act=announce` with `st=ID` or `id=ID`).
   final announcements = <AnnouncementRef>[];
   final seenAnn = <int>{};
   for (final am in RegExp(
@@ -1387,7 +1382,7 @@ ForumPageData parseWebForumPage(
     }
   }
 
-  // 3. Подразделы (мобильный `board_forum_name` + десктопный `<b><a href="...showforum=">`)
+  // 3. Subforums (mobile `board_forum_name` + desktop `<b><a href="...showforum=">`).
   final subforums = <SubforumRef>[];
   final seenSub = <int>{};
   for (final sm in RegExp(
@@ -1401,7 +1396,7 @@ ForumPageData parseWebForumPage(
     }
   }
   if (subforums.isEmpty) {
-    // Десктопный IPB-скин: подразделы в блоке `fo_<forumId>` или `<b><a href="...showforum=">`
+    // Desktop IPB skin: subforums inside `fo_<forumId>` or `<b><a href="...showforum=">`.
     for (final sm in RegExp(
       r'<b[^>]*>\s*<a[^>]+href="([^"]*showforum=(\d+)[^"]*)"[^>]*>(.*?)</a>\s*</b>',
       dotAll: true,
@@ -1416,7 +1411,7 @@ ForumPageData parseWebForumPage(
     }
   }
 
-  // 4. Темы раздела — Путь A: мобильный скин (`<div data-topic="<tid>">`)
+  // 4. Forum topics — Path A: mobile skin (`<div data-topic="<tid>">`).
   final topics = <TopicRow>[];
   final seenTopics = <int>{};
   final topicChunks = body.split(RegExp(r'<div[^>]+data-topic="'));
@@ -1477,7 +1472,7 @@ ForumPageData parseWebForumPage(
     );
   }
 
-  // Путь B: десктопный скин IPB (`<tr ...>` с `showtopic=<tid>` / `tid-link-<tid>`)
+  // Path B: desktop IPB skin (`<tr>` with `showtopic=<tid>` / `tid-link-<tid>`).
   if (topics.isEmpty) {
     for (final rowM in RegExp(
       r'<tr\b[^>]*>(.*?)</tr>',
@@ -1485,7 +1480,7 @@ ForumPageData parseWebForumPage(
     ).allMatches(body)) {
       final row = rowM.group(1)!;
       if (!row.contains('showtopic=')) continue;
-      // Пропускаем строки подразделов, у которых `showtopic=` стоит только в «Последнем посте».
+      // Skip subforum rows where `showtopic=` only appears in "Last post".
       if (row.contains('board_forum_name') ||
           RegExp(r'<b[^>]*>\s*<a[^>]+href="[^"]*showforum=').hasMatch(row)) {
         continue;
@@ -1574,7 +1569,7 @@ ForumPageData parseWebForumPage(
     }
   }
 
-  // 5. Число страниц (мобильный `var pages = parseInt(N)` + десктопный `st=`)
+  // 5. Page count (mobile `var pages = parseInt(N)` + desktop `st=`).
   var pages = 1;
   final pagesM = RegExp(
     r'var\s+pages\s*=\s*parseInt\((\d+)\)',
@@ -1624,7 +1619,7 @@ String _extractTopicTitle(String block, int tid) {
   return '';
 }
 
-/// Разбор объявления раздела (`act=announce`).
+/// Parses a forum announcement (`act=announce`).
 Announcement parseWebAnnouncement(String html) {
   final titleM =
       RegExp(
@@ -1649,7 +1644,7 @@ Announcement parseWebAnnouncement(String html) {
   return Announcement(title.isEmpty ? 'Объявление' : title, text);
 }
 
-/// Разбор списка контактов QMS с `https://4pda.to/forum/index.php?act=qms`.
+/// Parses QMS contacts from `https://4pda.to/forum/index.php?act=qms`.
 List<
   ({
     int memberId,
@@ -1703,7 +1698,7 @@ parseWebQmsContacts(String html) {
   return out;
 }
 
-/// Разбор диалогов контакта QMS с `https://4pda.to/forum/index.php?act=qms&mid=<id>`.
+/// Parses QMS dialogs for a contact (`act=qms&mid=<id>`).
 List<
   ({
     int id,
@@ -1749,7 +1744,7 @@ parseWebQmsDialogs(String html) {
   return out;
 }
 
-/// Разбор сообщений диалога QMS с `https://4pda.to/forum/index.php?act=qms&t=<id>`.
+/// Parses messages in a QMS dialog (`act=qms&t=<id>`).
 ({
   int dialogId,
   int created,

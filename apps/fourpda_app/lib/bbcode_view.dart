@@ -7,13 +7,9 @@ import 'package:fourpda_protocol/fourpda_protocol.dart';
 import 'common.dart';
 import 'theme_engine.dart';
 
-/// Рисует BBCode и HTML-дерево форума 4PDA:
-/// форматирование, цвета (`#hex`, CSS, `rgb`), размеры (`1..7`, `px`, `pt`, `%`),
-/// заголовки (`h1`..`h6`), выравнивание (`left`/`center`/`right`/`justify`),
-/// ссылки и внутренние теги (`user`/`topic`/`post`/`forum`/`news`/`snapback`),
-/// картинки и превью с открытием оригинала, вложения, видео (`youtube`/`video`),
-/// цитаты (с переходом к посту), спойлеры, код (с кнопкой копирования),
-/// списки, таблицы, оффтоп, блоки модератора/куратора/заметок.
+/// Renders 4PDA BBCode and parsed HTML trees: formatting, colors, sizes,
+/// headings, alignment, links/internal tags, images, attachments, video,
+/// quotes, spoilers, code blocks, lists, tables, offtop, and mod/curator blocks.
 class BbcodeView extends StatefulWidget {
   const BbcodeView(
     this.source, {
@@ -22,7 +18,7 @@ class BbcodeView extends StatefulWidget {
     this.attachmentUrls = const [],
   }) : nodes = null;
 
-  /// Уже готовое дерево (например, пост, разобранный из HTML сайта).
+  /// Pre-parsed node tree (e.g. a post parsed from site HTML).
   const BbcodeView.nodes(
     List<BbNode> this.nodes, {
     super.key,
@@ -34,8 +30,8 @@ class BbcodeView extends StatefulWidget {
   final List<BbNode>? nodes;
   final TextStyle? style;
 
-  /// URL картинок для тегов `[attachment]` (у новостей и QMS приходят отдельным
-  /// списком; индексация в `[attachment="1:dummy"]` начинается с 1).
+  /// Image URLs for `[attachment]` tags (provided separately for news/QMS;
+  /// `[attachment="1:dummy"]` uses 1-based indexing).
   final List<String> attachmentUrls;
 
   @override
@@ -184,7 +180,7 @@ class _Renderer {
   ColorScheme get cs => theme.colorScheme;
   FourpdaThemeExt get ext => FourpdaThemeExt.of(context);
 
-  // ------------------------------------------------------------- блоки
+  // ------------------------------------------------------------- blocks
 
   Widget blocks(List<BbNode> nodes, _Ctx ctx) {
     final out = <Widget>[];
@@ -322,7 +318,7 @@ class _Renderer {
       case 'url':
       case 'email':
         final href = _href(t);
-        // Если внутри `[url=...]` только `[img]`, клик открывает саму ссылку, а не просмотрщик.
+        // If `[url=...]` wraps only an `[img]`, tapping opens the link rather than the viewer.
         if (href != null &&
             t.children.length == 1 &&
             t.children.first is BbTag &&
@@ -347,7 +343,7 @@ class _Renderer {
   Widget _imageTag(BbTag t, {VoidCallback? onTapOverride}) {
     final inner = t.plainText.trim();
     final arg = (t.arg ?? '').trim();
-    // [img=fullUrl]thumbUrl[/img] (из HTML-поста) или [img=https://...]
+    // [img=fullUrl]thumbUrl[/img] (from HTML post) or [img=https://...]
     String displayRaw;
     String? fullRaw;
     if (inner.isNotEmpty) {
@@ -392,7 +388,7 @@ class _Renderer {
     final arg = (t.arg ?? '').trim();
     final m = RegExp(r'^(\d+)(?::(.*))?$').firstMatch(arg);
 
-    // В новостях 4PDA `[attachment="1:dummy"]` ссылается на 1-based индекс в `attachmentUrls`.
+    // In 4PDA news, `[attachment="1:dummy"]` is a 1-based index into `attachmentUrls`.
     if (m != null && attachmentUrls.isNotEmpty) {
       final idx = int.tryParse(m.group(1)!) ?? 0;
       if (idx >= 1 && idx <= attachmentUrls.length) {
@@ -402,7 +398,7 @@ class _Renderer {
     final seq = _attachmentIndex++;
     if (seq < attachmentUrls.length) return _image(attachmentUrls[seq]);
 
-    // Форумное вложение `[attachment=12345:filename.ext]`.
+    // Forum attachment `[attachment=12345:filename.ext]`.
     if (m != null) {
       final id = m.group(1)!;
       final name = (m.group(2) ?? t.plainText).trim();
@@ -821,7 +817,7 @@ class _Renderer {
     );
   }
 
-  // ------------------------------------------------------------ строки
+  // ------------------------------------------------------------ inline
 
   String? _href(BbTag t) {
     final a = t.arg;
@@ -866,7 +862,7 @@ class _Renderer {
 
   double _luminance(int argb) => Color(argb).computeLuminance();
 
-  /// Цвет из BBCode, если он читается на текущем фоне; иначе null.
+  /// Returns the BBCode color if legible on the current background, else null.
   Color? _safeColor(String? arg) {
     final argb = parseBbColor(arg);
     if (argb == null) return null;

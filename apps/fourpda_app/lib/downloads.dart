@@ -80,7 +80,7 @@ class DownloadEntry {
     for (final s in DownloadStatus.values) {
       if (s.name == statusName) status = s;
     }
-    // Если приложение закрылось во время загрузки, помечаем запись как прерванную.
+    // Mark active downloads as interrupted if the app closed mid-transfer.
     String? err = raw['error'] as String?;
     if (status == DownloadStatus.downloading) {
       status = DownloadStatus.failed;
@@ -103,8 +103,7 @@ class DownloadEntry {
   }
 }
 
-/// Менеджер загрузок файлов с 4PDA: потоковое скачивание внутри приложения
-/// (без перехода на сайт), сохранение на устройство и постоянная история.
+/// In-app 4PDA download manager with streaming saves and persistent history.
 class DownloadManager extends ChangeNotifier {
   DownloadManager._();
   static final DownloadManager instance = DownloadManager._();
@@ -203,8 +202,7 @@ class DownloadManager extends ChangeNotifier {
     return 'attachment';
   }
 
-  /// Скачивает файл с 4PDA напрямую внутри приложения и добавляет запись в
-  /// историю загрузок.
+  /// Downloads a 4PDA file in-app and records it in download history.
   Future<DownloadEntry> startDownload({
     required String url,
     WebSession? web,
@@ -271,7 +269,7 @@ class DownloadManager extends ChangeNotifier {
         await _save();
         return;
       }
-      // Если сайт вернул HTML-страницу ошибки вместо файла — не сохраняем мусор.
+      // Do not save an HTML error page returned instead of the file.
       if (file.contentType.toLowerCase().contains('text/html')) {
         final html = decodeWebBody(file.bytes, file.contentType);
         final err = extractSiteErrorMessage(html);
@@ -300,8 +298,7 @@ class DownloadManager extends ChangeNotifier {
     await _save();
   }
 
-  /// Регистрирует уже сохранённый на диск файл (например, картинку из
-  /// просмотрщика) в истории загрузок.
+  /// Records an already-saved file (e.g. from the image viewer) in download history.
   void recordSavedFile({
     required String filename,
     required String url,
@@ -350,7 +347,7 @@ class DownloadManager extends ChangeNotifier {
   }
 }
 
-/// Открывает скачанный файл внутри приложения (картинка / текст) или через ОС.
+/// Opens a downloaded file in-app (image/text) or via the OS.
 Future<void> openDownloadedEntry(
   BuildContext context,
   DownloadEntry entry,
@@ -441,7 +438,7 @@ IconData _iconForFile(DownloadEntry e) {
   return Icons.insert_drive_file_outlined;
 }
 
-/// Кнопка «Загрузки» для AppBar со счётчиком активных скачиваний.
+/// AppBar downloads button with active download counter.
 class DownloadsActionButton extends StatelessWidget {
   const DownloadsActionButton({super.key, this.hideWhenEmpty = false});
   final bool hideWhenEmpty;
@@ -473,8 +470,7 @@ class DownloadsActionButton extends StatelessWidget {
   }
 }
 
-/// Компактная полоска активной/последней загрузки (показывается сверху, если
-/// док-бар снизу/сбоку, и снизу, если док-бар сверху).
+/// Compact active/recent download bar (shown at top, or at bottom when dock is on top).
 class ActiveDownloadsBar extends StatelessWidget {
   const ActiveDownloadsBar({super.key});
 
@@ -594,7 +590,7 @@ class ActiveDownloadsBar extends StatelessWidget {
   }
 }
 
-/// Экран истории загрузок внутри приложения.
+/// In-app download history screen.
 class DownloadsPage extends StatelessWidget {
   const DownloadsPage({super.key});
 

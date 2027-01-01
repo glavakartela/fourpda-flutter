@@ -2,21 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-/// Система пользовательских тем оформления для клиента 4PDA (пиксельный уровень):
-/// - JSON (`theme.json`) и Flutter / Dart (`theme.dart`) манифесты;
-/// - 37+ семантических цветовых токенов (`ThemePalette`) на светлую и тёмную
-///   тему (включая цитаты, код, спойлеры, кнопки, инпуты, чипы, бейджи, тени);
-/// - геометрия каждого элемента (`ThemeGeometry`: радиусы карточек/кнопок/
-///   инпутов/чипов/диалогов/шторок/дока/AppBar/аватаров/цитат/кода/спойлеров,
-///   отступы, высоты, толщины рамок);
-/// - типографика (`ThemeTypography`: основной и моноширинный шрифты, веса,
-///   межбуквенные интервалы, межстрочный интервал, размеры текста и CAPS-метки);
-/// - хром, тени, узоры и анимации (`ThemeChrome`: эффекты Liquid Glass /
-///   Neo-Brutalism / Neomorphic / AMOLED / Retro, паттерны холста, тени,
-///   стиль индикатора дока, плавающий AppBar, переходы экранов и кривые);
-/// - стандартная тема по умолчанию — Material You (`default_indigo`);
-/// - чистый Dart-распаковщик `.zip` (Store/Deflate + Central Directory) и
-///   резолвер ссылок на GitHub-репозитории, `.zip`, `theme.dart` и `theme.json`.
+/// Custom theme system for the 4PDA client: JSON (`theme.json`) and Flutter/Dart
+/// (`theme.dart`) manifests, palettes, geometry, typography, chrome, lens,
+/// interactions, pure-Dart `.zip` extraction, and GitHub/URL resolution.
 
 enum ThemeEffect {
   none,
@@ -50,7 +38,7 @@ enum ThemeTabTransition { none, fade, slide, scaleFade }
 
 enum ThemeHapticStyle { none, light, medium, heavy, selection }
 
-/// Полная цветовая палитра (все значения опциональны; ARGB int или `#RRGGBB`/`#AARRGGBB`).
+/// Full color palette (all fields optional; ARGB int or `#RRGGBB`/`#AARRGGBB`).
 class ThemePalette {
   const ThemePalette({
     this.seedColor,
@@ -411,9 +399,8 @@ class ThemePalette {
   }
 }
 
-/// Пиксельная геометрия каждого элемента интерфейса (радиусы, отступы, высоты,
-/// толщины обводок). Все значения опциональны — `null` означает наследовать
-/// базовый `borderRadius` или системный дефолт Material 3.
+/// Per-component UI geometry (radii, padding, heights, border widths).
+/// `null` inherits the base `borderRadius` or Material 3 defaults.
 class ThemeGeometry {
   const ThemeGeometry({
     this.cardRadius,
@@ -597,7 +584,7 @@ class ThemeGeometry {
   }
 }
 
-/// Тонкие настройки типографики (шрифты, веса, интервалы, размеры).
+/// Typography settings (fonts, weights, spacing, and sizes).
 class ThemeTypography {
   const ThemeTypography({
     this.monoFontFamily,
@@ -696,7 +683,7 @@ class ThemeTypography {
   }
 }
 
-/// Текстуры фона, тени, стиль навигации, плавающий AppBar, анимации и переходы.
+/// Background patterns, shadows, dock/AppBar styling, and motion settings.
 class ThemeChrome {
   const ThemeChrome({
     this.pattern = ThemePatternType.none,
@@ -829,9 +816,8 @@ class ThemeChrome {
   }
 }
 
-/// Оптические параметры преломления и блика кромки Liquid Glass (`liquid_lens.frag`
-/// и `_LiquidGlassRimPainter`). Все значения жёстко ограничены (clamp), чтобы
-/// сторонние темы не могли передать некорректные или ломающие рендер числа.
+/// Liquid Glass refraction and rim-highlight settings (`liquid_lens.frag`,
+/// `_LiquidGlassRimPainter`). All values are clamped to safe bounds.
 class ThemeLens {
   const ThemeLens({
     this.width = defaultWidth,
@@ -849,27 +835,25 @@ class ThemeLens {
   static const double defaultHighlightAngle = 135.0;
   static const double defaultHighlightWidth = 0.35;
 
-  /// Ширина преломляющей кромки в логических пикселях (`0..64`).
+  /// Refracting rim width in logical pixels (`0..64`).
   final double width;
 
-  /// Максимальное смещение преломления в логических пикселях (`0..48`).
+  /// Maximum refraction displacement in logical pixels (`0..48`).
   final double strength;
 
-  /// Сила хроматической аберрации R/B (`0..0.5`).
+  /// R/B chromatic aberration strength (`0..0.5`).
   final double chromatic;
 
-  /// Ровно 5 точек кривой профиля преломления от `0.0` (внутри) до `1.0` (край).
+  /// Exactly 5 curve points from `0.0` (inner) to `1.0` (edge).
   final List<double> profile;
 
-  /// Угол направления светового блика в градусах (`0..360`, CSS-конвенция:
-  /// `135°` = верхний левый → нижний правый).
+  /// Rim-highlight angle in degrees (`0..360`, CSS convention: `135°` = top-left to bottom-right).
   final double highlightAngle;
 
-  /// Ширина/охват светового блика фаски (`0..1`).
+  /// Rim-highlight width/spread (`0..1`).
   final double highlightWidth;
 
-  /// Возвращает гарантированно безопасную копию со всеми значениями в
-  /// допустимых границах и профилем ровно из 5 конечных чисел в `[0, 1]`.
+  /// Returns a clamped copy with all values in safe bounds and a 5-point profile in `[0, 1]`.
   ThemeLens clamped() => ThemeLens(
     width: _safeClamp(width, defaultWidth, 0.0, 64.0),
     strength: _safeClamp(strength, defaultStrength, 0.0, 48.0),
@@ -995,9 +979,8 @@ class ThemeLens {
   }
 }
 
-/// Настройки интеракций, физики пружин и взаимодействия между кнопками
-/// (отклик нажатия, реакция соседних кнопок, морфинг дока, виброотклик,
-/// анимации списков и переключения вкладок). Все числа жёстко ограничены.
+/// Interaction, spring physics, dock morph, haptics, and transition settings.
+/// All numeric values are clamped to safe bounds.
 class ThemeInteraction {
   const ThemeInteraction({
     this.buttonFeedback = ThemeButtonFeedback.scale,
@@ -1132,7 +1115,7 @@ class ThemeInteraction {
   }
 }
 
-/// Полное описание темы оформления (`theme.json` или `theme.dart` внутри `.zip` или по URL).
+/// Full theme pack definition (`theme.json` or `theme.dart`, from `.zip` or URL).
 class AppThemePack {
   const AppThemePack({
     required this.id,
@@ -1174,37 +1157,37 @@ class AppThemePack {
   final bool builtIn;
   final ThemeEffect effect;
 
-  /// `'system'`, `'light'` или `'dark'`.
+  /// `'system'`, `'light'`, or `'dark'`.
   final String preferredBrightness;
 
-  /// Сила размытия (BackdropFilter) для Liquid Glass, `0..32`.
+  /// BackdropFilter blur sigma for Liquid Glass (`0..32`).
   final double blurSigma;
 
-  /// Прозрачность карточек и поверхностей (`0.12..1.0`).
+  /// Card and surface opacity (`0.12..1.0`).
   final double surfaceOpacity;
 
-  /// Базовое скругление углов карточек и панелей (`0..32`).
+  /// Base corner radius for cards and panels (`0..32`).
   final double borderRadius;
 
-  /// Толщина обводки карточек (`0..4`).
+  /// Card border width (`0..4`).
   final double borderWidth;
 
-  /// Непрозрачность обводки (`0..1`).
+  /// Border opacity (`0..1`).
   final double borderOpacity;
 
-  /// Интенсивность направленного блика граней Liquid Glass (`0..1`).
+  /// Directional specular highlight intensity for Liquid Glass (`0..1`).
   final double specularIntensity;
 
-  /// Мягкое движение световых пятен под матовым стеклом.
+  /// Subtle ambient light motion under frosted glass.
   final bool ambientMotion;
 
-  /// Тень карточек (`0..12`).
+  /// Card elevation (`0..12`).
   final double cardElevation;
 
-  /// Плотность интерфейса (`0.75..1.35`).
+  /// UI density factor (`0.75..1.35`).
   final double postDensity;
 
-  /// Плавающая закруглённая панель навигации.
+  /// Floating rounded navigation dock.
   final bool floatingDock;
 
   final String? fontFamily;
@@ -1324,7 +1307,7 @@ class AppThemePack {
 
   String toPrettyJson() => const JsonEncoder.withIndent('  ').convert(toJson());
 
-  /// Экспортирует тему в виде читаемого Flutter/Dart-файла (`theme.dart`).
+  /// Exports this theme as a readable Flutter/Dart file (`theme.dart`).
   String toFlutterDart() {
     String q(String s) =>
         "'${s.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replaceAll('\n', '\\n')}'";
@@ -1471,8 +1454,7 @@ class AppThemePack {
 
     final effect = _parseEffect(_str(raw['effect']));
 
-    // Если автор указал цвета прямо в корне (без разделения на light/dark),
-    // подхватываем их как базу для обеих палитр.
+    // Fall back to root-level colors when light/dark palettes are not split.
     final rootPalette = ThemePalette.fromJson(raw);
     final light =
         raw['light'] is Map ? ThemePalette.fromJson(raw['light']) : rootPalette;
@@ -1580,9 +1562,7 @@ class AppThemePack {
   }
 }
 
-/// Базовая тема по умолчанию (стандартный Material You из первых версий).
-/// Все остальные темы (Liquid Glass, Neo-Brutalism, AMOLED и т.д.) являются
-/// пользовательскими и импортируются из `.zip`, `theme.dart`, GitHub или `theme.json`.
+/// Built-in default Material You theme; custom themes are imported externally.
 const List<AppThemePack> builtInThemePacks = [
   AppThemePack(
     id: 'default_indigo',
@@ -1595,7 +1575,7 @@ const List<AppThemePack> builtInThemePacks = [
   ),
 ];
 
-// --------------------------------------------------- распаковка .zip архивов
+// --------------------------------------------------- .zip extraction
 
 class ExtractedThemeArchive {
   const ExtractedThemeArchive({
@@ -1617,9 +1597,8 @@ class ExtractedThemeArchive {
   final String? monoFontExt;
 }
 
-/// Чистый Dart-распаковщик стандартных `.zip`-архивов (Store и Deflate),
-/// использующий Central Directory (корректно читает GitHub-архивы с data
-/// descriptor bit 3, а также архивы из Rust, Linux `zip` и Windows).
+/// Pure-Dart `.zip` extractor (Store/Deflate) using Central Directory entries
+/// (supports GitHub archives with data descriptors as well as standard zip tools).
 Map<String, Uint8List> extractZipEntries(
   Uint8List bytes, {
   int maxFiles = 64,
@@ -1712,9 +1691,8 @@ Map<String, Uint8List> extractZipEntries(
   return out;
 }
 
-/// Разбирает `.zip`-архив темы: находит `theme.json` или `theme.dart`,
-/// опциональные обои (`backgroundImage`), основной шрифт (`fontFile`) и
-/// моноширинный шрифт (`monoFontFile`).
+/// Extracts a theme `.zip` archive (`theme.json`/`theme.dart`, optional
+/// wallpaper, primary font, and monospace font).
 ExtractedThemeArchive parseThemeZip(
   Uint8List zipBytes, {
   String? sourceUrl,
@@ -1811,8 +1789,8 @@ ExtractedThemeArchive parseThemeZip(
   );
 }
 
-/// Превращает ссылку пользователя (GitHub-репозиторий, blob-файл, прямой `.zip`,
-/// `theme.dart` или `theme.json`) в упорядоченный список URL-кандидатов.
+/// Resolves a user URL (GitHub repo/blob, `.zip`, `theme.dart`, or `theme.json`)
+/// into ordered download candidates.
 List<String> resolveThemeDownloadCandidates(String rawUrl) {
   final trimmed = rawUrl.trim();
   if (trimmed.isEmpty) return const [];
@@ -1857,10 +1835,9 @@ List<String> resolveThemeDownloadCandidates(String rawUrl) {
   return [uri.toString()];
 }
 
-// --------------------------------------------- парсер Flutter / Dart тем
+// --------------------------------------------- Flutter / Dart theme parser
 
-/// Автоматически определяет формат текстового манифеста (`theme.json` или
-/// Flutter/Dart-файл `theme.dart`) и возвращает [AppThemePack].
+/// Auto-detects `theme.json` or `theme.dart` text and parses it into [AppThemePack].
 AppThemePack parseThemeManifestText(
   String text, {
   String? fallbackId,
@@ -1894,10 +1871,8 @@ AppThemePack parseThemeManifestText(
   );
 }
 
-/// Разбирает тему, написанную на Flutter / Dart (`theme.dart`), включая
-/// вложенные блоки `ThemeGeometry`, `ThemeTypography`, `ThemeChrome`,
-/// `ThemePalette`, `ThemeData`, `ColorScheme`, `CardThemeData`, `AppBarTheme`,
-/// `NavigationBarThemeData`, `Color(0xFF...)`, `Colors.*`, `BorderRadius.circular`.
+/// Parses a Flutter/Dart theme source (`theme.dart`), including nested
+/// `Theme*`, `ThemeData`, `ColorScheme`, and color/radius expressions.
 AppThemePack parseFlutterThemeSource(
   String source, {
   String? fallbackId,
@@ -2006,7 +1981,7 @@ AppThemePack parseFlutterThemeSource(
   final lightPal = lightBlock != null ? _parseDartPalette(lightBlock) : rootPal;
   final darkPal = darkBlock != null ? _parseDartPalette(darkBlock) : rootPal;
 
-  // Разбираем геометрию, типографику и хром (из своих блоков + fallback из корня)
+  // Parse geometry, typography, and chrome blocks with root fallback.
   final geoSrc = geoBlock != null ? '$geoBlock\n$rootOnly' : rootOnly;
   final typoSrc = typoBlock != null ? '$typoBlock\n$rootOnly' : rootOnly;
   final chromeSrc = chromeBlock != null ? '$chromeBlock\n$rootOnly' : rootOnly;
@@ -2526,7 +2501,7 @@ String _stripDartComments(String src) {
   return out.toString();
 }
 
-// ------------------------------------------------------------------ утилиты
+// ------------------------------------------------------------------ utilities
 
 ThemeEffect _parseEffect(String raw) => switch (raw
     .toLowerCase()
@@ -2637,7 +2612,7 @@ ThemeHapticStyle _parseHapticStyle(String raw) => switch (raw.toLowerCase()) {
   _ => ThemeHapticStyle.none,
 };
 
-/// Разбирает цвет из `int` (ARGB) или строки `#RGB` / `#RRGGBB` / `#AARRGGBB`.
+/// Parses a color from an ARGB `int` or `#RGB`/`#RRGGBB`/`#AARRGGBB` string.
 int? parseThemeColor(Object? v) {
   if (v is int) {
     if (v >= 0 && v <= 0xFFFFFF) return 0xFF000000 | v;

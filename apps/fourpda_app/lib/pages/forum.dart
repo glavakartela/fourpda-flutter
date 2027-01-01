@@ -9,9 +9,9 @@ import '../translator.dart';
 import 'search.dart';
 import 'topic.dart';
 
-// ------------------------------------------------------------ список разделов
+// ------------------------------------------------------------ forum index
 
-/// Все разделы форума одним списком с быстрым фильтром по названию.
+/// Flat list of all forum sections with quick name filtering.
 class ForumIndexPage extends StatefulWidget {
   const ForumIndexPage({super.key, required this.client});
   final FourpdaClient client;
@@ -142,10 +142,10 @@ class _ForumIndexPageState extends State<ForumIndexPage> {
   }
 }
 
-// --------------------------------------------------------------------- раздел
+// --------------------------------------------------------------------- forum
 
-/// Раздел: хлебные крошки, описание (BBCode), объявления, подразделы и темы
-/// постранично (`fs`).
+/// Forum section: breadcrumbs, BBCode description, announcements, subforums,
+/// and paginated topics (`fs`).
 class ForumPage extends StatefulWidget {
   const ForumPage({
     super.key,
@@ -467,7 +467,7 @@ class TopicTile extends StatelessWidget {
   }
 }
 
-// ------------------------------------------------------------------ объявление
+// ------------------------------------------------------------------ announcement
 
 class AnnouncementPage extends StatelessWidget {
   const AnnouncementPage({

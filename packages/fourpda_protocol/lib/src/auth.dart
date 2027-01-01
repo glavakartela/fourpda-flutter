@@ -1,8 +1,7 @@
 import 'client.dart';
 import 'transport.dart';
 
-/// Пароль нельзя отправлять по каналу без TLS (обычный TCP на 993).
-/// Официальный клиент так делает; наш по умолчанию отказывается.
+/// Thrown when attempting password login over a non-TLS transport by default.
 class InsecureTransportException implements Exception {
   InsecureTransportException(this.endpoint);
   final Endpoint endpoint;
@@ -13,8 +12,7 @@ class InsecureTransportException implements Exception {
       'если ты осознанно соглашаешься';
 }
 
-/// Итог входа по паролю (`ml`). Логика статусов восстановлена по коду
-/// приложения (Page_Login): 0 успех, 4 нужна капча, остальное отказ.
+/// Result of password login (`ml`): 0 = success, 4 = captcha required, else rejected.
 sealed class LoginOutcome {
   const LoginOutcome();
 }
@@ -23,7 +21,7 @@ final class LoginSuccess extends LoginOutcome {
   const LoginSuccess(this.memberId, this.loginKey, this.rest);
   final int memberId;
 
-  /// Тот самый хэш для `ma` (в приложении хранится как `login_key`).
+  /// Session hash for `ma` (`login_key`).
   final String loginKey;
   final List<Object> rest;
 }
@@ -31,8 +29,7 @@ final class LoginSuccess extends LoginOutcome {
 final class LoginCaptchaRequired extends LoginOutcome {
   const LoginCaptchaRequired(this.challenge);
 
-  /// body[0] ответа: приложение показывает его как картинку капчи.
-  /// Точный формат (URL, путь, данные) уточняется по трассе.
+  /// Response `body[0]` captcha challenge image URL/payload.
   final String challenge;
 }
 
@@ -41,9 +38,8 @@ final class LoginRejected extends LoginOutcome {
   final int status;
 }
 
-/// Вход по логину и паролю: `ml [логин, пароль, скрытый, код_капчи]`.
-/// Если пришёл [LoginCaptchaRequired], вызови заново с тем же логином и
-/// паролем и числом с картинки в [captcha] (так делает приложение).
+/// Logs in with username/password via `ml [login, password, hidden, captcha]`.
+/// On [LoginCaptchaRequired], retry with the solved value in [captcha].
 Future<LoginOutcome> loginWithPassword(
   Session session, {
   required String login,

@@ -1,10 +1,10 @@
 import 'client.dart';
 import 'topic_web.dart' show htmlUnescape;
 
-/// Модели и вызовы для новостей, форума, объявлений и профиля.
-/// Раскладка полей сверена с фикстурами `test/fixtures/server_messages.json`
-/// (реальные ответы `sl`, `fs`, `fi`, `fn`) и с `docs/PROTOCOL.md`.
-/// Поля с пометкой «?» читаются, но их смысл не доказан.
+/// Models and API calls for news, forums, announcements, and profiles.
+/// Field layouts verified against `test/fixtures/server_messages.json`
+/// (actual `sl`, `fs`, `fi`, `fn` responses) and `docs/PROTOCOL.md`.
+/// Fields marked `?` are parsed, though their meaning is unverified.
 
 int _i(List<Object> l, int i) => i < l.length && l[i] is int ? l[i] as int : 0;
 String _s(List<Object> l, int i) =>
@@ -31,7 +31,7 @@ List<Object> _ok(Response r, String what) {
   return r.body;
 }
 
-// ------------------------------------------------------------------ новости
+// ------------------------------------------------------------------ news
 
 class NewsTag {
   const NewsTag(this.id, this.name);
@@ -53,8 +53,8 @@ class NewsItem {
     required this.tags,
   });
 
-  /// 13 полей: `[id, ts, 0, [], флаги, author_id, автор, число_комментариев,
-  /// image_url, заголовок, лид, [], теги]`.
+  /// 13 fields: `[id, ts, 0, [], flags, author_id, author, comments_count,
+  /// image_url, title, lead, [], tags]`.
   factory NewsItem.fromList(List<Object> l) => NewsItem(
     id: _i(l, 0),
     time: _i(l, 1),
@@ -72,8 +72,7 @@ class NewsItem {
   final String author, imageUrl, title, lead;
   final List<NewsTag> tags;
 
-  /// Теги с префиксом `!!` служебные (`!!red`, `!!игры`): для показа
-  /// людям отфильтровываем.
+  /// Internal tags prefixed with `!!` (e.g. `!!red`) are filtered out.
   List<NewsTag> get visibleTags => [
     for (final t in tags)
       if (!t.name.startsWith('!!')) t,
@@ -92,10 +91,10 @@ class NewsImage {
   final int width, height;
 }
 
-/// Комментарий к новости из поля `#13` ответа `sa`.
+/// News comment from field `#13` of the `sa` response.
 ///
-/// Раскладка (9 полей): `[id, ts, flags, author_id, автор, parent_id, текст,
-/// карма, avatar_url]`. Флаги: бит `2` = удалён, бит `32` = отредактирован.
+/// Layout (9 fields): `[id, ts, flags, author_id, author, parent_id, text,
+/// karma, avatar_url]`. Flags: bit `2` = deleted, bit `32` = edited.
 class NewsComment {
   const NewsComment({
     required this.id,
@@ -124,25 +123,24 @@ class NewsComment {
   final int id, time, flags, authorId, parentId, karma;
   final String author, text, avatarUrl;
 
-  /// Комментарий удалён (на сайте либо скрыт, либо показан заглушкой).
+  /// Comment is deleted (hidden or shown as a placeholder on the site).
   bool get isDeleted => (flags & 2) != 0;
 
-  /// Комментарий был отредактирован автором.
+  /// Comment was edited by its author.
   bool get isEdited => (flags & 32) != 0;
 
-  /// Текст с подставленными HTML-сущностями (например, эмодзи `&#128514;`)
-  /// и нормализованными переводами строк.
+  /// Text with decoded HTML entities (e.g. emoji `&#128514;`) and normalized newlines.
   String get decodedText =>
       htmlUnescape(text).replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim();
 }
 
-/// Узел дерева комментариев к новости.
+/// Node in the news comment tree.
 class NewsCommentNode {
   const NewsCommentNode(this.comment, this.replies);
   final NewsComment comment;
   final List<NewsCommentNode> replies;
 
-  /// Сколько всего видимых (не удалённых) комментариев в этом поддереве.
+  /// Total number of visible (non-deleted) comments in this subtree.
   int get visibleSubtreeCount {
     var total = comment.isDeleted ? 0 : 1;
     for (final r in replies) {
@@ -152,11 +150,10 @@ class NewsCommentNode {
   }
 }
 
-/// Строит дерево комментариев по `parentId`.
+/// Builds a comment tree by `parentId`.
 ///
-/// Удалённые комментарии без видимых ответов отбрасываются; если у удалённого
-/// комментария есть живые ответы, он сохраняется как заглушка, чтобы не
-/// разрывать ветку обсуждения.
+/// Deleted comments without visible replies are dropped; deleted comments
+/// with live replies are kept as placeholders to preserve the thread.
 List<NewsCommentNode> buildCommentTree(List<NewsComment> flat) {
   final byId = <int, NewsComment>{for (final c in flat) c.id: c};
   final children = <int, List<NewsComment>>{};
@@ -205,8 +202,8 @@ class NewsArticle {
     this.comments = const [],
   });
 
-  /// Тот же порядок полей, что у `sl`, но `#10` = полный текст BBCode,
-  /// `#11` = картинки `[[1, url, w, h, "", ""]]`, `#13` = комментарии.
+  /// Same field order as `sl`, with `#10` = full BBCode text,
+  /// `#11` = images `[[1, url, w, h, "", ""]]`, `#13` = comments.
   factory NewsArticle.fromBody(List<Object> b) => NewsArticle(
     id: _i(b, 0),
     time: _i(b, 1),
@@ -229,22 +226,22 @@ class NewsArticle {
   final List<NewsTag> tags;
   final List<NewsComment> comments;
 
-  /// Дерево комментариев с отфильтрованными пустыми удалёнными ветками.
+  /// Comment tree with empty deleted branches pruned.
   List<NewsCommentNode> get commentTree => buildCommentTree(comments);
 }
 
-// -------------------------------------------------------------------- форум
+// -------------------------------------------------------------------- forum
 
 class ForumIndexEntry {
   const ForumIndexEntry(this.id, this.name, this.flags, this.link);
   final int id, flags;
   final String name;
 
-  /// У «редиректов» есть четвёртое поле (ссылка).
+  /// Redirect entries include a fourth field (target URL).
   final String link;
 
-  /// Гипотеза [?]: запись с флагами ровно 16 это заголовок группы
-  /// («Android», «Административный»), остальные это сами разделы.
+  /// Hypothesis [?]: entries with `flags == 16` are category headers;
+  /// all other entries are forum sections.
   bool get isHeader => flags == 16;
 }
 
@@ -278,8 +275,8 @@ class TopicRow {
     required this.lastAuthor,
   });
 
-  /// `[topic_id, название, описание, флаги, ? (похоже на число ответов),
-  /// ts последнего поста, id последнего автора, ник]`.
+  /// `[topic_id, title, description, flags, ? (likely reply count),
+  /// last_post_ts, last_author_id, nick]`.
   factory TopicRow.fromList(List<Object> l) => TopicRow(
     id: _i(l, 0),
     title: _sh(l, 1),
@@ -343,11 +340,10 @@ class Announcement {
   final String title, text;
 }
 
-// ------------------------------------------------------------------ профиль
+// ------------------------------------------------------------------ profile
 
-/// Ответ `ms`: `[member_id, ник, 8, 233, avatar_url, 20, 30, 0,0,0,0,0,0,
-/// [], 0, 0]`. Смысл чисел не установлен, поэтому они отдаются как есть:
-/// интерфейс показывает их под «неопознанными полями».
+/// `ms` response: `[member_id, nick, 8, 233, avatar_url, 20, 30, 0,0,0,0,0,0,
+/// [], 0, 0]`. Unidentified numbers are exposed as raw values.
 class ProfileSummary {
   const ProfileSummary({
     required this.memberId,
@@ -367,11 +363,10 @@ class ProfileSummary {
   final String nick, avatarUrl;
   final List<Object> raw;
 
-  /// Число постов на форуме. Подтверждено сверкой с сайтом (235 = 235):
-  /// поле `#3`.
+  /// Forum post count (field `#3`), verified against the website.
   int get forumPosts => _i(raw, 3);
 
-  /// Числовые поля, смысл которых не установлен (без id и числа постов).
+  /// Numeric fields with unknown meaning (excluding id and post count).
   Map<int, int> get unknownNumbers => {
     for (var k = 0; k < raw.length; k++)
       if (raw[k] is int && k != 0 && k != 3) k: raw[k] as int,
@@ -381,7 +376,7 @@ class ProfileSummary {
 // --------------------------------------------------------------------- API
 
 extension ContentApi on FourpdaClient {
-  /// Новости: `sl [offset, limit, category (-1 = все), 0]`.
+  /// News feed: `sl [offset, limit, category (-1 = all), 0]`.
   Future<NewsListPage> newsList({
     int offset = 0,
     int limit = 30,
@@ -393,11 +388,11 @@ extension ContentApi on FourpdaClient {
     ]);
   }
 
-  /// Полная новость: `sa [id]`.
+  /// Full news article: `sa [id]`.
   Future<NewsArticle> newsArticle(int id) async =>
       NewsArticle.fromBody(_ok(await call('sa', [id]), 'sa'));
 
-  /// Плоский список разделов: `fi []`.
+  /// Flat forum section index: `fi []`.
   Future<List<ForumIndexEntry>> forumIndex() async {
     final b = _ok(await call('fi'), 'fi');
     return [
@@ -406,7 +401,7 @@ extension ContentApi on FourpdaClient {
     ];
   }
 
-  /// Раздел: подразделы, объявления и страница тем: `fs [id, offset, limit]`.
+  /// Forum page (subforums, announcements, topics): `fs [id, offset, limit]`.
   Future<ForumPageData> forumPage(
     int id, {
     int offset = 0,
@@ -416,22 +411,22 @@ extension ContentApi on FourpdaClient {
     offset: offset,
   );
 
-  /// Объявление раздела: `fn [id]` -> `[название, BBCode]`.
+  /// Forum announcement: `fn [id]` -> `[title, BBCode]`.
   Future<Announcement> announcement(int id) async {
     final b = _ok(await call('fn', [id]), 'fn');
     return Announcement(_sh(b, 0), _s(b, 1));
   }
 
-  /// Свой профиль: `ms []`.
+  /// Current user profile: `ms []`.
   Future<ProfileSummary> profileSummary() async =>
       ProfileSummary.fromBody(_ok(await call('ms'), 'ms'));
 
-  /// Подписка на канал событий пользователя: `ea ["u<memberId>"]`.
+  /// Subscribe to user event channel: `ea ["u<memberId>"]`.
   Future<void> subscribeUserEvents(int memberId) async {
     await call('ea', ['u$memberId']);
   }
 
-  /// Закладки/избранные ссылки из синхронизации: `mb [sinceTs, []]`.
+  /// Synced bookmarks/favorite links: `mb [sinceTs, []]`.
   Future<List<ServerBookmark>> serverBookmarks({int sinceTs = 0}) async {
     final b = _ok(await call('mb', [sinceTs, <Object>[]]), 'mb');
     final out = <ServerBookmark>[];
@@ -445,8 +440,8 @@ extension ContentApi on FourpdaClient {
     return out;
   }
 
-  /// Избранные темы аккаунта напрямую по протоколу: `mf [offset, limit]`.
-  /// Работает без веб-куки (в отличие от `act=fav`).
+  /// Account favorite topics via protocol: `mf [offset, limit]`.
+  /// Works without web cookies (unlike `act=fav`).
   Future<List<ProtocolFavorite>> memberFavorites({
     int offset = 0,
     int limit = 100,
@@ -461,7 +456,7 @@ extension ContentApi on FourpdaClient {
     return out;
   }
 
-  /// Упоминания аккаунта по протоколу: `mn [sinceTs, 0, 0]`.
+  /// Account mentions via protocol: `mn [sinceTs, 0, 0]`.
   Future<List<ProtocolMention>> memberMentions({int sinceTs = 0}) async {
     final b = _ok(await call('mn', [sinceTs, 0, 0]), 'mn');
     final out = <ProtocolMention>[];
@@ -473,7 +468,7 @@ extension ContentApi on FourpdaClient {
   }
 }
 
-/// Закладка из протокольной синхронизации `mb`.
+/// Bookmark from protocol sync `mb`.
 class ServerBookmark {
   const ServerBookmark({
     required this.id,
@@ -485,7 +480,7 @@ class ServerBookmark {
   final String url;
 }
 
-/// Избранная тема из протокольного ответа `mf`.
+/// Favorite topic from protocol response `mf`.
 class ProtocolFavorite {
   const ProtocolFavorite({
     required this.topicId,
@@ -503,7 +498,7 @@ class ProtocolFavorite {
 
   static ProtocolFavorite? tryFromList(List<Object> r) {
     if (r.length < 2) return null;
-    // Вариант A (как TopicRow из `fs`): [topicId, title, desc, flags, replies, lastTs, lastAuthorId, lastAuthor]
+    // Variant A (same as TopicRow from `fs`): [topicId, title, desc, flags, replies, lastTs, lastAuthorId, lastAuthor]
     if (r[0] is int && r[1] is String && (r[1] as String).isNotEmpty) {
       final flags = _i(r, 3);
       return ProtocolFavorite(
@@ -516,7 +511,7 @@ class ProtocolFavorite {
         pinned: (flags & 2) != 0,
       );
     }
-    // Вариант B: [favId, topicId, title, ...] — ищем id темы и заголовок.
+    // Variant B: [favId, topicId, title, ...] — extract topic ID and title.
     int topicId = 0;
     String title = '';
     String lastAuthor = '';
@@ -524,7 +519,7 @@ class ProtocolFavorite {
     for (var i = 0; i < r.length; i++) {
       final v = r[i];
       if (v is int && topicId == 0 && v > 0 && v < 100000000) {
-        // Если первых два числа — второе обычно topicId.
+        // When two leading ints appear, the second is usually topicId.
         topicId =
             (i == 0 && r.length > 1 && r[1] is int && (r[1] as int) > 0)
                 ? r[1] as int
@@ -552,7 +547,7 @@ class ProtocolFavorite {
   }
 }
 
-/// Упоминание из протокольного ответа `mn`.
+/// Mention from protocol response `mn`.
 class ProtocolMention {
   const ProtocolMention({
     required this.topicId,

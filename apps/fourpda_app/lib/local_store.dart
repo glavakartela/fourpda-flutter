@@ -7,10 +7,8 @@ import 'package:path_provider/path_provider.dart';
 
 Directory? _mobileDir;
 
-/// Инициализация каталога локальных настроек на мобильных платформах.
-/// На ПК используются стандартные каталоги (`XDG_CONFIG_HOME`, `APPDATA`,
-/// `Application Support`), поэтому тест без платформенных каналов работает
-/// сразу.
+/// Initializes the local config directory on mobile platforms.
+/// Desktop uses standard directories (`XDG_CONFIG_HOME`, `APPDATA`, `Application Support`).
 Future<void> initLocalStore() async {
   if (Platform.isAndroid || Platform.isIOS) {
     try {
@@ -21,7 +19,7 @@ Future<void> initLocalStore() async {
   }
 }
 
-/// Файл в каталоге настроек приложения (`fourpda_app/<name>`).
+/// Returns a file inside the app config directory (`fourpda_app/<name>`).
 File? appConfigFile(String name) {
   if (_mobileDir != null) {
     return File('${_mobileDir!.path}/$name');
@@ -49,7 +47,7 @@ class FavTopic {
   final String title;
 }
 
-/// Локальное избранное: темы, отмеченные звёздочкой в приложении.
+/// Local favorites: topics starred inside the app.
 class LocalFavorites extends ChangeNotifier {
   LocalFavorites._();
   static final LocalFavorites instance = LocalFavorites._();
@@ -77,7 +75,7 @@ class LocalFavorites extends ChangeNotifier {
         notifyListeners();
       }
     } catch (_) {
-      // повреждённый файл не должен мешать запуску
+      // ignore corrupted file on startup
     }
   }
 
@@ -92,7 +90,7 @@ class LocalFavorites extends ChangeNotifier {
         ]),
       );
     } catch (_) {
-      // нет доступа к каталогу: остаёмся в памяти
+      // directory unavailable: stay in memory
     }
   }
 
@@ -114,9 +112,8 @@ class SavedLogin {
   final String loginKey;
 }
 
-/// «Запомнить вход»: хранится member id и ключ входа (login_key), но не
-/// пароль. Файл читает только владелец (chmod 600 на Linux и macOS).
-/// «Выйти» удаляет сохранённый ключ.
+/// "Remember login": stores member ID and login_key (never the password) with
+/// owner-only permissions (chmod 600 on Linux/macOS). Sign-out deletes the key.
 class SessionStore {
   static Future<SavedLogin?> load() async {
     try {
@@ -151,7 +148,7 @@ class SessionStore {
   }
 }
 
-/// Сохранение настроек интерфейса ([AppLayout]) между запусками.
+/// Persists UI layout preferences ([AppLayout]) across launches.
 class LayoutStore {
   static Future<AppLayout?> load() async {
     try {
@@ -173,7 +170,7 @@ class LayoutStore {
   }
 }
 
-/// Последний успешный адрес сервера, чтобы не ждать перебор при каждом запуске.
+/// Caches the last working server endpoint to skip probing on startup.
 class EndpointStore {
   static Future<Endpoint?> load() async {
     try {

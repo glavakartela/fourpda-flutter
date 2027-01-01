@@ -6,7 +6,7 @@ class AppLanguage {
   final String code, nativeName, englishName;
 }
 
-/// Поддерживаемые языки интерфейса и автоперевода (12 языков).
+/// Supported UI and auto-translation languages (12 languages).
 const List<AppLanguage> supportedAppLanguages = [
   AppLanguage('ru', 'Русский', 'Russian'),
   AppLanguage('uk', 'Українська', 'Ukrainian'),
@@ -26,7 +26,7 @@ final Set<String> _supportedCodes = {
   for (final l in supportedAppLanguages) l.code,
 };
 
-/// Глобальное состояние локализации и настроек автоперевода.
+/// Global localization and auto-translation state.
 class AppL10n extends ChangeNotifier {
   AppL10n._();
   static final AppL10n instance = AppL10n._();
@@ -39,19 +39,19 @@ class AppL10n extends ChangeNotifier {
   bool get autoTranslate => _autoTranslate;
   String get translateTarget => _translateTarget;
 
-  /// Фактический 2-буквенный код языка интерфейса.
+  /// Resolved 2-letter UI language code.
   String get effectiveLang {
     if (_localeCode != 'system' && _supportedCodes.contains(_localeCode)) {
       return _localeCode;
     }
     final sys = PlatformDispatcher.instance.locale.languageCode.toLowerCase();
     if (_supportedCodes.contains(sys)) return sys;
-    // Для языков СНГ (белорусский, казахский и т. д.) ближе русский, иначе английский.
+    // Default CIS languages (Belarusian, Kazakh, etc.) to Russian; otherwise English.
     if (sys == 'be' || sys == 'kk' || sys == 'uz' || sys == 'ky') return 'ru';
     return 'en';
   }
 
-  /// Целевой язык для автоперевода контента.
+  /// Target language for content auto-translation.
   String get resolvedTargetLang {
     if (_translateTarget != 'auto' &&
         _supportedCodes.contains(_translateTarget)) {
@@ -60,12 +60,11 @@ class AppL10n extends ChangeNotifier {
     return effectiveLang;
   }
 
-  /// Включён ли автоматический перевод русскоязычного контента 4PDA.
+  /// Whether auto-translation of Russian 4PDA content is enabled.
   bool get shouldAutoTranslate => _autoTranslate && resolvedTargetLang != 'ru';
 
-  /// Нужно ли автоматически переводить конкретный фрагмент [plainText].
-  /// Если целевой язык не русский — переводим автоматически все посты;
-  /// если целевой язык русский — автоматически переводим иностранные посты.
+  /// Whether [plainText] should be auto-translated: all posts when target != Russian,
+  /// or foreign posts when target == Russian.
   bool shouldAutoTranslateText(String plainText) {
     if (!_autoTranslate) return false;
     final trimmed = plainText.trim();
@@ -110,7 +109,7 @@ class AppL10n extends ChangeNotifier {
   }
 }
 
-/// Удобный доступ к локализованной строке по ключу.
+/// Shorthand for looking up a localized string by key.
 String tr(String key) => AppL10n.instance.t(key);
 
 const Map<String, Map<String, String>> _strings = {

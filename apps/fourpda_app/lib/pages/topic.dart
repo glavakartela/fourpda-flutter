@@ -60,9 +60,8 @@ const List<(String, String, Color)> _bbColorChoices = [
   ('Серый', 'gray', Colors.grey),
 ];
 
-/// Чтение темы и отправка ответов: страницы по 20 постов, шапка темы,
-/// предпросмотр ответа, расширенная панель BBCode, выбор официальных смайлов,
-/// цитирование и обращение к автору (`[b]Ник,[/b]`).
+/// Topic reader and reply composer: 20-post pages, header, reply preview,
+/// BBCode toolbar, official smilies, quoting, and author mentions (`[b]Nick,[/b]`).
 class TopicPage extends StatefulWidget {
   const TopicPage({
     super.key,
@@ -75,7 +74,7 @@ class TopicPage extends StatefulWidget {
   final int id;
   final String title;
 
-  /// Открыть страницу с этим постом (id темы может быть 0).
+  /// Opens the page containing this post (topic ID may be 0).
   final int? postId;
 
   @override
@@ -129,7 +128,7 @@ class _TopicPageState extends State<TopicPage> {
       postId: _postId,
       session: ClientScope.webOf(context),
     );
-    // после перехода «к посту» дальше листаем по смещению
+    // Switch to offset-based pagination after jumping to a post.
     _offset = p.offset;
     _postId = null;
     if (p.topicId > 0) _topicId = p.topicId;
@@ -560,9 +559,8 @@ class _TopicPageState extends State<TopicPage> {
           ),
         );
 
-    // Поле ввода стоит НАД панелями BBCode и смайлов: при выделении текста
-    // системное контекстное меню (Копировать/Вырезать/Вставить) всплывает
-    // сверху над полем и никогда не перекрывает кнопки BBCode.
+    // Keep the text field above the BBCode/smiley panels so the system selection
+    // menu appears above it and never covers BBCode buttons.
     final ext = FourpdaThemeExt.of(context);
     final composerBody = Column(
       mainAxisSize: MainAxisSize.min,
@@ -929,8 +927,8 @@ class _TopicPageState extends State<TopicPage> {
   }
 }
 
-/// Один пост: автор, группа, репутация (+/-), время, номер, тело с поддержкой
-/// частичного цитирования выделением и быстрыми действиями.
+/// Single post card: author, group, reputation (+/-), timestamp, post number,
+/// body with partial quote selection, and quick actions.
 class PostCard extends StatefulWidget {
   const PostCard({
     super.key,

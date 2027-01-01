@@ -8,13 +8,9 @@ import '../l10n.dart';
 import '../theme_engine.dart';
 import 'customization.dart';
 
-/// Экран управления темами:
-/// - стандартная тема Material You по умолчанию;
-/// - импорт пользовательских тем через системный проводник Android (SAF, без
-///   запроса разрешений на память!), из Загрузок, по ссылке на GitHub / URL
-///   или через редактор кода Flutter (`theme.dart`) / JSON (`theme.json`).
-/// Тонкая кастомизация и движок интеракций вынесены в отдельный экран
-/// [CustomizationEnginePage].
+/// Theme management screen: default Material You theme and custom theme import
+/// (Android SAF without storage permissions, Downloads, GitHub/URL, or Dart/JSON
+/// code editor). Fine-grained customization lives in [CustomizationEnginePage].
 class ThemesStudioPage extends StatefulWidget {
   const ThemesStudioPage({super.key, required this.layout});
   final ValueNotifier<AppLayout> layout;
@@ -334,7 +330,7 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
             padding: const EdgeInsets.all(16),
             children: [
               if (_importing) const LinearProgressIndicator(),
-              // 1. Импорт тем (на Android через SAF без разрешений на память!)
+              // 1. Theme import (via Android SAF, no storage permissions required)
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -363,7 +359,7 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
               ),
               const SizedBox(height: 16),
 
-              // 2. Стандартная тема Material You (по умолчанию)
+              // 2. Default Material You theme
               Text('Стандартная тема', style: t.textTheme.titleMedium),
               const SizedBox(height: 8),
               for (final pack in builtInThemePacks)
@@ -375,7 +371,7 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
 
               const SizedBox(height: 16),
 
-              // 3. Пользовательские темы (.zip / .dart / GitHub / JSON)
+              // 3. Custom themes (.zip / .dart / GitHub / JSON)
               Text('Пользовательские темы', style: t.textTheme.titleMedium),
               const SizedBox(height: 8),
               if (tm.customThemes.isEmpty)
@@ -411,7 +407,7 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
 
               const SizedBox(height: 20),
 
-              // 4. Быстрый переход в отдельный пункт «Движок кастомизации»
+              // 4. Shortcut to Customization Engine
               ThemedCard(
                 margin: EdgeInsets.zero,
                 child: ListTile(
