@@ -45,7 +45,7 @@ final theme = AppThemePack(
   borderRadius: 22.0,
   borderWidth: 1.1,
   specularIntensity: 0.90,
-  ambientMotion: true,
+  ambientMotion: false,
   floatingDock: true,
   dark: ThemePalette(
     seedColor: Color(0xFFFF6D00),

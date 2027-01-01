@@ -2050,18 +2050,32 @@ class _ThemeBackdropCanvasState extends State<ThemeBackdropCanvas>
           ),
         if (ext.isGlass)
           RepaintBoundary(
-            child: AnimatedBuilder(
-              animation: _ctrl,
-              builder:
-                  (_, _) => CustomPaint(
-                    painter: _LiquidAmbientOrbsPainter(
-                      phase: animate ? _ctrl.value : 0.18,
-                      primary: cs.primary,
-                      secondary: cs.tertiary,
-                      dark: dark,
+            child:
+                animate
+                    ? AnimatedBuilder(
+                      animation: _ctrl,
+                      builder: (_, _) {
+                        // Quantize phase (~6 fps drift) so ambient orbs don't
+                        // invalidate BackdropFilter layers at 60-120 fps.
+                        final stepped = (_ctrl.value * 140).floor() / 140.0;
+                        return CustomPaint(
+                          painter: _LiquidAmbientOrbsPainter(
+                            phase: stepped,
+                            primary: cs.primary,
+                            secondary: cs.tertiary,
+                            dark: dark,
+                          ),
+                        );
+                      },
+                    )
+                    : CustomPaint(
+                      painter: _LiquidAmbientOrbsPainter(
+                        phase: 0.18,
+                        primary: cs.primary,
+                        secondary: cs.tertiary,
+                        dark: dark,
+                      ),
                     ),
-                  ),
-            ),
           ),
         if (ext.chrome.pattern != ThemePatternType.none)
           RepaintBoundary(
@@ -2403,34 +2417,86 @@ class LiquidGlassSurface extends StatelessWidget {
     final alpha = (opacity ?? ext.surfaceOpacity).clamp(0.08, 0.92);
     final spec = ext.specularIntensity.clamp(0.0, 1.0);
     final hasCustomTint = tintColor != null;
-    final usePremium = (enableBlur || elevated || ext.chrome.blurCards);
-    final settings = LiquidLens.buildSettings(
-      sigma: usePremium ? sigma : (sigma * 0.7).clamp(4.0, 14.0),
-      intensity: spec,
-      lens: ext.lens,
-      tintColor:
-          hasCustomTint
-              ? baseTint
-              : (dark ? const Color(0xFF1A1614) : Colors.white),
-      tintStrength:
-          hasCustomTint
-              ? (alpha * 0.35).clamp(0.06, 0.24)
-              : (dark ? 0.12 : 0.20),
-      adaptiveTint: true,
-      saturation: 1.45,
+    final useShaderGlass = (enableBlur || elevated || ext.chrome.blurCards);
+
+    if (useShaderGlass) {
+      final settings = LiquidLens.buildSettings(
+        sigma: sigma,
+        intensity: spec,
+        lens: ext.lens,
+        tintColor:
+            hasCustomTint
+                ? baseTint
+                : (dark ? const Color(0xFF1A1614) : Colors.white),
+        tintStrength:
+            hasCustomTint
+                ? (alpha * 0.35).clamp(0.06, 0.24)
+                : (dark ? 0.12 : 0.20),
+        adaptiveTint: true,
+        saturation: 1.4,
+      );
+      return GlassContainer(
+        useOwnLayer: true,
+        quality: GlassQuality.standard,
+        shape: LiquidRoundedSuperellipse(
+          borderRadius: radius.topLeft.x.clamp(0.0, 48.0),
+        ),
+        settings: settings,
+        allowElevation: elevated,
+        padding: padding,
+        margin: margin,
+        child: Material(type: MaterialType.transparency, child: child),
+      );
+    }
+
+    // Zero-BackdropFilter frosted obsidian card for smooth 120fps scrolling
+    // lists; refracts live when scrolling beneath the Liquid Glass dock/top bar.
+    final cardBase =
+        hasCustomTint
+            ? baseTint
+            : (dark ? const Color(0xFF141210) : Colors.white);
+    final topA = (dark ? 0.56 : 0.72).clamp(0.18, 0.88);
+    final botA = (dark ? 0.42 : 0.58).clamp(0.14, 0.82);
+    final rimAlpha = (dark ? (0.14 + 0.14 * spec) : (0.45 + 0.25 * spec)).clamp(
+      0.08,
+      0.75,
     );
-    return GlassContainer(
-      useOwnLayer: true,
-      quality: usePremium ? GlassQuality.premium : GlassQuality.standard,
-      shape: LiquidRoundedSuperellipse(
-        borderRadius: radius.topLeft.x.clamp(0.0, 48.0),
+    Widget box = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.lerp(
+              cardBase,
+              Colors.white,
+              dark ? 0.06 * spec : 0.18 * spec,
+            )!.withValues(alpha: topA),
+            cardBase.withValues(alpha: botA),
+          ],
+        ),
+        border: Border.all(
+          color: (dark ? Colors.white : Colors.white).withValues(
+            alpha: rimAlpha,
+          ),
+          width: math.max(ext.borderWidth * 0.8, 0.85),
+        ),
+        boxShadow: shadows,
       ),
-      settings: settings,
-      allowElevation: elevated,
-      padding: padding,
-      margin: margin,
-      child: Material(type: MaterialType.transparency, child: child),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Material(
+          type: MaterialType.transparency,
+          child:
+              padding != null
+                  ? Padding(padding: padding!, child: child)
+                  : child,
+        ),
+      ),
     );
+    if (margin != null) box = Padding(padding: margin!, child: box);
+    return box;
   }
 }
 
@@ -2713,6 +2779,7 @@ class _InteractiveButtonGroupState extends State<InteractiveButtonGroup> {
                             }),
                         child: GlassButton.custom(
                           useOwnLayer: true,
+                          quality: GlassQuality.standard,
                           onTap: widget.items[i].onTap,
                           height: 40,
                           shape: LiquidRoundedSuperellipse(
@@ -3186,8 +3253,8 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
                 glowColor: d.accentColor ?? indicatorBase,
               ),
           ],
-          quality: GlassQuality.premium,
-          backgroundQuality: GlassQuality.premium,
+          quality: GlassQuality.standard,
+          backgroundQuality: GlassQuality.standard,
           barHeight: effHeight,
           barBorderRadius: (ext.geometry.dockRadius ?? 32.0).clamp(12.0, 48.0),
           horizontalPadding: mH,
@@ -3792,7 +3859,7 @@ class ThemedAppBar extends StatelessWidget implements PreferredSizeWidget {
         child: Center(
           child: GlassIconButton(
             useOwnLayer: true,
-            quality: GlassQuality.premium,
+            quality: GlassQuality.standard,
             size: 38,
             iconSize: 18,
             shape: GlassIconButtonShape.circle,
@@ -3815,7 +3882,7 @@ class ThemedAppBar extends StatelessWidget implements PreferredSizeWidget {
           child: Center(
             child: GlassContainer(
               useOwnLayer: true,
-              quality: GlassQuality.premium,
+              quality: GlassQuality.standard,
               height: 40,
               padding: EdgeInsets.symmetric(horizontal: compact ? 3 : 4),
               shape: const LiquidRoundedSuperellipse(borderRadius: 999),
@@ -3923,6 +3990,7 @@ class ThemedCard extends StatelessWidget {
     return LiquidGlassSurface(
       margin: margin,
       padding: padding,
+      enableBlur: elevated,
       elevated: elevated,
       child: child,
     );
@@ -3953,6 +4021,7 @@ class ThemedSwitch extends StatelessWidget {
     );
     return GlassSwitch(
       useOwnLayer: true,
+      quality: GlassQuality.standard,
       value: value,
       onChanged: onChanged ?? (_) {},
       activeColor: cs.primary,
@@ -4014,6 +4083,7 @@ class ThemedSwitchTile extends StatelessWidget {
       onTap: onChanged == null ? null : () => onChanged!(!value),
       trailing: GlassSwitch(
         useOwnLayer: true,
+        quality: GlassQuality.standard,
         value: value,
         onChanged: onChanged ?? (_) {},
         activeColor: cs.primary,
@@ -4068,6 +4138,7 @@ class ThemedSlider extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: GlassSlider(
         useOwnLayer: true,
+        quality: GlassQuality.standard,
         value: value.clamp(min, max),
         min: min,
         max: max,
@@ -4169,6 +4240,7 @@ class ThemedSegmented<T> extends StatelessWidget {
           useScrollable
               ? GlassSegmentedControl.scrollable(
                 useOwnLayer: true,
+                quality: GlassQuality.standard,
                 height: 40,
                 labelPadding: const EdgeInsets.symmetric(horizontal: 12),
                 iconSize: 16,
@@ -4182,6 +4254,7 @@ class ThemedSegmented<T> extends StatelessWidget {
               )
               : GlassSegmentedControl(
                 useOwnLayer: true,
+                quality: GlassQuality.standard,
                 height: 40,
                 iconSize: 16,
                 selectedIndex: idx,
@@ -4246,6 +4319,7 @@ class ThemedButton extends StatelessWidget {
       maxScaleFactor: 1.15,
       child: GlassButton.custom(
         useOwnLayer: true,
+        quality: GlassQuality.standard,
         enabled: onPressed != null,
         onTap: onPressed ?? () {},
         height: 44,

@@ -79,6 +79,7 @@ class LiquidLens extends StatelessWidget {
     );
     return GlassContainer(
       useOwnLayer: true,
+      quality: GlassQuality.standard,
       shape: LiquidRoundedSuperellipse(borderRadius: radius.clamp(0.0, 64.0)),
       settings: settings,
       child: child,

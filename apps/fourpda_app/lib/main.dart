@@ -24,6 +24,9 @@ import 'translator.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Cap decoded image memory to keep RAM low on image-heavy news/forum feeds.
+  PaintingBinding.instance.imageCache.maximumSize = 150;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 36 << 20;
   // Prevent Android crashes on abrupt TCP/TLS disconnects during Wi-Fi <-> 4G/LTE handoffs.
   PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
     if (error is SocketException ||
@@ -1468,6 +1471,7 @@ class _QmsThreadPageState extends State<QmsThreadPage> {
                     child:
                         ext.hasCustomSurface
                             ? LiquidGlassSurface(
+                              enableBlur: false,
                               margin: const EdgeInsets.symmetric(vertical: 4),
                               tintColor:
                                   mine
