@@ -4,6 +4,7 @@ import 'package:fourpda_protocol/fourpda_protocol.dart';
 import '../bbcode_view.dart';
 import '../common.dart';
 import '../l10n.dart';
+import '../theme_engine.dart';
 import '../translator.dart';
 import 'profile.dart';
 import 'search.dart';
@@ -284,7 +285,7 @@ class _ReputationPageState extends State<ReputationPage> {
         web != null && widget.memberId > 0 && web.memberId != widget.memberId;
     final webUrl = reputationHistoryUrl(widget.memberId, offset: _offset);
     return Scaffold(
-      appBar: AppBar(
+      appBar: ThemedAppBar(
         title: Text(
           widget.nick != null && widget.nick!.isNotEmpty
               ? '${tr('reputation')}: ${widget.nick}'
@@ -391,19 +392,19 @@ class _ReputationPageState extends State<ReputationPage> {
                     Row(
                       children: [
                         Expanded(
-                          child: SegmentedButton<String>(
-                            segments: [
-                              ButtonSegment(
+                          child: ThemedSegmented<String>(
+                            items: [
+                              ThemedSegmentItem(
                                 value: 'to',
-                                label: Text(tr('rep_received')),
+                                label: tr('rep_received'),
                               ),
-                              ButtonSegment(
+                              ThemedSegmentItem(
                                 value: 'from',
-                                label: Text(tr('rep_given')),
+                                label: tr('rep_given'),
                               ),
                             ],
-                            selected: {_mode},
-                            onSelectionChanged: (s) => _setMode(s.first),
+                            selected: _mode,
+                            onChanged: _setMode,
                           ),
                         ),
                       ],
@@ -550,7 +551,7 @@ class _ReputationCard extends StatelessWidget {
             ? cs.onErrorContainer
             : cs.onSurfaceVariant;
 
-    return Card(
+    return ThemedCard(
       margin: const EdgeInsets.symmetric(vertical: 4),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -727,7 +728,7 @@ class _DevDbPageState extends State<DevDbPage> {
         final dev = snap.data?.device;
         if (snap.connectionState != ConnectionState.done || dev == null) {
           return Scaffold(
-            appBar: AppBar(
+            appBar: ThemedAppBar(
               title: Text(
                 widget.title ?? 'DevDB',
                 maxLines: 1,
@@ -755,7 +756,7 @@ class _DevDbPageState extends State<DevDbPage> {
         return DefaultTabController(
           length: 5,
           child: Scaffold(
-            appBar: AppBar(
+            appBar: ThemedAppBar(
               title: Text(
                 dev.name.isNotEmpty ? dev.name : (widget.title ?? 'DevDB'),
                 maxLines: 1,
@@ -915,7 +916,8 @@ class _DevDbPageState extends State<DevDbPage> {
             ),
             if (d.ratingCriteria.isNotEmpty) ...[
               const SizedBox(height: 10),
-              Card(
+              ThemedCard(
+                margin: EdgeInsets.zero,
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Column(
@@ -961,7 +963,7 @@ class _DevDbPageState extends State<DevDbPage> {
             ],
             const SizedBox(height: 10),
             for (final sec in d.sections)
-              Card(
+              ThemedCard(
                 margin: const EdgeInsets.only(bottom: 10),
                 child: Padding(
                   padding: const EdgeInsets.all(12),
@@ -1013,38 +1015,30 @@ class _DevDbPageState extends State<DevDbPage> {
         padding: const EdgeInsets.all(12),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SegmentedButton<String>(
-                segments: [
-                  ButtonSegment(
-                    value: 'date',
-                    label: Text(tr('devdb_sort_date')),
-                  ),
-                  ButtonSegment(
-                    value: 'rate',
-                    label: Text(tr('devdb_sort_rate')),
-                  ),
-                  ButtonSegment(
-                    value: 'profit',
-                    label: Text(tr('devdb_sort_profit')),
-                  ),
-                ],
-                selected: {_reviewSort},
-                onSelectionChanged: (s) => _setSort(s.first),
+          ThemedSegmented<String>(
+            items: [
+              ThemedSegmentItem(value: 'date', label: tr('devdb_sort_date')),
+              ThemedSegmentItem(value: 'rate', label: tr('devdb_sort_rate')),
+              ThemedSegmentItem(
+                value: 'profit',
+                label: tr('devdb_sort_profit'),
               ),
-              if (d.addCommentUrl.isNotEmpty)
-                FilledButton.tonalIcon(
-                  icon: const Icon(Icons.rate_review_outlined, size: 18),
-                  label: Text(tr('devdb_write_review')),
-                  onPressed: () => openExternal(context, d.addCommentUrl),
-                ),
             ],
+            selected: _reviewSort,
+            onChanged: _setSort,
           ),
+          if (d.addCommentUrl.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ThemedButton(
+                prominent: false,
+                icon: Icons.rate_review_outlined,
+                label: tr('devdb_write_review'),
+                onPressed: () => openExternal(context, d.addCommentUrl),
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           if (d.reviews.isEmpty)
             Padding(
@@ -1058,7 +1052,7 @@ class _DevDbPageState extends State<DevDbPage> {
             )
           else
             for (final r in d.reviews)
-              Card(
+              ThemedCard(
                 margin: const EdgeInsets.only(bottom: 10),
                 child: Padding(
                   padding: const EdgeInsets.all(12),
@@ -1260,7 +1254,7 @@ class _WebSearchResultsPageState extends State<WebSearchResultsPage> {
   Widget build(BuildContext context) {
     final client = widget.client ?? ClientScope.maybeOf(context);
     return Scaffold(
-      appBar: AppBar(
+      appBar: ThemedAppBar(
         title: Text(widget.title ?? 'Поиск 4PDA'),
         actions: [
           IconButton(
@@ -1362,7 +1356,8 @@ class _WebSearchResultsPageState extends State<WebSearchResultsPage> {
                       if (data.announcements.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-                          child: Card(
+                          child: ThemedCard(
+                            margin: EdgeInsets.zero,
                             child: ExpansionTile(
                               leading: const Icon(Icons.campaign_outlined),
                               title: Text(
@@ -1390,7 +1385,7 @@ class _WebSearchResultsPageState extends State<WebSearchResultsPage> {
                       else
                         for (final h in data.hits)
                           if (h.body.isNotEmpty)
-                            Card(
+                            ThemedCard(
                               margin: const EdgeInsets.symmetric(
                                 horizontal: 10,
                                 vertical: 5,
@@ -1538,7 +1533,7 @@ class _SitePageScreenState extends State<SitePageScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: ThemedAppBar(
         title: Text(
           widget.title ?? '4PDA',
           maxLines: 1,
@@ -1586,7 +1581,7 @@ class _SitePageScreenState extends State<SitePageScreen> {
               padding: const EdgeInsets.all(16),
               children: [
                 if (p.announcements.isNotEmpty) ...[
-                  Card(
+                  ThemedCard(
                     margin: const EdgeInsets.only(bottom: 12),
                     child: ExpansionTile(
                       leading: const Icon(Icons.campaign_outlined),

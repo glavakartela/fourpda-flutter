@@ -14,6 +14,7 @@ import 'pages/news.dart';
 import 'pages/profile.dart';
 import 'pages/topic.dart';
 import 'pages/web_views.dart';
+import 'theme_engine.dart';
 
 /// Клиент и веб-сессия для любого экрана, включая вложенные маршруты
 /// (виджет стоит над Navigator, см. `MaterialApp.builder`).
@@ -186,7 +187,7 @@ Future<void> openLink(BuildContext context, String url) async {
           MaterialPageRoute<void>(
             builder:
                 (_) => Scaffold(
-                  appBar: AppBar(title: const Text('Избранное')),
+                  appBar: const ThemedAppBar(title: Text('Избранное')),
                   body: FavoritesPage(client: client, web: web),
                 ),
           ),
@@ -199,7 +200,7 @@ Future<void> openLink(BuildContext context, String url) async {
           MaterialPageRoute<void>(
             builder:
                 (_) => Scaffold(
-                  appBar: AppBar(title: const Text('Упоминания')),
+                  appBar: const ThemedAppBar(title: Text('Упоминания')),
                   body: FavoritesPage(
                     client: client,
                     web: web,

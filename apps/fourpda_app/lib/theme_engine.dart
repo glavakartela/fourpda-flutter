@@ -1357,11 +1357,12 @@ class ThemeManager extends ChangeNotifier {
         (bgPath != null && bgPath.isNotEmpty) ||
         (bgUrl != null && bgUrl.isNotEmpty);
 
+    final dark = brightness == Brightness.dark;
     final effectiveGrads =
         gradColors.length >= 2
             ? gradColors
             : isGlass
-            ? (brightness == Brightness.dark
+            ? (dark
                 ? [
                   Color.lerp(const Color(0xFF090D1A), seed, 0.16)!,
                   Color.lerp(const Color(0xFF101930), seed, 0.28)!,
@@ -1637,24 +1638,45 @@ class ThemeManager extends ChangeNotifier {
           backgroundColor:
               palette.buttonBackground != null
                   ? Color(palette.buttonBackground!)
-                  : null,
+                  : (isGlass
+                      ? scheme.primary.withValues(alpha: dark ? 0.72 : 0.80)
+                      : null),
           foregroundColor:
               palette.buttonTextColor != null
                   ? Color(palette.buttonTextColor!)
+                  : null,
+          side:
+              isGlass
+                  ? BorderSide(
+                    color: Colors.white.withValues(alpha: dark ? 0.24 : 0.45),
+                    width: 0.9,
+                  )
                   : null,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
+          backgroundColor:
+              isGlass
+                  ? (dark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : Colors.white.withValues(alpha: 0.42))
+                  : null,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(btnRadius),
           ),
           side:
-              (geo.buttonBorderWidth ?? (isBrutal ? pack.borderWidth : 0)) >
+              (geo.buttonBorderWidth ??
+                          (isBrutal || isGlass ? pack.borderWidth : 0)) >
                       0.05
                   ? BorderSide(
-                    color: borderCol,
-                    width: geo.buttonBorderWidth ?? pack.borderWidth,
+                    color:
+                        isGlass
+                            ? Colors.white.withValues(alpha: dark ? 0.22 : 0.55)
+                            : borderCol,
+                    width:
+                        geo.buttonBorderWidth ??
+                        math.max(pack.borderWidth, 0.9),
                   )
                   : null,
         ),
@@ -1670,18 +1692,29 @@ class ThemeManager extends ChangeNotifier {
         backgroundColor:
             palette.chipBackground != null
                 ? Color(palette.chipBackground!)
+                : (isGlass
+                    ? (dark
+                        ? Colors.white.withValues(alpha: 0.10)
+                        : Colors.white.withValues(alpha: 0.48))
+                    : null),
+        selectedColor:
+            isGlass
+                ? scheme.primary.withValues(alpha: dark ? 0.34 : 0.22)
                 : null,
         labelStyle:
             palette.chipTextColor != null
                 ? TextStyle(color: Color(palette.chipTextColor!))
                 : null,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(chipRadius),
+          borderRadius: BorderRadius.circular(isGlass ? 999 : chipRadius),
         ),
         side:
-            palette.chipBorderColor != null
+            palette.chipBorderColor != null || isGlass
                 ? BorderSide(
-                  color: Color(palette.chipBorderColor!),
+                  color:
+                      palette.chipBorderColor != null
+                          ? Color(palette.chipBorderColor!)
+                          : Colors.white.withValues(alpha: dark ? 0.20 : 0.55),
                   width: math.max(pack.borderWidth, 0.8),
                 )
                 : null,
@@ -1708,13 +1741,19 @@ class ThemeManager extends ChangeNotifier {
             palette.dialogBackground != null
                 ? Color(palette.dialogBackground!)
                 : (isGlass
-                    ? scheme.surface.withValues(alpha: 0.92)
+                    ? scheme.surface.withValues(alpha: dark ? 0.72 : 0.80)
                     : scheme.surfaceContainerHigh),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(dialogRadius),
           side:
-              pack.borderWidth > 0.05
-                  ? BorderSide(color: borderCol, width: pack.borderWidth)
+              pack.borderWidth > 0.05 || isGlass
+                  ? BorderSide(
+                    color:
+                        isGlass
+                            ? Colors.white.withValues(alpha: dark ? 0.24 : 0.60)
+                            : borderCol,
+                    width: math.max(pack.borderWidth, 0.9),
+                  )
                   : BorderSide.none,
         ),
       ),
@@ -1723,19 +1762,44 @@ class ThemeManager extends ChangeNotifier {
             palette.sheetBackground != null
                 ? Color(palette.sheetBackground!)
                 : (isGlass
-                    ? scheme.surface.withValues(alpha: 0.92)
+                    ? scheme.surface.withValues(alpha: dark ? 0.74 : 0.82)
                     : scheme.surfaceContainerLow),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
             top: Radius.circular(sheetRadius),
           ),
+          side:
+              isGlass
+                  ? BorderSide(
+                    color: Colors.white.withValues(alpha: dark ? 0.22 : 0.55),
+                    width: 0.9,
+                  )
+                  : BorderSide.none,
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color:
+            isGlass
+                ? scheme.surface.withValues(alpha: dark ? 0.78 : 0.86)
+                : null,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(cardRadius.clamp(8, 22)),
+          side:
+              isGlass
+                  ? BorderSide(
+                    color: Colors.white.withValues(alpha: dark ? 0.22 : 0.55),
+                    width: 0.9,
+                  )
+                  : BorderSide.none,
         ),
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor:
             palette.snackBarBackground != null
                 ? Color(palette.snackBarBackground!)
-                : null,
+                : (isGlass
+                    ? scheme.inverseSurface.withValues(alpha: 0.84)
+                    : null),
         contentTextStyle:
             palette.snackBarTextColor != null
                 ? TextStyle(color: Color(palette.snackBarTextColor!))
@@ -1755,11 +1819,15 @@ class ThemeManager extends ChangeNotifier {
                 : null,
       ),
       inputDecorationTheme: InputDecorationTheme(
-        filled: palette.inputBackground != null,
+        filled: palette.inputBackground != null || isGlass,
         fillColor:
             palette.inputBackground != null
                 ? Color(palette.inputBackground!)
-                : null,
+                : (isGlass
+                    ? (dark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : Colors.white.withValues(alpha: 0.45))
+                    : null),
         hintStyle:
             palette.hintColor != null
                 ? TextStyle(color: Color(palette.hintColor!))
@@ -2771,76 +2839,153 @@ class _InteractiveButtonGroupState extends State<InteractiveButtonGroup> {
               shiftPx: inter.neighborShiftPx,
               reduced: reduced,
               ext: ext,
-              child: TactileGlassPress(
-                borderRadius: radius,
-                selected: widget.items[i].selected,
-                semanticLabel: widget.items[i].label,
-                onPressStateChanged:
-                    (down) => setState(() {
-                      _pressedIdx =
-                          down ? i : (_pressedIdx == i ? null : _pressedIdx);
-                    }),
-                onTap: widget.items[i].onTap,
-                child: AnimatedContainer(
-                  duration: ext.scaleDuration(
-                    const Duration(milliseconds: 200),
-                    reducedMotion: reduced,
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 9,
-                  ),
-                  decoration: BoxDecoration(
-                    borderRadius: radius,
-                    color:
-                        widget.items[i].selected
-                            ? cs.primaryContainer
-                            : cs.surfaceContainerHighest.withValues(
-                              alpha: ext.isGlass ? 0.45 : 0.9,
+              child:
+                  ext.isGlass
+                      ? Listener(
+                        onPointerDown: (_) => setState(() => _pressedIdx = i),
+                        onPointerUp:
+                            (_) => setState(() {
+                              if (_pressedIdx == i) _pressedIdx = null;
+                            }),
+                        onPointerCancel:
+                            (_) => setState(() {
+                              if (_pressedIdx == i) _pressedIdx = null;
+                            }),
+                        child: GlassButton.custom(
+                          useOwnLayer: true,
+                          onTap: widget.items[i].onTap,
+                          height: 40,
+                          shape: LiquidRoundedSuperellipse(
+                            borderRadius: ext.resolvedButtonRadius.clamp(
+                              6.0,
+                              24.0,
                             ),
-                    border: Border.all(
-                      color:
-                          widget.items[i].selected
-                              ? cs.primary
-                              : ext.borderColor.a > 0
-                              ? ext.borderColor
-                              : cs.outlineVariant,
-                      width: widget.items[i].selected ? 1.5 : 1.0,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        widget.items[i].icon,
-                        size: 16,
-                        color:
-                            widget.items[i].selected
-                                ? cs.onPrimaryContainer
-                                : cs.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 5),
-                      Flexible(
-                        child: Text(
-                          ext.formatLabel(widget.items[i].label),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: t.textTheme.labelMedium?.copyWith(
-                            fontWeight:
+                          ),
+                          style:
+                              widget.items[i].selected
+                                  ? GlassButtonStyle.prominent
+                                  : GlassButtonStyle.filled,
+                          tintColor:
+                              widget.items[i].selected ? cs.primary : null,
+                          settings: LiquidLens.buildSettings(
+                            sigma: ext.blurSigma,
+                            intensity: ext.specularIntensity,
+                            lens: ext.lens,
+                            tintColor:
                                 widget.items[i].selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
+                                    ? cs.primary
+                                    : Colors.transparent,
+                            tintStrength: widget.items[i].selected ? 0.30 : 0.0,
+                            adaptiveTint: true,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  widget.items[i].icon,
+                                  size: 16,
+                                  color:
+                                      widget.items[i].selected
+                                          ? cs.onPrimary
+                                          : cs.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    ext.formatLabel(widget.items[i].label),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: t.textTheme.labelMedium?.copyWith(
+                                      fontWeight:
+                                          widget.items[i].selected
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                      color:
+                                          widget.items[i].selected
+                                              ? cs.onPrimary
+                                              : cs.onSurface,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                      : TactileGlassPress(
+                        borderRadius: radius,
+                        selected: widget.items[i].selected,
+                        semanticLabel: widget.items[i].label,
+                        onPressStateChanged:
+                            (down) => setState(() {
+                              _pressedIdx =
+                                  down
+                                      ? i
+                                      : (_pressedIdx == i ? null : _pressedIdx);
+                            }),
+                        onTap: widget.items[i].onTap,
+                        child: AnimatedContainer(
+                          duration: ext.scaleDuration(
+                            const Duration(milliseconds: 200),
+                            reducedMotion: reduced,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: radius,
                             color:
                                 widget.items[i].selected
-                                    ? cs.onPrimaryContainer
-                                    : cs.onSurface,
+                                    ? cs.primaryContainer
+                                    : cs.surfaceContainerHighest.withValues(
+                                      alpha: 0.9,
+                                    ),
+                            border: Border.all(
+                              color:
+                                  widget.items[i].selected
+                                      ? cs.primary
+                                      : ext.borderColor.a > 0
+                                      ? ext.borderColor
+                                      : cs.outlineVariant,
+                              width: widget.items[i].selected ? 1.5 : 1.0,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                widget.items[i].icon,
+                                size: 16,
+                                color:
+                                    widget.items[i].selected
+                                        ? cs.onPrimaryContainer
+                                        : cs.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  ext.formatLabel(widget.items[i].label),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: t.textTheme.labelMedium?.copyWith(
+                                    fontWeight:
+                                        widget.items[i].selected
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                    color:
+                                        widget.items[i].selected
+                                            ? cs.onPrimaryContainer
+                                            : cs.onSurface,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ),
             ),
           ),
         ],
@@ -3698,5 +3843,426 @@ class GlassDockFrame extends StatelessWidget {
       );
     }
     return inner;
+  }
+}
+
+// =========================================================================
+// Адаптивные виджеты Liquid Glass: когда активна стеклянная тема (`ext.isGlass`),
+// все экраны, карточки, переключатели, ползунки, сегменты и кнопки становятся
+// настоящим стеклом из `liquid_glass_widgets`; в обычной теме — чистый Material 3.
+// =========================================================================
+
+/// Адаптивный AppBar: в Liquid Glass прозрачен и рисует стеклянную подложку
+/// [GlassAppBarBackdrop] поверх прокручиваемого контента.
+class ThemedAppBar extends StatelessWidget implements PreferredSizeWidget {
+  const ThemedAppBar({
+    super.key,
+    this.title,
+    this.actions,
+    this.leading,
+    this.bottom,
+    this.centerTitle,
+    this.automaticallyImplyLeading = true,
+  });
+
+  final Widget? title;
+  final List<Widget>? actions;
+  final Widget? leading;
+  final PreferredSizeWidget? bottom;
+  final bool? centerTitle;
+  final bool automaticallyImplyLeading;
+
+  @override
+  Size get preferredSize =>
+      Size.fromHeight(kToolbarHeight + (bottom?.preferredSize.height ?? 0));
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = FourpdaThemeExt.of(context);
+    return AppBar(
+      title: title,
+      actions: actions,
+      leading: leading,
+      bottom: bottom,
+      centerTitle: centerTitle,
+      automaticallyImplyLeading: automaticallyImplyLeading,
+      backgroundColor: ext.isGlass ? Colors.transparent : null,
+      surfaceTintColor: ext.isGlass ? Colors.transparent : null,
+      flexibleSpace: ext.isGlass ? const GlassAppBarBackdrop() : null,
+    );
+  }
+}
+
+/// Адаптивная карточка:
+/// - в обычной теме — стандартная `Card`;
+/// - в Liquid Glass:
+///   - `containsControls == false` (посты, инфо, объявления, QMS) — настоящий
+///     преломляющий `LiquidGlassSurface` (`GlassContainer`);
+///   - `containsControls == true` (карточка с `GlassSwitch`/`GlassSlider`/
+///     `GlassSegmentedControl` внутри) — лёгкая стеклянная подложка без
+///     `avoidsRefraction` и без обрезания желе-анимаций внутренних контролов.
+class ThemedCard extends StatelessWidget {
+  const ThemedCard({
+    super.key,
+    required this.child,
+    this.margin,
+    this.padding,
+    this.containsControls = false,
+    this.elevated = false,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry? margin;
+  final EdgeInsetsGeometry? padding;
+  final bool containsControls;
+  final bool elevated;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = FourpdaThemeExt.of(context);
+    final t = Theme.of(context);
+    final dark = t.brightness == Brightness.dark;
+    final content =
+        padding != null ? Padding(padding: padding!, child: child) : child;
+
+    if (!ext.hasCustomSurface) {
+      return Card(margin: margin, clipBehavior: Clip.antiAlias, child: content);
+    }
+    if (ext.isGlass && containsControls) {
+      final radius = BorderRadius.circular(ext.resolvedCardRadius);
+      final baseTint =
+          ext.glassTintColor.a > 0
+              ? ext.glassTintColor
+              : t.colorScheme.surfaceContainerLow;
+      final alpha = (ext.surfaceOpacity * 0.65).clamp(0.14, 0.55);
+      Widget box = Container(
+        margin: margin,
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          color: baseTint.withValues(alpha: alpha),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: dark ? 0.16 : 0.45),
+            width: math.max(ext.borderWidth * 0.8, 0.85),
+          ),
+        ),
+        child: Material(type: MaterialType.transparency, child: content),
+      );
+      return box;
+    }
+    return LiquidGlassSurface(
+      margin: margin,
+      padding: padding,
+      elevated: elevated,
+      child: child,
+    );
+  }
+}
+
+/// Одиночный адаптивный переключатель: в Liquid Glass — `GlassSwitch`,
+/// в обычной теме — `Switch`.
+class ThemedSwitch extends StatelessWidget {
+  const ThemedSwitch({super.key, required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = FourpdaThemeExt.of(context);
+    if (!ext.isGlass) {
+      return Switch(value: value, onChanged: onChanged);
+    }
+    final cs = Theme.of(context).colorScheme;
+    final settings = LiquidLens.buildSettings(
+      sigma: ext.blurSigma,
+      intensity: ext.specularIntensity,
+      lens: ext.lens,
+      tintColor: Colors.transparent,
+      tintStrength: 0.0,
+      adaptiveTint: true,
+    );
+    return GlassSwitch(
+      useOwnLayer: true,
+      value: value,
+      onChanged: onChanged ?? (_) {},
+      activeColor: cs.primary,
+      settings: settings,
+    );
+  }
+}
+
+/// Адаптивный переключатель: в Liquid Glass использует настоящий `GlassSwitch`
+/// с пружинным «прыжком» и бликом, в обычной теме — `SwitchListTile`.
+class ThemedSwitchTile extends StatelessWidget {
+  const ThemedSwitchTile({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.title,
+    this.subtitle,
+    this.secondary,
+    this.dense = false,
+    this.contentPadding,
+  });
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final Widget? title;
+  final Widget? subtitle;
+  final Widget? secondary;
+  final bool dense;
+  final EdgeInsetsGeometry? contentPadding;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = FourpdaThemeExt.of(context);
+    if (!ext.isGlass) {
+      return SwitchListTile(
+        value: value,
+        onChanged: onChanged,
+        title: title,
+        subtitle: subtitle,
+        secondary: secondary,
+        dense: dense,
+        contentPadding: contentPadding,
+      );
+    }
+    final cs = Theme.of(context).colorScheme;
+    final settings = LiquidLens.buildSettings(
+      sigma: ext.blurSigma,
+      intensity: ext.specularIntensity,
+      lens: ext.lens,
+      tintColor: Colors.transparent,
+      tintStrength: 0.0,
+      adaptiveTint: true,
+    );
+    return ListTile(
+      dense: dense,
+      contentPadding: contentPadding,
+      leading: secondary,
+      title: title,
+      subtitle: subtitle,
+      onTap: onChanged == null ? null : () => onChanged!(!value),
+      trailing: GlassSwitch(
+        useOwnLayer: true,
+        value: value,
+        onChanged: onChanged ?? (_) {},
+        activeColor: cs.primary,
+        settings: settings,
+      ),
+    );
+  }
+}
+
+/// Адаптивный ползунок: в Liquid Glass использует `GlassSlider` со стеклянным
+/// треком и увеличивающейся каплей-бегунком, в обычной теме — `Slider`.
+class ThemedSlider extends StatelessWidget {
+  const ThemedSlider({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.min = 0.0,
+    this.max = 1.0,
+    this.divisions,
+    this.label,
+  });
+
+  final double value;
+  final ValueChanged<double>? onChanged;
+  final double min;
+  final double max;
+  final int? divisions;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = FourpdaThemeExt.of(context);
+    if (!ext.isGlass) {
+      return Slider(
+        value: value,
+        min: min,
+        max: max,
+        divisions: divisions,
+        label: label,
+        onChanged: onChanged,
+      );
+    }
+    final cs = Theme.of(context).colorScheme;
+    final settings = LiquidLens.buildSettings(
+      sigma: ext.blurSigma,
+      intensity: ext.specularIntensity,
+      lens: ext.lens,
+      tintColor: Colors.transparent,
+      tintStrength: 0.0,
+      adaptiveTint: true,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: GlassSlider(
+        useOwnLayer: true,
+        value: value.clamp(min, max),
+        min: min,
+        max: max,
+        divisions: divisions,
+        label: label,
+        activeColor: cs.primary,
+        onChanged: onChanged,
+        settings: settings,
+      ),
+    );
+  }
+}
+
+/// Элемент для [ThemedSegmented].
+class ThemedSegmentItem<T> {
+  const ThemedSegmentItem({
+    required this.value,
+    required this.label,
+    this.icon,
+  });
+  final T value;
+  final String label;
+  final IconData? icon;
+}
+
+/// Адаптивный сегментный переключатель: в Liquid Glass — настоящий
+/// `GlassSegmentedControl` с перетаскиваемой хрустальной линзой, в обычной
+/// теме — `SegmentedButton`.
+class ThemedSegmented<T> extends StatelessWidget {
+  const ThemedSegmented({
+    super.key,
+    required this.items,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final List<ThemedSegmentItem<T>> items;
+  final T selected;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = FourpdaThemeExt.of(context);
+    if (!ext.isGlass || items.length < 2) {
+      return SegmentedButton<T>(
+        segments: [
+          for (final it in items)
+            ButtonSegment<T>(
+              value: it.value,
+              icon: it.icon != null ? Icon(it.icon, size: 16) : null,
+              label: Text(it.label),
+            ),
+        ],
+        selected: {selected},
+        onSelectionChanged: (s) => onChanged(s.first),
+      );
+    }
+    final idx = items
+        .indexWhere((it) => it.value == selected)
+        .clamp(0, items.length - 1);
+    final settings = LiquidLens.buildSettings(
+      sigma: ext.blurSigma,
+      intensity: ext.specularIntensity,
+      lens: ext.lens,
+      tintColor: Colors.transparent,
+      tintStrength: 0.0,
+      adaptiveTint: true,
+    );
+    return GlassSegmentedControl(
+      useOwnLayer: true,
+      selectedIndex: idx,
+      onSegmentSelected: (i) => onChanged(items[i].value),
+      settings: settings,
+      segments: [
+        for (final it in items)
+          GlassSegment(
+            icon: it.icon != null ? Icon(it.icon, size: 16) : null,
+            label: ext.formatLabel(it.label),
+          ),
+      ],
+    );
+  }
+}
+
+/// Адаптивная стеклянная кнопка: в Liquid Glass рисует `GlassButton.custom`,
+/// в обычной теме — `FilledButton` / `OutlinedButton`.
+class ThemedButton extends StatelessWidget {
+  const ThemedButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.prominent = true,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+  final bool prominent;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = FourpdaThemeExt.of(context);
+    final cs = Theme.of(context).colorScheme;
+    if (!ext.isGlass) {
+      if (prominent) {
+        return icon != null
+            ? FilledButton.icon(
+              onPressed: onPressed,
+              icon: Icon(icon, size: 18),
+              label: Text(label),
+            )
+            : FilledButton(onPressed: onPressed, child: Text(label));
+      }
+      return icon != null
+          ? OutlinedButton.icon(
+            onPressed: onPressed,
+            icon: Icon(icon, size: 18),
+            label: Text(label),
+          )
+          : OutlinedButton(onPressed: onPressed, child: Text(label));
+    }
+    final settings = LiquidLens.buildSettings(
+      sigma: ext.blurSigma,
+      intensity: ext.specularIntensity,
+      lens: ext.lens,
+      tintColor: prominent ? cs.primary : Colors.transparent,
+      tintStrength: prominent ? 0.30 : 0.0,
+      adaptiveTint: true,
+    );
+    final fg = prominent ? cs.onPrimary : cs.onSurface;
+    return GlassButton.custom(
+      useOwnLayer: true,
+      enabled: onPressed != null,
+      onTap: onPressed ?? () {},
+      height: 44,
+      shape: LiquidRoundedSuperellipse(
+        borderRadius: ext.resolvedButtonRadius.clamp(6.0, 28.0),
+      ),
+      style: prominent ? GlassButtonStyle.prominent : GlassButtonStyle.filled,
+      tintColor: prominent ? cs.primary : null,
+      settings: settings,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 18, color: fg),
+              const SizedBox(width: 8),
+            ],
+            Flexible(
+              child: Text(
+                ext.formatLabel(label),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: fg, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

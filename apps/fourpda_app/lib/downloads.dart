@@ -379,7 +379,7 @@ Future<void> openDownloadedEntry(
       MaterialPageRoute<void>(
         builder:
             (_) => Scaffold(
-              appBar: AppBar(
+              appBar: ThemedAppBar(
                 title: Text(entry.filename),
                 actions: [
                   IconButton(
@@ -604,7 +604,7 @@ class DownloadsPage extends StatelessWidget {
     final cs = t.colorScheme;
     final web = ClientScope.webOf(context);
     return Scaffold(
-      appBar: AppBar(
+      appBar: ThemedAppBar(
         title: const Text('Загрузки'),
         actions: [
           ListenableBuilder(

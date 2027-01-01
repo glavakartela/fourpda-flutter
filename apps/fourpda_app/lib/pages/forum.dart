@@ -4,6 +4,7 @@ import 'package:fourpda_protocol/fourpda_protocol.dart';
 import '../bbcode_view.dart';
 import '../common.dart';
 import '../l10n.dart';
+import '../theme_engine.dart';
 import '../translator.dart';
 import 'search.dart';
 import 'topic.dart';
@@ -232,7 +233,7 @@ class _ForumPageState extends State<ForumPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: ThemedAppBar(
         title: AutoTranslatedText(
           _title,
           maxLines: 1,
@@ -311,7 +312,7 @@ class _ForumPageState extends State<ForumPage> {
                 if (first && p.announcements.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-                    child: Card(
+                    child: ThemedCard(
                       child: ExpansionTile(
                         leading: const Icon(Icons.campaign_outlined),
                         title: Text(
@@ -482,7 +483,7 @@ class AnnouncementPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: ThemedAppBar(
         title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
       body: AsyncView<Announcement>(

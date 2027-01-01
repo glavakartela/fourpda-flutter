@@ -465,7 +465,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(tr('login_title'))),
+      appBar: ThemedAppBar(title: Text(tr('login_title'))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
@@ -498,7 +498,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   ),
                 ),
               ),
-              SwitchListTile(
+              ThemedSwitchTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 title: Text(tr('hidden_login')),
@@ -517,7 +517,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 title: Text(tr('remember_login')),
                 subtitle: Text(tr('remember_login_sub')),
               ),
-              SwitchListTile(
+              ThemedSwitchTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Режим HTTPS (4pda.to)'),
@@ -539,22 +539,24 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   ),
                 ),
               if (widget.onRetrySaved != null && widget.notice != null) ...[
-                FilledButton.tonalIcon(
+                ThemedButton(
+                  prominent: false,
                   onPressed: _busy ? null : () => widget.onRetrySaved!(),
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Повторить автовход'),
+                  icon: Icons.refresh,
+                  label: 'Повторить автовход',
                 ),
                 const SizedBox(height: 8),
               ],
-              FilledButton(
+              ThemedButton(
                 onPressed: _busy ? null : _connect,
-                child: Text(_busy ? tr('connecting') : tr('login')),
+                label: _busy ? tr('connecting') : tr('login'),
               ),
               const SizedBox(height: 8),
-              OutlinedButton.icon(
+              ThemedButton(
+                prominent: false,
                 onPressed: _busy ? null : _connectGuest,
-                icon: const Icon(Icons.explore_outlined),
-                label: Text(tr('continue_guest')),
+                icon: Icons.explore_outlined,
+                label: tr('continue_guest'),
               ),
               const SizedBox(height: 8),
               TextButton(
@@ -1186,7 +1188,7 @@ class _QmsDialogsPageState extends State<QmsDialogsPage> {
     }
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: ThemedAppBar(
         title: InkWell(
           onTap: canProfile ? openProfile : null,
           child: Row(
@@ -1327,7 +1329,7 @@ class _QmsThreadPageState extends State<QmsThreadPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: ThemedAppBar(
         title: Text(widget.title),
         actions: [
           if (_contactId > 0)
@@ -1366,6 +1368,104 @@ class _QmsThreadPageState extends State<QmsThreadPage> {
                   for (final a in m.attachments)
                     if (a.imageUrl != null) a.imageUrl!,
                 ];
+                final bubbleBody = Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TranslatableBbcodeView(
+                        source: m.text,
+                        attachmentUrls: inlineAttachUrls,
+                      ),
+                      const SizedBox(height: 4),
+                      InkWell(
+                        onTap:
+                            !mine && t.contactId > 0
+                                ? () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder:
+                                        (_) => ProfileViewPage(
+                                          memberId: t.contactId,
+                                        ),
+                                  ),
+                                )
+                                : null,
+                        child: Text(
+                          '${mine ? 'вы' : t.contactNick} · ${fmtTime(m.time)}',
+                          style: Theme.of(
+                            context,
+                          ).textTheme.labelSmall?.copyWith(
+                            color:
+                                !mine && t.contactId > 0
+                                    ? Theme.of(context).colorScheme.primary
+                                    : null,
+                          ),
+                        ),
+                      ),
+                      for (final a in m.attachments)
+                        if (a.isImage && a.imageUrl != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: GestureDetector(
+                              onTap:
+                                  () => showImageViewer(
+                                    context,
+                                    a.imageUrl!,
+                                    downloadUrl: a.downloadUrl,
+                                    filename:
+                                        a.name.isEmpty ? 'image.jpg' : a.name,
+                                  ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxHeight: 320,
+                                  ),
+                                  child: NetImage(
+                                    a.imageUrl!,
+                                    fallbackUrl: a.downloadUrl,
+                                    fit: BoxFit.contain,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        else if (a.downloadUrl != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: ActionChip(
+                              avatar: const Icon(
+                                Icons.download_outlined,
+                                size: 18,
+                              ),
+                              label: Text(
+                                a.size > 0
+                                    ? '${a.name} (${fmtBytes(a.size)})'
+                                    : a.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onPressed:
+                                  () => openAttachmentInApp(
+                                    context,
+                                    a.downloadUrl!,
+                                    filename: a.name,
+                                  ),
+                            ),
+                          )
+                        else
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              a.size > 0
+                                  ? '📎 ${a.name} (${fmtBytes(a.size)})'
+                                  : '📎 ${a.name}',
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                          ),
+                    ],
+                  ),
+                );
+                final ext = FourpdaThemeExt.of(context);
                 return Align(
                   alignment:
                       mine ? Alignment.centerRight : Alignment.centerLeft,
@@ -1373,114 +1473,26 @@ class _QmsThreadPageState extends State<QmsThreadPage> {
                     constraints: BoxConstraints(
                       maxWidth: MediaQuery.of(context).size.width * 0.85,
                     ),
-                    child: Card(
-                      color:
-                          mine
-                              ? Theme.of(context).colorScheme.primaryContainer
-                              : null,
-                      child: Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            TranslatableBbcodeView(
-                              source: m.text,
-                              attachmentUrls: inlineAttachUrls,
-                            ),
-                            const SizedBox(height: 4),
-                            InkWell(
-                              onTap:
-                                  !mine && t.contactId > 0
-                                      ? () => Navigator.of(context).push(
-                                        MaterialPageRoute<void>(
-                                          builder:
-                                              (_) => ProfileViewPage(
-                                                memberId: t.contactId,
-                                              ),
-                                        ),
-                                      )
+                    child:
+                        ext.hasCustomSurface
+                            ? LiquidGlassSurface(
+                              margin: const EdgeInsets.symmetric(vertical: 4),
+                              tintColor:
+                                  mine
+                                      ? Theme.of(context).colorScheme.primary
                                       : null,
-                              child: Text(
-                                '${mine ? 'вы' : t.contactNick} · ${fmtTime(m.time)}',
-                                style: Theme.of(
-                                  context,
-                                ).textTheme.labelSmall?.copyWith(
-                                  color:
-                                      !mine && t.contactId > 0
-                                          ? Theme.of(
-                                            context,
-                                          ).colorScheme.primary
-                                          : null,
-                                ),
-                              ),
+                              opacity: mine ? 0.30 : null,
+                              child: bubbleBody,
+                            )
+                            : Card(
+                              color:
+                                  mine
+                                      ? Theme.of(
+                                        context,
+                                      ).colorScheme.primaryContainer
+                                      : null,
+                              child: bubbleBody,
                             ),
-                            for (final a in m.attachments)
-                              if (a.isImage && a.imageUrl != null)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 8),
-                                  child: GestureDetector(
-                                    onTap:
-                                        () => showImageViewer(
-                                          context,
-                                          a.imageUrl!,
-                                          downloadUrl: a.downloadUrl,
-                                          filename:
-                                              a.name.isEmpty
-                                                  ? 'image.jpg'
-                                                  : a.name,
-                                        ),
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          maxHeight: 320,
-                                        ),
-                                        child: NetImage(
-                                          a.imageUrl!,
-                                          fallbackUrl: a.downloadUrl,
-                                          fit: BoxFit.contain,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                )
-                              else if (a.downloadUrl != null)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: ActionChip(
-                                    avatar: const Icon(
-                                      Icons.download_outlined,
-                                      size: 18,
-                                    ),
-                                    label: Text(
-                                      a.size > 0
-                                          ? '${a.name} (${fmtBytes(a.size)})'
-                                          : a.name,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    onPressed:
-                                        () => openAttachmentInApp(
-                                          context,
-                                          a.downloadUrl!,
-                                          filename: a.name,
-                                        ),
-                                  ),
-                                )
-                              else
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 4),
-                                  child: Text(
-                                    a.size > 0
-                                        ? '📎 ${a.name} (${fmtBytes(a.size)})'
-                                        : '📎 ${a.name}',
-                                    style:
-                                        Theme.of(context).textTheme.labelSmall,
-                                  ),
-                                ),
-                          ],
-                        ),
-                      ),
-                    ),
                   ),
                 );
               },
@@ -1613,7 +1625,7 @@ class SettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: ThemedAppBar(
         title: Text(tr('settings')),
         actions: [
           IconButton(
@@ -1637,9 +1649,9 @@ class SettingsPage extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
-              Card(
+              ThemedCard(
+                containsControls: true,
                 margin: EdgeInsets.zero,
-                clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
                     ListTile(
@@ -1663,7 +1675,7 @@ class SettingsPage extends StatelessWidget {
                       },
                     ),
                     const Divider(height: 1),
-                    SwitchListTile(
+                    ThemedSwitchTile(
                       secondary: const Icon(Icons.translate),
                       title: Text(tr('auto_translate')),
                       subtitle: Text(tr('auto_translate_sub')),
@@ -1702,9 +1714,8 @@ class SettingsPage extends StatelessWidget {
                   final pack = ThemeManager.instance.effectivePack;
                   return Column(
                     children: [
-                      Card(
+                      ThemedCard(
                         margin: EdgeInsets.zero,
-                        clipBehavior: Clip.antiAlias,
                         child: ListTile(
                           leading: Icon(
                             pack.effect == ThemeEffect.liquidGlass
@@ -1727,9 +1738,8 @@ class SettingsPage extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      Card(
+                      ThemedCard(
                         margin: EdgeInsets.zero,
-                        clipBehavior: Clip.antiAlias,
                         child: ListTile(
                           leading: Icon(
                             Icons.auto_fix_high_outlined,
@@ -1761,30 +1771,29 @@ class SettingsPage extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
-              SegmentedButton<DockPosition>(
-                segments: [
-                  ButtonSegment(
+              ThemedSegmented<DockPosition>(
+                items: [
+                  ThemedSegmentItem(
                     value: DockPosition.bottom,
-                    label: Text(tr('dock_bottom')),
+                    label: tr('dock_bottom'),
                   ),
-                  ButtonSegment(
+                  ThemedSegmentItem(
                     value: DockPosition.top,
-                    label: Text(tr('dock_top')),
+                    label: tr('dock_top'),
                   ),
-                  ButtonSegment(
+                  ThemedSegmentItem(
                     value: DockPosition.start,
-                    label: Text(tr('dock_start')),
+                    label: tr('dock_start'),
                   ),
-                  ButtonSegment(
+                  ThemedSegmentItem(
                     value: DockPosition.end,
-                    label: Text(tr('dock_end')),
+                    label: tr('dock_end'),
                   ),
                 ],
-                selected: {l.dock},
-                onSelectionChanged:
-                    (s) => layout.value = l.copyWith(dock: s.first),
+                selected: l.dock,
+                onChanged: (v) => layout.value = l.copyWith(dock: v),
               ),
-              SwitchListTile(
+              ThemedSwitchTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(tr('labels_always')),
                 value: l.labelsAlwaysVisible,
@@ -1794,24 +1803,23 @@ class SettingsPage extends StatelessWidget {
               const SizedBox(height: 8),
               Text(tr('theme'), style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 8),
-              SegmentedButton<ThemeChoice>(
-                segments: [
-                  ButtonSegment(
+              ThemedSegmented<ThemeChoice>(
+                items: [
+                  ThemedSegmentItem(
                     value: ThemeChoice.system,
-                    label: Text(tr('theme_system')),
+                    label: tr('theme_system'),
                   ),
-                  ButtonSegment(
+                  ThemedSegmentItem(
                     value: ThemeChoice.light,
-                    label: Text(tr('theme_light')),
+                    label: tr('theme_light'),
                   ),
-                  ButtonSegment(
+                  ThemedSegmentItem(
                     value: ThemeChoice.dark,
-                    label: Text(tr('theme_dark')),
+                    label: tr('theme_dark'),
                   ),
                 ],
-                selected: {l.theme},
-                onSelectionChanged:
-                    (s) => layout.value = l.copyWith(theme: s.first),
+                selected: l.theme,
+                onChanged: (v) => layout.value = l.copyWith(theme: v),
               ),
               const SizedBox(height: 16),
               Text(
@@ -1847,7 +1855,7 @@ class SettingsPage extends StatelessWidget {
                 tr('ui_scale'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
-              Slider(
+              ThemedSlider(
                 min: 0.8,
                 max: 1.6,
                 divisions: 8,
@@ -1909,7 +1917,7 @@ class SettingsPage extends StatelessWidget {
                                   ),
                               ],
                         ),
-                        Switch(
+                        ThemedSwitch(
                           value: it.visible,
                           onChanged:
                               (v) =>

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
 
 import '../common.dart';
+import '../theme_engine.dart';
 import 'forum.dart';
 import 'news.dart';
 
@@ -210,7 +211,7 @@ class _SearchPageState extends State<SearchPage>
         (_tab == SearchTab.topics && _topicsRunning) ||
         (_tab == SearchTab.news && _newsRunning);
     return Scaffold(
-      appBar: AppBar(
+      appBar: ThemedAppBar(
         title: TextField(
           controller: _q,
           autofocus: widget.initialQuery.isEmpty,
@@ -302,7 +303,7 @@ class _SearchPageState extends State<SearchPage>
             child: const Text('Выбрать'),
           ),
         ),
-        SwitchListTile(
+        ThemedSwitchTile(
           dense: true,
           title: const Text('Включая подразделы'),
           subtitle: const Text('Дольше: просматривается больше страниц'),

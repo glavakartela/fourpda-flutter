@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
 
 import 'common.dart';
+import 'theme_engine.dart';
 
 enum AppNotificationKind { qms, mention, favorite, system }
 
@@ -407,7 +408,7 @@ class NotificationsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: ThemedAppBar(
         title: const Text('Уведомления'),
         actions: [
           IconButton(

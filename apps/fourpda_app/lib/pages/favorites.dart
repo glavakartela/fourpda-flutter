@@ -4,6 +4,7 @@ import 'package:fourpda_protocol/fourpda_protocol.dart';
 import '../common.dart';
 import '../l10n.dart';
 import '../local_store.dart';
+import '../theme_engine.dart';
 import '../translator.dart';
 import 'forum.dart';
 import 'profile.dart';
@@ -193,21 +194,21 @@ class _FavoritesPageState extends State<FavoritesPage> {
           child: Row(
             children: [
               Expanded(
-                child: SegmentedButton<FavoritesTab>(
-                  segments: [
-                    ButtonSegment(
+                child: ThemedSegmented<FavoritesTab>(
+                  items: [
+                    ThemedSegmentItem(
                       value: FavoritesTab.favorites,
-                      icon: const Icon(Icons.star_outline),
-                      label: Text(tr('tab_favorites')),
+                      icon: Icons.star_outline,
+                      label: tr('tab_favorites'),
                     ),
-                    ButtonSegment(
+                    ThemedSegmentItem(
                       value: FavoritesTab.mentions,
-                      icon: const Icon(Icons.alternate_email),
-                      label: Text(tr('mentions')),
+                      icon: Icons.alternate_email,
+                      label: tr('mentions'),
                     ),
                   ],
-                  selected: {_tab},
-                  onSelectionChanged: (s) => setState(() => _tab = s.first),
+                  selected: _tab,
+                  onChanged: (v) => setState(() => _tab = v),
                 ),
               ),
               IconButton(

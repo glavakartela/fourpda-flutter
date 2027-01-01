@@ -339,24 +339,25 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  FilledButton.icon(
+                  ThemedButton(
                     onPressed: _importing ? null : _importViaSystemPicker,
-                    icon: const Icon(Icons.folder_open, size: 18),
-                    label: Text(
-                      Platform.isAndroid
-                          ? 'Выбрать файл (.zip / .dart)'
-                          : 'Из .zip / .dart',
-                    ),
+                    icon: Icons.folder_open,
+                    label:
+                        Platform.isAndroid
+                            ? 'Выбрать файл (.zip / .dart)'
+                            : 'Из .zip / .dart',
                   ),
-                  FilledButton.tonalIcon(
+                  ThemedButton(
+                    prominent: false,
                     onPressed: _importing ? null : _importFromUrlDialog,
-                    icon: const Icon(Icons.link, size: 18),
-                    label: const Text('GitHub / URL'),
+                    icon: Icons.link,
+                    label: 'GitHub / URL',
                   ),
-                  OutlinedButton.icon(
+                  ThemedButton(
+                    prominent: false,
                     onPressed: _importing ? null : _codeImportExportDialog,
-                    icon: const Icon(Icons.code, size: 18),
-                    label: const Text('Flutter / JSON'),
+                    icon: Icons.code,
+                    label: 'Flutter / JSON',
                   ),
                 ],
               ),
@@ -378,27 +379,25 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
               Text('Пользовательские темы', style: t.textTheme.titleMedium),
               const SizedBox(height: 8),
               if (tm.customThemes.isEmpty)
-                Card(
+                ThemedCard(
                   margin: EdgeInsets.zero,
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.folder_zip_outlined,
-                          color: cs.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            'Пользовательские темы не установлены. Нажмите «Выбрать файл» (на Android права доступа к памяти не требуются), вставьте ссылку на GitHub или код Flutter (.dart) / JSON.',
-                            style: t.textTheme.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.folder_zip_outlined,
+                        color: cs.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Пользовательские темы не установлены. Нажмите «Выбрать файл» (на Android права доступа к памяти не требуются), вставьте ссылку на GitHub или код Flutter (.dart) / JSON.',
+                          style: t.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 )
               else
@@ -413,7 +412,7 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
               const SizedBox(height: 20),
 
               // 4. Быстрый переход в отдельный пункт «Движок кастомизации»
-              Card(
+              ThemedCard(
                 margin: EdgeInsets.zero,
                 child: ListTile(
                   leading: Icon(
@@ -437,15 +436,13 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
                 ),
               ),
               const SizedBox(height: 12),
-              Card(
+              ThemedCard(
                 margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text(
-                    'Формат тем: пишите темы прямо на Flutter/Dart (theme.dart с FourpdaTheme / ThemeData / ThemeLens / ThemeInteraction), в JSON (theme.json) или собирайте .zip с обоями и шрифтами на Rust/Dart.',
-                    style: t.textTheme.bodySmall?.copyWith(
-                      color: cs.onSurfaceVariant,
-                    ),
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  'Формат тем: пишите темы прямо на Flutter/Dart (theme.dart с FourpdaTheme / ThemeData / ThemeLens / ThemeInteraction), в JSON (theme.json) или собирайте .zip с обоями и шрифтами на Rust/Dart.',
+                  style: t.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
                   ),
                 ),
               ),

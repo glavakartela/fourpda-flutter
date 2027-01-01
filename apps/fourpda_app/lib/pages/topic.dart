@@ -513,7 +513,7 @@ class _TopicPageState extends State<TopicPage> {
             itemBuilder: (context, i) {
               if (p.pinned != null && i == 0) {
                 return SelectionArea(
-                  child: Card(
+                  child: ThemedCard(
                     child: ExpansionTile(
                       title: Text(tr('pinned_header')),
                       subtitle: Text(p.pinned!.nick),

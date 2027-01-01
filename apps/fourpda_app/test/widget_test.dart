@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:fourpda_app/bbcode_view.dart';
 import 'package:fourpda_app/downloads.dart';
@@ -588,6 +589,54 @@ void main() {
         ThemeManager.instance.effectivePack.interaction.neighborReaction,
         ThemeNeighborReaction.magnetic,
       );
+    },
+  );
+
+  testWidgets(
+    'при активной стеклянной теме SettingsPage и Themed* рендерят виджеты liquid_glass_widgets',
+    (tester) async {
+      await tester.runAsync(
+        () => ThemeManager.instance.importFromJsonString(
+          '{"id":"all_glass","name":"All Glass","effect":"liquidGlass","blurSigma":18,"specularIntensity":0.8,"floatingDock":true}',
+        ),
+      );
+      addTearDown(
+        () => tester.runAsync(
+          () => ThemeManager.instance.deleteCustomTheme('all_glass'),
+        ),
+      );
+      final layout = ValueNotifier(const AppLayout());
+      addTearDown(layout.dispose);
+      final td = ThemeManager.instance.buildTheme(
+        Brightness.dark,
+        layout.value,
+      );
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(412, 915),
+            disableAnimations: true,
+          ),
+          child: LiquidGlassWidgets.wrap(
+            child: MaterialApp(
+              theme: td,
+              home: ThemeBackdropCanvas(child: SettingsPage(layout: layout)),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Проверяем, что в Liquid Glass режиме реально используются стеклянные контролы
+      expect(find.byType(GlassSwitch), findsAtLeastNWidgets(1));
+      expect(find.byType(GlassSegmentedControl), findsAtLeastNWidgets(1));
+      expect(find.byType(GlassContainer), findsAtLeastNWidgets(1));
+
+      // Прокручиваем до ползунка масштаба и переключателей кнопок дока
+      await tester.scrollUntilVisible(find.byType(GlassSlider), 250);
+      await tester.pumpAndSettle();
+      expect(find.byType(GlassSlider), findsOneWidget);
     },
   );
 }

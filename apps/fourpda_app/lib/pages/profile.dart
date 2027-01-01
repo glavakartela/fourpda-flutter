@@ -385,11 +385,9 @@ class WebProfileView extends StatelessWidget {
     );
   }
 
-  Widget _note(BuildContext context, String text) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Text(text, style: Theme.of(context).textTheme.bodySmall),
-    ),
+  Widget _note(BuildContext context, String text) => ThemedCard(
+    padding: const EdgeInsets.all(12),
+    child: Text(text, style: Theme.of(context).textTheme.bodySmall),
   );
 
   Widget _body(BuildContext context, WebPage page) {
@@ -572,7 +570,8 @@ class WebProfileView extends StatelessWidget {
               ],
             ),
           ),
-        Card(
+        ThemedCard(
+          margin: const EdgeInsets.symmetric(vertical: 4),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -688,7 +687,8 @@ class WebProfileView extends StatelessWidget {
           ),
         ),
         if (p.devices.isNotEmpty)
-          Card(
+          ThemedCard(
+            margin: const EdgeInsets.symmetric(vertical: 4),
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(
@@ -710,7 +710,8 @@ class WebProfileView extends StatelessWidget {
             ),
           ),
         if (p.about.isNotEmpty || p.aboutNodes.isNotEmpty)
-          Card(
+          ThemedCard(
+            margin: const EdgeInsets.symmetric(vertical: 4),
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(
@@ -729,7 +730,8 @@ class WebProfileView extends StatelessWidget {
             ),
           ),
         if (p.awards.isNotEmpty)
-          Card(
+          ThemedCard(
+            margin: const EdgeInsets.symmetric(vertical: 4),
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(
@@ -786,7 +788,7 @@ class ProfileViewPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final url = userProfileUrl(memberId);
     return Scaffold(
-      appBar: AppBar(
+      appBar: ThemedAppBar(
         title: Text(tr('tab_profile')),
         actions: [
           PopupMenuButton<String>(
@@ -842,7 +844,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         if (!didPop) Navigator.of(context).pop(_savedAnything);
       },
       child: Scaffold(
-        appBar: AppBar(
+        appBar: ThemedAppBar(
           title: Text(tr('edit_profile_title')),
           actions: [
             IconButton(
@@ -925,7 +927,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   ),
                 ],
                 const SizedBox(height: 12),
-                Card(
+                ThemedCard(
+                  margin: EdgeInsets.zero,
                   child: ListTile(
                     leading: const Icon(Icons.photo_camera_outlined),
                     title: Text(tr('profile_web_settings')),
@@ -1085,7 +1088,7 @@ class _UserCpSectionCardState extends State<_UserCpSectionCard> {
               ),
             )
           else if (field.kind == ProfileFieldKind.checkbox)
-            SwitchListTile(
+            ThemedSwitchTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
               title: Text(field.label),
@@ -1213,8 +1216,9 @@ class _UserCpSectionCardState extends State<_UserCpSectionCard> {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     if (widget.collapsible) {
-      return Card(
-        clipBehavior: Clip.antiAlias,
+      return ThemedCard(
+        containsControls: true,
+        margin: EdgeInsets.zero,
         child: ExpansionTile(
           leading: Icon(widget.icon),
           title: Text(widget.title, style: t.textTheme.titleMedium),
@@ -1223,25 +1227,25 @@ class _UserCpSectionCardState extends State<_UserCpSectionCard> {
         ),
       );
     }
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(widget.icon, color: t.colorScheme.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(widget.title, style: t.textTheme.titleMedium),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            _buildFields(context),
-          ],
-        ),
+    return ThemedCard(
+      containsControls: true,
+      margin: EdgeInsets.zero,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(widget.icon, color: t.colorScheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(widget.title, style: t.textTheme.titleMedium),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _buildFields(context),
+        ],
       ),
     );
   }

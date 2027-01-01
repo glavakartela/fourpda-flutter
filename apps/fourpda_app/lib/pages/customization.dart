@@ -429,7 +429,8 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
           ),
         ),
         const SizedBox(height: 8),
-        Card(
+        ThemedCard(
+          containsControls: true,
           margin: EdgeInsets.zero,
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -496,7 +497,7 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
           const SizedBox(height: 10),
           colorRow('Текст и иконки AppBar', 'appBarForeground'),
           const SizedBox(height: 10),
-          SwitchListTile(
+          ThemedSwitchTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Заголовок по центру'),
             value: eff.chrome.centerAppBarTitle,
@@ -546,7 +547,7 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
                 ),
             ],
           ),
-          SwitchListTile(
+          ThemedSwitchTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Живой световой фон (Aurora)'),
             value: eff.ambientMotion,
@@ -740,7 +741,7 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
           const SizedBox(height: 10),
           colorRow('Цвет жидкой капли / индикатора', 'dockIndicatorColor'),
           const SizedBox(height: 10),
-          SwitchListTile(
+          ThemedSwitchTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Плавающий док-капсула'),
             value: eff.floatingDock,
@@ -782,7 +783,8 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
       children: [
-        Card(
+        ThemedCard(
+          containsControls: true,
           margin: EdgeInsets.zero,
           child: Padding(
             padding: const EdgeInsets.all(12),
@@ -792,23 +794,23 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
                 Row(
                   children: [
                     Expanded(
-                      child: SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment(
+                      child: ThemedSegmented<String>(
+                        items: const [
+                          ThemedSegmentItem(
                             value: 'dart',
-                            icon: Icon(Icons.flutter_dash, size: 16),
-                            label: Text('Flutter (.dart)'),
+                            icon: Icons.flutter_dash,
+                            label: 'Flutter (.dart)',
                           ),
-                          ButtonSegment(
+                          ThemedSegmentItem(
                             value: 'json',
-                            icon: Icon(Icons.data_object, size: 16),
-                            label: Text('JSON'),
+                            icon: Icons.data_object,
+                            label: 'JSON',
                           ),
                         ],
-                        selected: {_codeFormat},
-                        onSelectionChanged: (s) {
+                        selected: _codeFormat,
+                        onChanged: (v) {
                           setState(() {
-                            _codeFormat = s.first;
+                            _codeFormat = v;
                             _syncCodeFromEffective();
                           });
                         },
@@ -951,7 +953,8 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
       children: [
-        Card(
+        ThemedCard(
+          containsControls: true,
           margin: EdgeInsets.zero,
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -1228,7 +1231,8 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
       children: [
-        Card(
+        ThemedCard(
+          containsControls: true,
           margin: EdgeInsets.zero,
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -1389,7 +1393,7 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
                     ],
                   ),
                   const Divider(height: 22),
-                  SwitchListTile(
+                  ThemedSwitchTile(
                     contentPadding: EdgeInsets.zero,
                     secondary: const Icon(Icons.auto_awesome_outlined),
                     title: const Text('Живой световой фон'),
@@ -1398,7 +1402,7 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
                         (v) =>
                             tm.updateOverrides(ov.copyWith(ambientMotion: v)),
                   ),
-                  SwitchListTile(
+                  ThemedSwitchTile(
                     contentPadding: EdgeInsets.zero,
                     secondary: const Icon(Icons.blur_circular),
                     title: const Text('Шейдер на каждой карточке'),
@@ -1431,7 +1435,8 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
       children: [
-        Card(
+        ThemedCard(
+          containsControls: true,
           margin: EdgeInsets.zero,
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -1467,7 +1472,7 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
                       ),
                 ),
                 const Divider(height: 22),
-                SwitchListTile(
+                ThemedSwitchTile(
                   contentPadding: EdgeInsets.zero,
                   secondary: const Icon(Icons.text_fields),
                   title: const Text('CAPS-подписи в кнопках и доке'),
@@ -2176,7 +2181,7 @@ class _EngineSliderRow extends StatelessWidget {
             ),
           ],
         ),
-        Slider(
+        ThemedSlider(
           value: value,
           min: min,
           max: max,
