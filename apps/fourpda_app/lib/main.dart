@@ -4,6 +4,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'common.dart';
 import 'downloads.dart';
@@ -40,7 +41,15 @@ Future<void> main() async {
   LocalFavorites.instance.load();
   DownloadManager.instance.load();
   await ThemeManager.instance.load();
-  runApp(const FourpdaApp());
+  await LiquidGlassWidgets.initialize();
+  runApp(
+    LiquidGlassWidgets.wrap(
+      brightnessResolver: Theme.maybeBrightnessOf,
+      adaptiveQuality: true,
+      theme: const GlassThemeData.ios27(),
+      child: const FourpdaApp(),
+    ),
+  );
 }
 
 class FourpdaApp extends StatefulWidget {

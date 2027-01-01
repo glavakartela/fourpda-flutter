@@ -10,6 +10,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:fourpda_protocol/fourpda_protocol.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'liquid_lens.dart';
@@ -2408,93 +2409,83 @@ class LiquidGlassSurface extends StatelessWidget {
 
     final sigma = (blurSigma ?? ext.blurSigma).clamp(0.0, 32.0);
     final alpha = (opacity ?? ext.surfaceOpacity).clamp(0.08, 0.92);
-    final topAlpha = (alpha + (dark ? 0.08 : 0.14)).clamp(0.12, 0.94);
-    final botAlpha = (alpha - 0.04).clamp(0.08, 0.88);
     final spec = ext.specularIntensity.clamp(0.0, 1.0);
     final shouldBlur = (enableBlur || ext.chrome.blurCards) && sigma > 0.5;
-    final useOpticalShader = shouldBlur && LiquidLens.isShaderSupported;
-
-    // Когда работает GPU-шейдер `LiquidLens` (порт QWEA0/IconRecolorLiquid),
-    // вся оптика стекла — vibrancy, попиксельная адаптивная тонировка,
-    // физическое поглощение/рассеяние и двухлепестковая фаска iOS 26 —
-    // считается прямо в шейдере, без мутной подложки поверх!
-    Widget inner =
-        useOpticalShader
-            ? Material(
-              type: MaterialType.transparency,
-              child:
-                  padding != null
-                      ? Padding(padding: padding!, child: child)
-                      : child,
-            )
-            : DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: radius,
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color.lerp(
-                      baseTint,
-                      Colors.white,
-                      dark ? 0.09 * spec : 0.24 * spec,
-                    )!.withValues(alpha: topAlpha),
-                    baseTint.withValues(alpha: alpha),
-                    Color.lerp(
-                      baseTint,
-                      t.colorScheme.primary,
-                      0.06 * spec,
-                    )!.withValues(alpha: botAlpha),
-                  ],
-                  stops: const [0.0, 0.55, 1.0],
-                ),
-              ),
-              child: Material(
-                type: MaterialType.transparency,
-                child:
-                    padding != null
-                        ? Padding(padding: padding!, child: child)
-                        : child,
-              ),
-            );
+    final hasCustomTint = tintColor != null || ext.glassTintColor.a > 0.01;
 
     if (shouldBlur) {
-      final hasCustomTint = tintColor != null || ext.glassTintColor.a > 0.01;
-      inner = LiquidLens(
+      final settings = LiquidLens.buildSettings(
         sigma: sigma,
-        radius: radius.topLeft.x,
         intensity: spec,
         lens: ext.lens,
         tintColor: hasCustomTint ? baseTint : Colors.transparent,
         tintStrength:
             hasCustomTint
                 ? (alpha * 0.45).clamp(0.0, 0.45)
-                : (elevated ? 0.10 : 0.0),
+                : (elevated ? 0.08 : 0.0),
         adaptiveTint: true,
-        child: inner,
+      );
+      return GlassContainer(
+        useOwnLayer: true,
+        shape: LiquidRoundedSuperellipse(
+          borderRadius: radius.topLeft.x.clamp(0.0, 48.0),
+        ),
+        settings: settings,
+        allowElevation: elevated,
+        padding: padding,
+        margin: margin,
+        child: Material(type: MaterialType.transparency, child: child),
       );
     }
 
+    final topAlpha = (alpha + (dark ? 0.08 : 0.14)).clamp(0.12, 0.94);
+    final botAlpha = (alpha - 0.04).clamp(0.08, 0.88);
+    Widget inner = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.lerp(
+              baseTint,
+              Colors.white,
+              dark ? 0.09 * spec : 0.24 * spec,
+            )!.withValues(alpha: topAlpha),
+            baseTint.withValues(alpha: alpha),
+            Color.lerp(
+              baseTint,
+              t.colorScheme.primary,
+              0.06 * spec,
+            )!.withValues(alpha: botAlpha),
+          ],
+          stops: const [0.0, 0.55, 1.0],
+        ),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child:
+            padding != null ? Padding(padding: padding!, child: child) : child,
+      ),
+    );
+
     inner = ClipRRect(
       borderRadius: radius,
-      child:
-          useOpticalShader
-              ? inner
-              : CustomPaint(
-                foregroundPainter:
-                    (ext.borderWidth > 0.05 || spec > 0.05)
-                        ? _LiquidGlassRimPainter(
-                          radius: radius,
-                          borderWidth: math.max(ext.borderWidth, 0.9),
-                          borderColor: ext.borderColor,
-                          specularIntensity: spec,
-                          highlightAngle: ext.lens.highlightAngle,
-                          highlightWidth: ext.lens.highlightWidth,
-                          dark: dark,
-                        )
-                        : null,
-                child: inner,
-              ),
+      child: CustomPaint(
+        foregroundPainter:
+            (ext.borderWidth > 0.05 || spec > 0.05)
+                ? _LiquidGlassRimPainter(
+                  radius: radius,
+                  borderWidth: math.max(ext.borderWidth, 0.9),
+                  borderColor: ext.borderColor,
+                  specularIntensity: spec,
+                  highlightAngle: ext.lens.highlightAngle,
+                  highlightWidth: ext.lens.highlightWidth,
+                  dark: dark,
+                )
+                : null,
+        child: inner,
+      ),
     );
 
     if (shadows != null && shadows.isNotEmpty) {
@@ -2509,7 +2500,7 @@ class LiquidGlassSurface extends StatelessWidget {
   }
 }
 
-/// Полупрозрачная матовая подложка `flexibleSpace` для AppBar в режиме Liquid Glass.
+/// Стеклянная подложка `flexibleSpace` для AppBar в режиме Liquid Glass.
 class GlassAppBarBackdrop extends StatelessWidget {
   const GlassAppBarBackdrop({super.key});
 
@@ -2518,48 +2509,25 @@ class GlassAppBarBackdrop extends StatelessWidget {
     final ext = FourpdaThemeExt.of(context);
     if (!ext.isGlass) return const SizedBox.shrink();
     final t = Theme.of(context);
-    final dark = t.brightness == Brightness.dark;
-    final tint =
-        ext.appBarTintColor.a > 0 ? ext.appBarTintColor : t.colorScheme.surface;
-    final alpha = (ext.surfaceOpacity + 0.10).clamp(0.20, 0.86);
+    final hasTint = ext.appBarTintColor.a > 0;
+    final tint = hasTint ? ext.appBarTintColor : t.colorScheme.surface;
+    final alpha = (ext.surfaceOpacity + 0.06).clamp(0.14, 0.55);
     final spec = ext.specularIntensity.clamp(0.0, 1.0);
-    final r =
-        ext.geometry.appBarRadius != null
-            ? BorderRadius.vertical(
-              bottom: Radius.circular(ext.geometry.appBarRadius!),
-            )
-            : BorderRadius.zero;
+    final r = (ext.geometry.appBarRadius ?? 0.0).clamp(0.0, 32.0);
+    final settings = LiquidLens.buildSettings(
+      sigma: (ext.blurSigma * 0.9).clamp(6, 28),
+      intensity: spec,
+      lens: ext.lens,
+      tintColor: hasTint ? tint : Colors.transparent,
+      tintStrength: hasTint ? alpha : 0.0,
+      adaptiveTint: true,
+    );
 
-    return ClipRRect(
-      borderRadius: r,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: (ext.blurSigma * 0.9).clamp(6, 28),
-          sigmaY: (ext.blurSigma * 0.9).clamp(6, 28),
-          tileMode: TileMode.clamp,
-        ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: r,
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                tint.withValues(alpha: (alpha + 0.08).clamp(0.22, 0.90)),
-                tint.withValues(alpha: alpha),
-              ],
-            ),
-            border: Border(
-              bottom: BorderSide(
-                color: (dark ? Colors.white : ext.borderColor).withValues(
-                  alpha: (0.10 + 0.22 * spec).clamp(0.06, 0.40),
-                ),
-                width: math.max(ext.borderWidth * 0.7, 0.7),
-              ),
-            ),
-          ),
-        ),
-      ),
+    return GlassContainer(
+      useOwnLayer: true,
+      shape: LiquidRoundedRectangle(borderRadius: r),
+      settings: settings,
+      child: const SizedBox.expand(),
     );
   }
 }
@@ -3154,6 +3122,80 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
             : activeAccent;
     final indStyle = ext.chrome.dockIndicator;
     final morph = inter.dockMorph;
+
+    // В режиме Liquid Glass со стандартным пилюльным индикатором используем
+    // настоящий iOS 27 `GlassTabBar.bottom` из `liquid_glass_widgets` с
+    // увеличивающей хрустальной линзой и плавным скраббингом пальцем.
+    if (ext.isGlass &&
+        indStyle == ThemeDockIndicator.pill &&
+        !widget.atTop &&
+        count >= 2) {
+      final inactiveCol =
+          ext.palette.dockInactiveColor != null
+              ? Color(ext.palette.dockInactiveColor!)
+              : cs.onSurfaceVariant;
+      final dockSettings = LiquidLens.buildSettings(
+        sigma: (ext.blurSigma + 2).clamp(10, 30),
+        intensity: spec,
+        lens: ext.lens,
+        tintColor:
+            ext.dockTintColor.a > 0 ? ext.dockTintColor : Colors.transparent,
+        tintStrength:
+            ext.dockTintColor.a > 0
+                ? (ext.surfaceOpacity * 0.45).clamp(0.0, 0.45)
+                : 0.0,
+        adaptiveTint: true,
+      );
+      final mH = widget.floating ? (ext.geometry.dockMarginH ?? 14.0) : 0.0;
+      final mB =
+          widget.floating ? (ext.geometry.dockMarginBottom ?? 10.0) : 0.0;
+      final maxW = ext.geometry.dockMaxWidth ?? 540.0;
+
+      Widget iconOf(IconData data, int badge) {
+        final ic = Icon(data);
+        if (badge <= 0) return ic;
+        return Badge(label: Text(badge > 99 ? '99+' : '$badge'), child: ic);
+      }
+
+      final bar = GlassTabBar.bottom(
+        selectedIndex: idx,
+        onTabSelected: (i) {
+          triggerThemeHaptic(inter.haptics);
+          widget.onSelected(i);
+        },
+        tabs: [
+          for (final d in widget.destinations)
+            GlassTab(
+              icon: iconOf(d.icon, d.badgeCount),
+              activeIcon: iconOf(d.selectedIcon, d.badgeCount),
+              label: widget.showLabels ? ext.formatLabel(d.label) : null,
+              semanticLabel: d.label,
+              glowColor: d.accentColor ?? indicatorBase,
+            ),
+        ],
+        barHeight: height.clamp(48.0, 84.0),
+        barBorderRadius: (ext.geometry.dockRadius ?? 32.0).clamp(12.0, 48.0),
+        horizontalPadding: mH,
+        verticalPadding: mB,
+        settings: dockSettings,
+        indicatorColor:
+            ext.palette.dockIndicatorColor != null ? indicatorBase : null,
+        selectedIconColor: activeAccent,
+        unselectedIconColor: inactiveCol,
+        selectedLabelColor: activeAccent,
+        unselectedLabelColor: inactiveCol,
+        iconSize: ext.chrome.iconSize ?? 22.0,
+        pressScale: 1.04,
+      );
+      if (!widget.floating) return bar;
+      return Center(
+        heightFactor: 1.0,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxW),
+          child: bar,
+        ),
+      );
+    }
 
     final innerContent = SizedBox(
       height: height,

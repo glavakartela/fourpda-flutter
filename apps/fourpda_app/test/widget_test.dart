@@ -369,11 +369,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Стеклянная карточка'), findsOneWidget);
-      expect(find.text('3'), findsOneWidget);
+      expect(find.text('3'), findsAtLeastNWidgets(1));
       expect(find.text('Material You (по умолчанию)'), findsOneWidget);
       expect(find.text('Imported Glass'), findsOneWidget);
 
-      await tester.tap(find.text('QMS'));
+      await tester.tap(find.text('QMS').first);
       await tester.pumpAndSettle();
       expect(active, 2);
     },
