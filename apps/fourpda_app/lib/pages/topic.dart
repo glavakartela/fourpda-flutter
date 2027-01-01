@@ -430,11 +430,8 @@ class _TopicPageState extends State<TopicPage> {
 
   @override
   Widget build(BuildContext context) {
-    final ext = FourpdaThemeExt.of(context);
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: ext.isGlass ? Colors.transparent : null,
-        flexibleSpace: const GlassAppBarBackdrop(),
+      appBar: ThemedAppBar(
         title: AutoTranslatedText(
           _title,
           maxLines: 1,

@@ -614,26 +614,77 @@ void main() {
       await tester.pumpWidget(
         MediaQuery(
           data: const MediaQueryData(
-            size: Size(412, 915),
+            size: Size(360, 800),
             disableAnimations: true,
           ),
           child: LiquidGlassWidgets.wrap(
             child: MaterialApp(
               theme: td,
-              home: ThemeBackdropCanvas(child: SettingsPage(layout: layout)),
+              home: ThemeBackdropCanvas(
+                child: Scaffold(
+                  body: SettingsPage(layout: layout),
+                  bottomNavigationBar: LiquidGlassNavBar(
+                    selectedIndex: 0,
+                    onSelected: (_) {},
+                    destinations: const [
+                      GlassNavDestination(
+                        icon: Icons.home_outlined,
+                        selectedIcon: Icons.home,
+                        label: 'Новости',
+                      ),
+                      GlassNavDestination(
+                        icon: Icons.forum_outlined,
+                        selectedIcon: Icons.forum,
+                        label: 'Форум',
+                      ),
+                      GlassNavDestination(
+                        icon: Icons.star_outline,
+                        selectedIcon: Icons.star,
+                        label: 'Избранное',
+                      ),
+                      GlassNavDestination(
+                        icon: Icons.mail_outline,
+                        selectedIcon: Icons.mail,
+                        label: 'QMS',
+                      ),
+                      GlassNavDestination(
+                        icon: Icons.person_outline,
+                        selectedIcon: Icons.person,
+                        label: 'Профиль',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      // Verify Liquid Glass mode renders actual glass controls
+      // Default Liquid Glass palette should be Obsidian Black + Orange (R > B).
+      expect(td.colorScheme.primary.r, greaterThan(td.colorScheme.primary.b));
+      expect(td.colorScheme.surface.r, lessThan(0.1));
+
+      // Verify Liquid Glass controls render without overflow on 360dp width.
       expect(find.byType(GlassSwitch), findsAtLeastNWidgets(1));
-      expect(find.byType(GlassSegmentedControl), findsAtLeastNWidgets(1));
       expect(find.byType(GlassContainer), findsAtLeastNWidgets(1));
+      expect(find.byType(GlassTabBar), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.byType(GlassSegmentedControl),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(GlassSegmentedControl), findsAtLeastNWidgets(1));
 
       // Scroll to scale slider and dock button toggles
-      await tester.scrollUntilVisible(find.byType(GlassSlider), 250);
+      await tester.scrollUntilVisible(
+        find.byType(GlassSlider),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       expect(find.byType(GlassSlider), findsOneWidget);
     },

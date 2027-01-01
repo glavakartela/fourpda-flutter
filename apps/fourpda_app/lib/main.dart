@@ -762,9 +762,7 @@ class _HomeShellState extends State<HomeShell> {
                     : (items[index].label ?? _meta(items[index].id).label);
             final ext = FourpdaThemeExt.of(context);
             return Scaffold(
-              appBar: AppBar(
-                backgroundColor: ext.isGlass ? Colors.transparent : null,
-                flexibleSpace: const GlassAppBarBackdrop(),
+              appBar: ThemedAppBar(
                 title: Text(title),
                 actions: [
                   const DownloadsActionButton(),
@@ -921,7 +919,7 @@ class _HomeShellState extends State<HomeShell> {
                       floating: ext.floatingDock,
                       atTop: dockAtTop,
                     );
-                    if (ext.floatingDock && !dockAtTop) {
+                    if ((ext.floatingDock || ext.isGlass) && !dockAtTop) {
                       final mq = MediaQuery.of(context);
                       final extraBottom =
                           ext.resolvedDockHeight +
@@ -1513,6 +1511,7 @@ class SettingsPage extends StatelessWidget {
     0xFFEEEEEE,
   ];
   static const _seeds = <int>[
+    0xFFFF6D00,
     0xFF4355B9,
     0xFF006A60,
     0xFF984061,

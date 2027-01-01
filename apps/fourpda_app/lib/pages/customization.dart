@@ -8,6 +8,8 @@ import '../l10n.dart';
 import '../theme_engine.dart';
 
 const List<int> _engineSeeds = [
+  0xFFFF6D00, // Molten Orange
+  0xFFFF9100, // Amber Glow
   0xFF4355B9, // 4PDA Indigo
   0xFF2962FF, // Electric Blue
   0xFF00838F, // Cyan Teal
@@ -16,8 +18,7 @@ const List<int> _engineSeeds = [
   0xFF7B1FA2, // Deep Purple
   0xFFD81B60, // Rose
   0xFFC62828, // Crimson
-  0xFFE65100, // Sunset Orange
-  0xFF8B5000, // Amber Gold
+  0xFF8B5000, // Bronze Gold
   0xFF546E7A, // Slate
   0xFF1A1C24, // Obsidian
   0xFF000000, // Pure Black
@@ -35,35 +36,38 @@ const List<(String, List<double>)> _lensProfilePresets = [
 const String _liquidStarterDart = '''
 // Шаблон темы Liquid Glass (можно менять любую строчку и сразу смотреть превью)
 final theme = AppThemePack(
-  id: 'my_liquid_glass',
-  name: 'My Liquid Glass',
+  id: 'obsidian_orange_glass',
+  name: 'Obsidian Orange Glass',
   author: 'Custom',
   effect: ThemeEffect.liquidGlass,
-  blurSigma: 22.0,
-  surfaceOpacity: 0.28,
+  blurSigma: 20.0,
+  surfaceOpacity: 0.22,
   borderRadius: 22.0,
   borderWidth: 1.1,
-  specularIntensity: 0.85,
+  specularIntensity: 0.90,
   ambientMotion: true,
   floatingDock: true,
   dark: ThemePalette(
-    seedColor: Color(0xFF4CC9F0),
-    gradientColors: [Color(0xFF0F2027), Color(0xFF203A43), Color(0xFF2C5364)],
-    quoteBorderColor: Color(0xFF4CC9F0),
-    dockActiveColor: Color(0xFF72EFDD),
-    dockIndicatorColor: Color(0xFF4CC9F0),
+    seedColor: Color(0xFFFF6D00),
+    background: Color(0xFF050507),
+    surface: Color(0xFF09090B),
+    cardColor: Color(0xFF14110F),
+    gradientColors: [Color(0xFF040406), Color(0xFF140B06), Color(0xFF040406)],
+    quoteBorderColor: Color(0xFFFF6D00),
+    dockActiveColor: Color(0xFFFF8A2B),
+    dockIndicatorColor: Color(0xFFFF6D00),
   ),
   light: ThemePalette(
-    seedColor: Color(0xFF2962FF),
-    gradientColors: [Color(0xFFE0EAFC), Color(0xFFCFDEF3)],
-    quoteBorderColor: Color(0xFF2962FF),
-    dockActiveColor: Color(0xFF2962FF),
-    dockIndicatorColor: Color(0xFF2962FF),
+    seedColor: Color(0xFFE65100),
+    gradientColors: [Color(0xFFFAF8F6), Color(0xFFFFF2E6), Color(0xFFF4F1EE)],
+    quoteBorderColor: Color(0xFFE65100),
+    dockActiveColor: Color(0xFFE65100),
+    dockIndicatorColor: Color(0xFFFF6D00),
   ),
   lens: ThemeLens(
-    width: 20.0,
-    strength: 16.0,
-    chromatic: 0.12,
+    width: 24.0,
+    strength: 22.0,
+    chromatic: 0.14,
     profile: [0.0, 0.12, 0.42, 0.78, 1.0],
     highlightAngle: 135.0,
     highlightWidth: 0.45,
@@ -316,12 +320,9 @@ class _CustomizationEnginePageState extends State<CustomizationEnginePage>
         final tm = ThemeManager.instance;
         final eff = tm.effectivePack;
         final ov = tm.overrides;
-        final ext = FourpdaThemeExt.of(context);
 
         return Scaffold(
-          appBar: AppBar(
-            backgroundColor: ext.isGlass ? Colors.transparent : null,
-            flexibleSpace: const GlassAppBarBackdrop(),
+          appBar: ThemedAppBar(
             title: const Text('Движок кастомизации'),
             actions: [
               IconButton(

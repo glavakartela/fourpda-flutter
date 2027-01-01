@@ -39,27 +39,27 @@ class LiquidLens extends StatelessWidget {
     final l = lens.clamped();
     final spec = intensity.clamp(0.0, 1.0);
     // Map ThemeLens (width 0..64, strength 0..48, chromatic 0..0.5, highlightAngle 0..360)
-    // to LiquidGlassSettings optical parameters.
-    final thickness = (l.width * 1.15).clamp(6.0, 64.0);
-    final refractiveIndex = (1.05 + (l.strength / 48.0) * 0.45).clamp(
-      1.05,
-      1.50,
+    // to crisp LiquidGlassSettings optical parameters.
+    final thickness = (l.width * 1.4).clamp(16.0, 64.0);
+    final refractiveIndex = (1.22 + (l.strength / 48.0) * 0.38).clamp(
+      1.20,
+      1.60,
     );
-    final blur = (sigma * 0.45).clamp(1.0, 20.0);
+    final blur = (sigma * 0.28).clamp(2.0, 12.0);
     final lightAngle = l.highlightAngle * math.pi / 180.0;
     final glassColor =
         tintStrength > 0.005
-            ? tintColor.withValues(alpha: tintStrength.clamp(0.0, 0.55))
+            ? tintColor.withValues(alpha: tintStrength.clamp(0.0, 0.24))
             : const Color.fromARGB(0, 255, 255, 255);
 
     return LiquidGlassSettings(
       thickness: thickness,
       blur: blur,
-      chromaticAberration: l.chromatic.clamp(0.0, 0.5),
+      chromaticAberration: l.chromatic.clamp(0.04, 0.5),
       lightAngle: lightAngle,
-      lightIntensity: (0.25 + 0.75 * spec).clamp(0.0, 1.0),
+      lightIntensity: (0.55 + 0.45 * spec).clamp(0.40, 1.0),
       refractiveIndex: refractiveIndex,
-      saturation: saturation.clamp(0.8, 2.0),
+      saturation: saturation.clamp(1.0, 2.0),
       glassColor: glassColor,
       bodyMode: adaptiveTint ? GlassBodyMode.adaptive : GlassBodyMode.clear,
       sizeAdaptive: true,

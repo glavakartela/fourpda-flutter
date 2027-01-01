@@ -318,14 +318,9 @@ class _ThemesStudioPageState extends State<ThemesStudioPage> {
         final tm = ThemeManager.instance;
         final t = Theme.of(context);
         final cs = t.colorScheme;
-        final ext = FourpdaThemeExt.of(context);
 
         return Scaffold(
-          appBar: AppBar(
-            backgroundColor: ext.isGlass ? Colors.transparent : null,
-            flexibleSpace: const GlassAppBarBackdrop(),
-            title: const Text('Темы'),
-          ),
+          appBar: const ThemedAppBar(title: Text('Темы')),
           body: ListView(
             padding: const EdgeInsets.all(16),
             children: [

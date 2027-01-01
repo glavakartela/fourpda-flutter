@@ -1327,16 +1327,25 @@ class ThemeManager extends ChangeNotifier {
     final typo = pack.typography;
     final chrome = pack.chrome;
 
+    final isGlass =
+        pack.effect == ThemeEffect.liquidGlass && pack.blurSigma > 0.5;
+    final isBrutal = pack.effect == ThemeEffect.brutalist;
+    final useDefaultOrangeGlass =
+        isGlass &&
+        _overrides.customSeedArgb == null &&
+        palette.seedColor == null &&
+        layout.seedColorArgb == 0xFF4355B9;
     final seed = Color(
-      _overrides.customSeedArgb ?? palette.seedColor ?? layout.seedColorArgb,
+      useDefaultOrangeGlass
+          ? 0xFFFF6D00
+          : (_overrides.customSeedArgb ??
+              palette.seedColor ??
+              layout.seedColorArgb),
     );
     final baseScheme = ColorScheme.fromSeed(
       seedColor: seed,
       brightness: brightness,
     );
-    final isGlass =
-        pack.effect == ThemeEffect.liquidGlass && pack.blurSigma > 0.5;
-    final isBrutal = pack.effect == ThemeEffect.brutalist;
     final rec = _activeCustom;
     final bgPath = rec?.bgFilePath;
     final bgUrl =
@@ -1358,34 +1367,79 @@ class ThemeManager extends ChangeNotifier {
             : isGlass
             ? (dark
                 ? [
-                  Color.lerp(const Color(0xFF090D1A), seed, 0.16)!,
-                  Color.lerp(const Color(0xFF101930), seed, 0.28)!,
-                  Color.lerp(const Color(0xFF1A1230), seed, 0.20)!,
+                  const Color(0xFF040406),
+                  Color.lerp(const Color(0xFF100B08), seed, 0.14)!,
+                  const Color(0xFF040406),
                 ]
                 : [
-                  Color.lerp(const Color(0xFFF2F6FF), seed, 0.14)!,
-                  Color.lerp(const Color(0xFFFDF4FF), seed, 0.10)!,
-                  Color.lerp(const Color(0xFFEAF7FF), seed, 0.16)!,
+                  const Color(0xFFFAF8F6),
+                  Color.lerp(const Color(0xFFFFF4EA), seed, 0.10)!,
+                  const Color(0xFFF4F1EE),
                 ])
             : const <Color>[];
 
+    final obsidianGlassDark = isGlass && dark;
+    final vividGlassPrimary =
+        obsidianGlassDark
+            ? Color.lerp(seed, const Color(0xFFFF8F2B), 0.25)!
+            : baseScheme.primary;
     final scheme = baseScheme.copyWith(
+      primary:
+          palette.seedColor == null && obsidianGlassDark
+              ? vividGlassPrimary
+              : baseScheme.primary,
+      onPrimary:
+          palette.seedColor == null && obsidianGlassDark
+              ? const Color(0xFF140800)
+              : baseScheme.onPrimary,
+      primaryContainer:
+          obsidianGlassDark
+              ? seed.withValues(alpha: 0.24)
+              : baseScheme.primaryContainer,
+      onPrimaryContainer:
+          obsidianGlassDark
+              ? Color.lerp(seed, Colors.white, 0.65)!
+              : baseScheme.onPrimaryContainer,
       surface:
           palette.surface != null
               ? Color(palette.surface!)
-              : baseScheme.surface,
+              : (obsidianGlassDark
+                  ? const Color(0xFF070709)
+                  : baseScheme.surface),
+      surfaceContainerLowest:
+          obsidianGlassDark
+              ? const Color(0xFF040406)
+              : baseScheme.surfaceContainerLowest,
+      surfaceContainerLow:
+          obsidianGlassDark
+              ? const Color(0xFF100F12)
+              : baseScheme.surfaceContainerLow,
+      surfaceContainer:
+          obsidianGlassDark
+              ? const Color(0xFF161518)
+              : baseScheme.surfaceContainer,
+      surfaceContainerHigh:
+          obsidianGlassDark
+              ? const Color(0xFF1D1B20)
+              : baseScheme.surfaceContainerHigh,
       surfaceContainerHighest:
           palette.surfaceVariant != null
               ? Color(palette.surfaceVariant!)
-              : baseScheme.surfaceContainerHighest,
+              : (obsidianGlassDark
+                  ? const Color(0xFF252328)
+                  : baseScheme.surfaceContainerHighest),
       secondary:
           palette.accentColor != null
               ? Color(palette.accentColor!)
-              : baseScheme.secondary,
+              : (obsidianGlassDark
+                  ? Color.lerp(seed, const Color(0xFFFFB74D), 0.40)!
+                  : baseScheme.secondary),
       tertiary:
           palette.tertiaryColor != null
               ? Color(palette.tertiaryColor!)
-              : baseScheme.tertiary,
+              : (obsidianGlassDark
+                  ? const Color(0xFFFF3D00)
+                  : baseScheme.tertiary),
       onSurface:
           palette.textColor != null
               ? Color(palette.textColor!)
@@ -2189,122 +2243,6 @@ class _LiquidAmbientOrbsPainter extends CustomPainter {
       old.dark != dark;
 }
 
-class _LiquidGlassRimPainter extends CustomPainter {
-  const _LiquidGlassRimPainter({
-    required this.radius,
-    required this.borderWidth,
-    required this.borderColor,
-    required this.specularIntensity,
-    required this.highlightAngle,
-    required this.highlightWidth,
-    required this.dark,
-  });
-
-  final BorderRadius radius;
-  final double borderWidth;
-  final Color borderColor;
-  final double specularIntensity;
-  final double highlightAngle;
-  final double highlightWidth;
-  final bool dark;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final strokeW = borderWidth.clamp(0.6, 3.0);
-    final rrect = radius.toRRect(rect).deflate(strokeW * 0.5);
-
-    final spec = specularIntensity.clamp(0.0, 1.0);
-    final hw = highlightWidth.clamp(0.0, 1.0);
-    // CSS angle convention: 135 deg = top-left -> bottom-right, 180 deg = top -> bottom.
-    final theta = highlightAngle * math.pi / 180.0;
-    final dx = math.sin(theta);
-    final dy = -math.cos(theta);
-    final begin = Alignment(-dx, -dy);
-    final end = Alignment(dx, dy);
-
-    // Dual highlight matching `IconRecolorLiquid/engine.rs` optics:
-    // 1) soft top sheen, 2) lit edge + clear center + opposite caustic, 3) inner hairline.
-    if (spec > 0.08) {
-      final sheenPaint =
-          Paint()
-            ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Colors.white.withValues(alpha: (dark ? 0.08 : 0.20) * spec),
-                Colors.transparent,
-              ],
-              stops: const [0.0, 0.58],
-            ).createShader(rect);
-      canvas.drawRRect(rrect, sheenPaint);
-    }
-
-    final topBright =
-        dark
-            ? Colors.white.withValues(
-              alpha: (0.22 + 0.48 * spec).clamp(0, 0.78),
-            )
-            : Colors.white.withValues(
-              alpha: (0.50 + 0.45 * spec).clamp(0, 0.96),
-            );
-    final sideSoft = borderColor.withValues(
-      alpha: (borderColor.a * (0.20 + 0.25 * spec)).clamp(0.03, 0.36),
-    );
-    final oppositeCaustic =
-        dark
-            ? Colors.white.withValues(
-              alpha: (0.14 + 0.28 * spec).clamp(0, 0.46),
-            )
-            : Colors.white.withValues(
-              alpha: (0.26 + 0.38 * spec).clamp(0, 0.74),
-            );
-
-    final midStop = (0.14 + 0.68 * hw).clamp(0.14, 0.86);
-    final rimPaint =
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = strokeW
-          ..shader = LinearGradient(
-            begin: begin,
-            end: end,
-            colors: [topBright, sideSoft, oppositeCaustic],
-            stops: [0.0, midStop, 1.0],
-          ).createShader(rect);
-    canvas.drawRRect(rrect, rimPaint);
-
-    if (spec > 0.08 && hw > 0.01) {
-      final innerRect = rrect.deflate(strokeW * 0.95);
-      final innerStop = (0.08 + 0.82 * hw).clamp(0.08, 0.92);
-      final innerPaint =
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 0.75
-            ..shader = LinearGradient(
-              begin: begin,
-              end: end,
-              colors: [
-                Colors.white.withValues(alpha: (dark ? 0.24 : 0.46) * spec),
-                Colors.transparent,
-                Colors.white.withValues(alpha: (dark ? 0.08 : 0.18) * spec),
-              ],
-              stops: [0.0, innerStop, 1.0],
-            ).createShader(rect);
-      canvas.drawRRect(innerRect, innerPaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_LiquidGlassRimPainter old) =>
-      old.radius != radius ||
-      old.borderWidth != borderWidth ||
-      old.borderColor != borderColor ||
-      old.specularIntensity != specularIntensity ||
-      old.highlightAngle != highlightAngle ||
-      old.highlightWidth != highlightWidth ||
-      old.dark != dark;
-}
-
 /// Themed surface supporting `liquidGlass` blur/bevel, `brutalist` hard shadow,
 /// `neomorphic` dual shadow, `retro` pixel border, and custom `chrome.shadow*`.
 class LiquidGlassSurface extends StatelessWidget {
@@ -2464,97 +2402,39 @@ class LiquidGlassSurface extends StatelessWidget {
     final sigma = (blurSigma ?? ext.blurSigma).clamp(0.0, 32.0);
     final alpha = (opacity ?? ext.surfaceOpacity).clamp(0.08, 0.92);
     final spec = ext.specularIntensity.clamp(0.0, 1.0);
-    final shouldBlur = (enableBlur || ext.chrome.blurCards) && sigma > 0.5;
-    final hasCustomTint = tintColor != null || ext.glassTintColor.a > 0.01;
-
-    if (shouldBlur) {
-      final settings = LiquidLens.buildSettings(
-        sigma: sigma,
-        intensity: spec,
-        lens: ext.lens,
-        tintColor: hasCustomTint ? baseTint : Colors.transparent,
-        tintStrength:
-            hasCustomTint
-                ? (alpha * 0.45).clamp(0.0, 0.45)
-                : (elevated ? 0.08 : 0.0),
-        adaptiveTint: true,
-      );
-      return GlassContainer(
-        useOwnLayer: true,
-        shape: LiquidRoundedSuperellipse(
-          borderRadius: radius.topLeft.x.clamp(0.0, 48.0),
-        ),
-        settings: settings,
-        allowElevation: elevated,
-        padding: padding,
-        margin: margin,
-        child: Material(type: MaterialType.transparency, child: child),
-      );
-    }
-
-    final topAlpha = (alpha + (dark ? 0.08 : 0.14)).clamp(0.12, 0.94);
-    final botAlpha = (alpha - 0.04).clamp(0.08, 0.88);
-    Widget inner = DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(
-              baseTint,
-              Colors.white,
-              dark ? 0.09 * spec : 0.24 * spec,
-            )!.withValues(alpha: topAlpha),
-            baseTint.withValues(alpha: alpha),
-            Color.lerp(
-              baseTint,
-              t.colorScheme.primary,
-              0.06 * spec,
-            )!.withValues(alpha: botAlpha),
-          ],
-          stops: const [0.0, 0.55, 1.0],
-        ),
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child:
-            padding != null ? Padding(padding: padding!, child: child) : child,
-      ),
+    final hasCustomTint = tintColor != null;
+    final usePremium = (enableBlur || elevated || ext.chrome.blurCards);
+    final settings = LiquidLens.buildSettings(
+      sigma: usePremium ? sigma : (sigma * 0.7).clamp(4.0, 14.0),
+      intensity: spec,
+      lens: ext.lens,
+      tintColor:
+          hasCustomTint
+              ? baseTint
+              : (dark ? const Color(0xFF1A1614) : Colors.white),
+      tintStrength:
+          hasCustomTint
+              ? (alpha * 0.35).clamp(0.06, 0.24)
+              : (dark ? 0.12 : 0.20),
+      adaptiveTint: true,
+      saturation: 1.45,
     );
-
-    inner = ClipRRect(
-      borderRadius: radius,
-      child: CustomPaint(
-        foregroundPainter:
-            (ext.borderWidth > 0.05 || spec > 0.05)
-                ? _LiquidGlassRimPainter(
-                  radius: radius,
-                  borderWidth: math.max(ext.borderWidth, 0.9),
-                  borderColor: ext.borderColor,
-                  specularIntensity: spec,
-                  highlightAngle: ext.lens.highlightAngle,
-                  highlightWidth: ext.lens.highlightWidth,
-                  dark: dark,
-                )
-                : null,
-        child: inner,
+    return GlassContainer(
+      useOwnLayer: true,
+      quality: usePremium ? GlassQuality.premium : GlassQuality.standard,
+      shape: LiquidRoundedSuperellipse(
+        borderRadius: radius.topLeft.x.clamp(0.0, 48.0),
       ),
+      settings: settings,
+      allowElevation: elevated,
+      padding: padding,
+      margin: margin,
+      child: Material(type: MaterialType.transparency, child: child),
     );
-
-    if (shadows != null && shadows.isNotEmpty) {
-      inner = DecoratedBox(
-        decoration: BoxDecoration(borderRadius: radius, boxShadow: shadows),
-        child: inner,
-      );
-    }
-
-    if (margin != null) return Padding(padding: margin!, child: inner);
-    return inner;
   }
 }
 
-/// Liquid Glass `flexibleSpace` backdrop for AppBar.
+/// Subtle top-edge fade behind floating Liquid Glass AppBar pills.
 class GlassAppBarBackdrop extends StatelessWidget {
   const GlassAppBarBackdrop({super.key});
 
@@ -2562,26 +2442,23 @@ class GlassAppBarBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     final ext = FourpdaThemeExt.of(context);
     if (!ext.isGlass) return const SizedBox.shrink();
-    final t = Theme.of(context);
-    final hasTint = ext.appBarTintColor.a > 0;
-    final tint = hasTint ? ext.appBarTintColor : t.colorScheme.surface;
-    final alpha = (ext.surfaceOpacity + 0.06).clamp(0.14, 0.55);
-    final spec = ext.specularIntensity.clamp(0.0, 1.0);
-    final r = (ext.geometry.appBarRadius ?? 0.0).clamp(0.0, 32.0);
-    final settings = LiquidLens.buildSettings(
-      sigma: (ext.blurSigma * 0.9).clamp(6, 28),
-      intensity: spec,
-      lens: ext.lens,
-      tintColor: hasTint ? tint : Colors.transparent,
-      tintStrength: hasTint ? alpha : 0.0,
-      adaptiveTint: true,
-    );
-
-    return GlassContainer(
-      useOwnLayer: true,
-      shape: LiquidRoundedRectangle(borderRadius: r),
-      settings: settings,
-      child: const SizedBox.expand(),
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              (dark ? Colors.black : Colors.white).withValues(
+                alpha: dark ? 0.42 : 0.35,
+              ),
+              Colors.transparent,
+            ],
+          ),
+        ),
+        child: const SizedBox.expand(),
+      ),
     );
   }
 }
@@ -3250,10 +3127,7 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
 
     // Use `GlassTabBar.bottom` in Liquid Glass pill mode for native
     // magnifying lens optics and smooth finger scrubbing.
-    if (ext.isGlass &&
-        indStyle == ThemeDockIndicator.pill &&
-        !widget.atTop &&
-        count >= 2) {
+    if (ext.isGlass && indStyle == ThemeDockIndicator.pill && count >= 2) {
       final inactiveCol =
           ext.palette.dockInactiveColor != null
               ? Color(ext.palette.dockInactiveColor!)
@@ -3263,17 +3137,30 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
         intensity: spec,
         lens: ext.lens,
         tintColor:
-            ext.dockTintColor.a > 0 ? ext.dockTintColor : Colors.transparent,
-        tintStrength:
-            ext.dockTintColor.a > 0
-                ? (ext.surfaceOpacity * 0.45).clamp(0.0, 0.45)
-                : 0.0,
+            ext.palette.dockColor != null
+                ? Color(ext.palette.dockColor!)
+                : (dark ? const Color(0xFF181412) : Colors.white),
+        tintStrength: dark ? 0.14 : 0.22,
         adaptiveTint: true,
+        saturation: 1.5,
       );
-      final mH = widget.floating ? (ext.geometry.dockMarginH ?? 14.0) : 0.0;
+      final compact = count >= 5;
+      final mH =
+          widget.floating
+              ? (ext.geometry.dockMarginH ?? (compact ? 10.0 : 14.0))
+              : 0.0;
       final mB =
-          widget.floating ? (ext.geometry.dockMarginBottom ?? 10.0) : 0.0;
+          widget.atTop
+              ? 6.0
+              : (widget.floating
+                  ? (ext.geometry.dockMarginBottom ?? 10.0)
+                  : 0.0);
       final maxW = ext.geometry.dockMaxWidth ?? 540.0;
+      final lblSize = compact ? 9.5 : 10.5;
+      final effHeight = math.max(
+        height.clamp(48.0, 84.0),
+        widget.showLabels ? 64.0 : 52.0,
+      );
 
       Widget iconOf(IconData data, int badge) {
         final ic = Icon(data);
@@ -3281,35 +3168,52 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar>
         return Badge(label: Text(badge > 99 ? '99+' : '$badge'), child: ic);
       }
 
-      final bar = GlassTabBar.bottom(
-        selectedIndex: idx,
-        onTabSelected: (i) {
-          triggerThemeHaptic(inter.haptics);
-          widget.onSelected(i);
-        },
-        tabs: [
-          for (final d in widget.destinations)
-            GlassTab(
-              icon: iconOf(d.icon, d.badgeCount),
-              activeIcon: iconOf(d.selectedIcon, d.badgeCount),
-              label: widget.showLabels ? ext.formatLabel(d.label) : null,
-              semanticLabel: d.label,
-              glowColor: d.accentColor ?? indicatorBase,
-            ),
-        ],
-        barHeight: height.clamp(48.0, 84.0),
-        barBorderRadius: (ext.geometry.dockRadius ?? 32.0).clamp(12.0, 48.0),
-        horizontalPadding: mH,
-        verticalPadding: mB,
-        settings: dockSettings,
-        indicatorColor:
-            ext.palette.dockIndicatorColor != null ? indicatorBase : null,
-        selectedIconColor: activeAccent,
-        unselectedIconColor: inactiveCol,
-        selectedLabelColor: activeAccent,
-        unselectedLabelColor: inactiveCol,
-        iconSize: ext.chrome.iconSize ?? 22.0,
-        pressScale: 1.04,
+      final bar = MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.12,
+        child: GlassTabBar.bottom(
+          selectedIndex: idx,
+          onTabSelected: (i) {
+            triggerThemeHaptic(inter.haptics);
+            widget.onSelected(i);
+          },
+          tabs: [
+            for (final d in widget.destinations)
+              GlassTab(
+                icon: iconOf(d.icon, d.badgeCount),
+                activeIcon: iconOf(d.selectedIcon, d.badgeCount),
+                label: widget.showLabels ? ext.formatLabel(d.label) : null,
+                semanticLabel: d.label,
+                glowColor: d.accentColor ?? indicatorBase,
+              ),
+          ],
+          quality: GlassQuality.premium,
+          backgroundQuality: GlassQuality.premium,
+          barHeight: effHeight,
+          barBorderRadius: (ext.geometry.dockRadius ?? 32.0).clamp(12.0, 48.0),
+          horizontalPadding: mH,
+          verticalPadding: mB,
+          tabPadding: EdgeInsets.symmetric(horizontal: compact ? 2.0 : 4.0),
+          iconLabelSpacing: 2.0,
+          labelFontSize: lblSize,
+          textStyle: TextStyle(
+            fontSize: lblSize,
+            fontWeight: FontWeight.w600,
+            overflow: TextOverflow.ellipsis,
+            height: 1.05,
+          ),
+          settings: dockSettings,
+          indicatorColor:
+              ext.palette.dockIndicatorColor != null ? indicatorBase : null,
+          selectedIconColor: activeAccent,
+          unselectedIconColor: inactiveCol,
+          selectedLabelColor: activeAccent,
+          unselectedLabelColor: inactiveCol,
+          iconSize: (ext.chrome.iconSize ?? (compact ? 20.0 : 22.0)).clamp(
+            16.0,
+            24.0,
+          ),
+          pressScale: 1.04,
+        ),
       );
       if (!widget.floating) return bar;
       return Center(
@@ -3828,7 +3732,8 @@ class GlassDockFrame extends StatelessWidget {
 // `ext.isGlass` is active, falling back to standard Material 3 otherwise.
 // =========================================================================
 
-/// Adaptive AppBar: transparent with [GlassAppBarBackdrop] in Liquid Glass mode.
+/// Adaptive AppBar: renders floating Liquid Glass back button and action pill
+/// in Liquid Glass mode, falling back to standard Material 3 otherwise.
 class ThemedAppBar extends StatelessWidget implements PreferredSizeWidget {
   const ThemedAppBar({
     super.key,
@@ -3854,16 +3759,112 @@ class ThemedAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final ext = FourpdaThemeExt.of(context);
+    if (!ext.isGlass) {
+      return AppBar(
+        title: title,
+        actions: actions,
+        leading: leading,
+        bottom: bottom,
+        centerTitle: centerTitle,
+        automaticallyImplyLeading: automaticallyImplyLeading,
+      );
+    }
+
+    final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final canPop =
+        automaticallyImplyLeading &&
+        (ModalRoute.of(context)?.impliesAppBarDismissal ?? false);
+    final pillSettings = LiquidLens.buildSettings(
+      sigma: (ext.blurSigma * 0.9).clamp(6, 26),
+      intensity: ext.specularIntensity,
+      lens: ext.lens,
+      tintColor: dark ? const Color(0xFF181412) : Colors.white,
+      tintStrength: dark ? 0.14 : 0.22,
+      adaptiveTint: true,
+      saturation: 1.5,
+    );
+
+    Widget? resolvedLeading = leading;
+    if (resolvedLeading == null && canPop) {
+      resolvedLeading = Padding(
+        padding: const EdgeInsets.only(left: 10),
+        child: Center(
+          child: GlassIconButton(
+            useOwnLayer: true,
+            quality: GlassQuality.premium,
+            size: 38,
+            iconSize: 18,
+            shape: GlassIconButtonShape.circle,
+            glowColor: cs.primary,
+            settings: pillSettings,
+            icon: const Icon(Icons.arrow_back_ios_new_rounded),
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+        ),
+      );
+    }
+
+    List<Widget>? resolvedActions;
+    if (actions != null && actions!.isNotEmpty) {
+      final compact = actions!.length >= 4;
+      final btnSide = compact ? 34.0 : 38.0;
+      resolvedActions = [
+        Padding(
+          padding: const EdgeInsets.only(right: 10),
+          child: Center(
+            child: GlassContainer(
+              useOwnLayer: true,
+              quality: GlassQuality.premium,
+              height: 40,
+              padding: EdgeInsets.symmetric(horizontal: compact ? 3 : 4),
+              shape: const LiquidRoundedSuperellipse(borderRadius: 999),
+              settings: pillSettings,
+              child: Material(
+                type: MaterialType.transparency,
+                child: IconButtonTheme(
+                  data: IconButtonThemeData(
+                    style: IconButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: Size(btnSide, 36),
+                      maximumSize: Size(btnSide + 2, 36),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      iconSize: compact ? 19 : 20,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: actions!,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
+
     return AppBar(
-      title: title,
-      actions: actions,
-      leading: leading,
+      title:
+          title == null
+              ? null
+              : DefaultTextStyle.merge(
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                softWrap: false,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+                child: title!,
+              ),
+      actions: resolvedActions,
+      leading: resolvedLeading,
+      leadingWidth: resolvedLeading != null ? 54 : null,
       bottom: bottom,
       centerTitle: centerTitle,
-      automaticallyImplyLeading: automaticallyImplyLeading,
-      backgroundColor: ext.isGlass ? Colors.transparent : null,
-      surfaceTintColor: ext.isGlass ? Colors.transparent : null,
-      flexibleSpace: ext.isGlass ? const GlassAppBarBackdrop() : null,
+      automaticallyImplyLeading: false,
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 0,
+      flexibleSpace: const GlassAppBarBackdrop(),
     );
   }
 }
@@ -4126,26 +4127,71 @@ class ThemedSegmented<T> extends StatelessWidget {
     final idx = items
         .indexWhere((it) => it.value == selected)
         .clamp(0, items.length - 1);
+    final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final maxLen = items.fold<int>(0, (m, it) => math.max(m, it.label.length));
+    final useScrollable = items.length >= 4 && maxLen >= 7;
+    final fontSize = items.length >= 4 ? 11.5 : 12.5;
     final settings = LiquidLens.buildSettings(
       sigma: ext.blurSigma,
       intensity: ext.specularIntensity,
       lens: ext.lens,
-      tintColor: Colors.transparent,
-      tintStrength: 0.0,
+      tintColor: dark ? const Color(0xFF181412) : Colors.white,
+      tintStrength: dark ? 0.14 : 0.22,
       adaptiveTint: true,
+      saturation: 1.45,
     );
-    return GlassSegmentedControl(
-      useOwnLayer: true,
-      selectedIndex: idx,
-      onSegmentSelected: (i) => onChanged(items[i].value),
-      settings: settings,
-      segments: [
-        for (final it in items)
-          GlassSegment(
-            icon: it.icon != null ? Icon(it.icon, size: 16) : null,
-            label: ext.formatLabel(it.label),
-          ),
-      ],
+    final selectedStyle = TextStyle(
+      fontSize: fontSize,
+      fontWeight: FontWeight.w600,
+      color: cs.primary,
+      overflow: TextOverflow.ellipsis,
+      height: 1.1,
+    );
+    final unselectedStyle = TextStyle(
+      fontSize: fontSize,
+      fontWeight: FontWeight.w500,
+      color: cs.onSurfaceVariant,
+      overflow: TextOverflow.ellipsis,
+      height: 1.1,
+    );
+    final segs = [
+      for (final it in items)
+        GlassSegment(
+          icon: it.icon != null ? Icon(it.icon, size: 15) : null,
+          label: ext.formatLabel(it.label),
+        ),
+    ];
+
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.12,
+      child:
+          useScrollable
+              ? GlassSegmentedControl.scrollable(
+                useOwnLayer: true,
+                height: 40,
+                labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+                iconSize: 16,
+                selectedIndex: idx,
+                onSegmentSelected: (i) => onChanged(items[i].value),
+                selectedTextStyle: selectedStyle,
+                unselectedTextStyle: unselectedStyle,
+                activeSelectedColor: cs.primary,
+                settings: settings,
+                segments: segs,
+              )
+              : GlassSegmentedControl(
+                useOwnLayer: true,
+                height: 40,
+                iconSize: 16,
+                selectedIndex: idx,
+                onSegmentSelected: (i) => onChanged(items[i].value),
+                selectedTextStyle: selectedStyle,
+                unselectedTextStyle: unselectedStyle,
+                activeSelectedColor: cs.primary,
+                settings: settings,
+                segments: segs,
+              ),
     );
   }
 }
@@ -4196,36 +4242,45 @@ class ThemedButton extends StatelessWidget {
       adaptiveTint: true,
     );
     final fg = prominent ? cs.onPrimary : cs.onSurface;
-    return GlassButton.custom(
-      useOwnLayer: true,
-      enabled: onPressed != null,
-      onTap: onPressed ?? () {},
-      height: 44,
-      shape: LiquidRoundedSuperellipse(
-        borderRadius: ext.resolvedButtonRadius.clamp(6.0, 28.0),
-      ),
-      style: prominent ? GlassButtonStyle.prominent : GlassButtonStyle.filled,
-      tintColor: prominent ? cs.primary : null,
-      settings: settings,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 18, color: fg),
-              const SizedBox(width: 8),
-            ],
-            Flexible(
-              child: Text(
-                ext.formatLabel(label),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: fg, fontWeight: FontWeight.w600),
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.15,
+      child: GlassButton.custom(
+        useOwnLayer: true,
+        enabled: onPressed != null,
+        onTap: onPressed ?? () {},
+        height: 44,
+        shape: LiquidRoundedSuperellipse(
+          borderRadius: ext.resolvedButtonRadius.clamp(6.0, 28.0),
+        ),
+        style: prominent ? GlassButtonStyle.prominent : GlassButtonStyle.filled,
+        tintColor: prominent ? cs.primary : null,
+        settings: settings,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 18, color: fg),
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: Text(
+                  ext.formatLabel(label),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    height: 1.1,
+                  ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

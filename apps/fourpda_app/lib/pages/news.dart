@@ -310,11 +310,8 @@ class _NewsArticlePageState extends State<NewsArticlePage> {
   @override
   Widget build(BuildContext context) {
     final url = newsArticleUrl(widget.id);
-    final ext = FourpdaThemeExt.of(context);
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: ext.isGlass ? Colors.transparent : null,
-        flexibleSpace: const GlassAppBarBackdrop(),
+      appBar: ThemedAppBar(
         title: Text(
           widget.preview?.title ?? 'Новость',
           maxLines: 1,
