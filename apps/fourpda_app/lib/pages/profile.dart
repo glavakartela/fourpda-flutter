@@ -856,7 +856,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
               onPressed:
                   () => openExternal(
                     context,
-                    'https://4pda.to/forum/index.php?act=UserCP&CODE=01',
+                    'https://4pda.to/forum/index.php?showuser=${widget.memberId}&action=edit',
                   ),
             ),
           ],
@@ -934,7 +934,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                     onTap:
                         () => openExternal(
                           context,
-                          'https://4pda.to/forum/index.php?act=UserCP&CODE=24',
+                          'https://4pda.to/forum/index.php?showuser=${widget.memberId}&action=edit',
                         ),
                   ),
                 ),

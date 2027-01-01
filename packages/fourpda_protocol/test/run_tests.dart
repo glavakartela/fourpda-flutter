@@ -2436,6 +2436,65 @@ Future<void> main() async {
       'поля смены пароля распознаны как password',
     );
 
+    // Real 4PDA `showuser=<id>&action=edit` form with empty action, bio, duplicate select values, and named submit.
+    final liveEditUrl =
+        'https://4pda.to/forum/index.php?showuser=2556269&action=edit';
+    final realEditForm =
+        ProfileEditForm.parse(
+          '''
+      <form action="" method="post" name="theForm">
+        <input type="hidden" name="act" value="UserCP" />
+        <input type="hidden" name="CODE" value="21" />
+        <input type="text" name="field_1" value="Pixel 9" />
+        <select name="gender">
+          <option value="0">--</option>
+          <option value="0">Не указан</option>
+          <option value="m" selected="selected">Мужской</option>
+        </select>
+        <input type="text" name="WebSite" value="https://4pda.to" />
+        <input type="text" name="Location" value="Kyiv" />
+        <textarea name="bio">Hello</textarea>
+        <input type="submit" name="save" value="Сохранить" />
+      </form>
+    ''',
+          code: 'edit',
+          sourceUrl: liveEditUrl,
+        )!;
+    expectEq(realEditForm.actionUrl, liveEditUrl);
+    expectEq(realEditForm.sourceUrl, liveEditUrl);
+    expectEq(realEditForm.hiddenFields['save'], 'Сохранить');
+    final genderField = realEditForm.fields.firstWhere(
+      (f) => f.name == 'gender',
+    );
+    expectEq(genderField.options.length, 2, 'дубликаты <option> удалены');
+
+    // Standalone `act=auth&action=chpass` page skips #auth/#reg/#lostpass and parses #chpass.
+    final chpassForms = ProfileEditForm.parseAll(
+      '''
+      <form id="auth" method="POST" action="https://4pda.to/forum/index.php?act=auth">
+        <input type="text" name="login" /><input type="password" name="password" />
+      </form>
+      <form id="chpass" method="POST" action="https://4pda.to/forum/index.php?act=auth&amp;action=chpass">
+        <input type="password" name="old_password" />
+        <input type="password" name="new_password" />
+        <input type="password" name="new_password2" />
+      </form>
+    ''',
+      code: 'chpass',
+      sourceUrl: 'https://4pda.to/forum/index.php?act=auth&action=chpass',
+    );
+    expectEq(chpassForms.length, 1);
+    expectEq(chpassForms.first.fields.length, 3);
+
+    // Personal notepad extracted from `showuser=<id>`.
+    final noteForm =
+        ProfileEditForm.parseNoteForm(
+          '<textarea class="profile-textarea">My note</textarea>',
+          memberId: 42,
+        )!;
+    expectEq(noteForm.fields.single.value, 'My note');
+    expect(noteForm.actionUrl.contains('action=save-note'));
+
     final dev =
         WebDevDbDevice.parse('''
       <h1 class="product-name">Test Phone</h1>

@@ -738,7 +738,7 @@ class ProfileFormField {
   final bool checked;
 }
 
-/// Profile, signature, or password edit form from `act=UserCP`.
+/// Profile, signature, notepad, or password edit form from 4PDA.
 class ProfileEditForm {
   const ProfileEditForm({
     required this.code,
@@ -746,9 +746,12 @@ class ProfileEditForm {
     required this.hiddenFields,
     required this.fields,
     this.title = '',
+    this.sourceUrl = '',
+    this.isUtf8 = false,
   });
 
-  final String code, actionUrl, title;
+  final String code, actionUrl, title, sourceUrl;
+  final bool isUtf8;
   final Map<String, String> hiddenFields;
   final List<ProfileFormField> fields;
 
@@ -841,17 +844,57 @@ class ProfileEditForm {
     return '${s.substring(0, 72)}…';
   }
 
-  static ProfileEditForm? parse(String html, {required String code}) {
-    final forms = parseAll(html, code: code);
+  static ProfileEditForm? parse(
+    String html, {
+    required String code,
+    String sourceUrl = '',
+  }) {
+    final forms = parseAll(html, code: code, sourceUrl: sourceUrl);
     if (forms.isEmpty) return null;
     // Prefer the form with the most editable fields (skipping search/notes forms).
     forms.sort((a, b) => b.fields.length.compareTo(a.fields.length));
     return forms.first;
   }
 
-  /// Parses all `UserCP` POST forms on the page regardless of layout
+  /// Extracts the personal profile notepad (`<textarea class="profile-textarea">`)
+  /// from `showuser=<memberId>`, submitted via `act=profile-xhr&action=save-note`.
+  static ProfileEditForm? parseNoteForm(String html, {required int memberId}) {
+    final m = RegExp(
+      r'<textarea\b([^>]*class=["\x27][^"\x27]*profile-textarea[^"\x27]*["\x27][^>]*)>(.*?)</textarea>',
+      dotAll: true,
+      caseSensitive: false,
+    ).firstMatch(html);
+    if (m == null) return null;
+    return ProfileEditForm(
+      code: 'note',
+      actionUrl:
+          'https://4pda.to/forum/index.php?act=profile-xhr&action=save-note',
+      sourceUrl: 'https://4pda.to/forum/index.php?showuser=$memberId',
+      isUtf8: true,
+      hiddenFields: const {},
+      title: 'Личный блокнот',
+      fields: [
+        ProfileFormField(
+          name: 'note',
+          label: 'Личный блокнот',
+          value: _unescape(m.group(2)!),
+          kind: ProfileFieldKind.multiline,
+        ),
+      ],
+    );
+  }
+
+  /// Parses all profile/password POST forms on the page regardless of layout
   /// (`<table>`, `<ul>`, or `<div>`).
-  static List<ProfileEditForm> parseAll(String html, {required String code}) {
+  static List<ProfileEditForm> parseAll(
+    String html, {
+    required String code,
+    String sourceUrl = '',
+  }) {
+    final pageIsUtf8 = RegExp(
+      r'<meta[^>]+charset=["\x27]?\s*utf-?8',
+      caseSensitive: false,
+    ).hasMatch(html);
     final out = <ProfileEditForm>[];
     for (final fm in RegExp(
       r'<form\b([^>]*)>(.*?)</form>',
@@ -861,27 +904,57 @@ class ProfileEditForm {
       final fAttrs = fm.group(1)!;
       final formHtml = fm.group(2)!;
       final method = (_attr(fAttrs, 'method') ?? '').toLowerCase();
+      final formId = (_attr(fAttrs, 'id') ?? '').toLowerCase();
       final actionRaw = _attr(fAttrs, 'action') ?? '';
+      final lowAction = actionRaw.toLowerCase();
       final lowForm = '$fAttrs $formHtml'.toLowerCase();
       if (method == 'get' || lowForm.contains('act=search')) continue;
+      // Skip standalone login / registration / lost-password forms on `act=auth`.
+      if (formId == 'auth' ||
+          formId == 'reg' ||
+          formId == 'lostpass' ||
+          lowAction.contains('action=login') ||
+          lowAction.contains('action=registration') ||
+          lowAction.contains('action=lostpass')) {
+        continue;
+      }
       final looksProfileForm =
           lowForm.contains('usercp') ||
           lowForm.contains('auth_key') ||
+          lowForm.contains('action=edit') ||
+          lowForm.contains('action=chpass') ||
+          formId == 'chpass' ||
+          lowForm.contains('showuser=') ||
           lowForm.contains('location') ||
           lowForm.contains('member_title') ||
           lowForm.contains('current_pass') ||
+          lowForm.contains('old_pass') ||
+          lowForm.contains('cur_pass') ||
           lowForm.contains('new_pass') ||
           lowForm.contains('interests') ||
+          lowForm.contains('name="bio"') ||
+          lowForm.contains("name='bio'") ||
           lowForm.contains('signature') ||
+          lowForm.contains('gender') ||
+          lowForm.contains('website') ||
           lowForm.contains('bday') ||
-          lowForm.contains('field_');
+          lowForm.contains('field_') ||
+          lowForm.contains('time_offset');
       if (!looksProfileForm) continue;
 
+      final fallbackAction =
+          sourceUrl.isNotEmpty ? sourceUrl : 'https://4pda.to/forum/index.php';
       final actionUrl = _abs4pdaUrl(
-        actionRaw.isEmpty ? 'https://4pda.to/forum/index.php' : actionRaw,
+        actionRaw.isEmpty ? fallbackAction : actionRaw,
       );
+      final acceptCharset =
+          (_attr(fAttrs, 'accept-charset') ?? '').toLowerCase();
+      final formUtf8 =
+          acceptCharset.contains('utf-8') ||
+          (acceptCharset.isEmpty && pageIsUtf8);
 
       final hidden = <String, String>{};
+      var capturedSubmit = false;
       final labelsById = <String, String>{};
       for (final lm in RegExp(
         r'<label\b([^>]*)>(.*?)</label>',
@@ -904,7 +977,7 @@ class ProfileEditForm {
 
       // Walk all form controls in exact document order.
       final controlRe = RegExp(
-        r'<textarea\b([^>]*)>(.*?)</textarea>|<select\b([^>]*)>(.*?)</select>|<input\b([^>]*)>',
+        r'<textarea\b([^>]*)>(.*?)</textarea>|<select\b([^>]*)>(.*?)</select>|<input\b([^>]*)>|<button\b([^>]*)>',
         dotAll: true,
         caseSensitive: false,
       );
@@ -937,6 +1010,7 @@ class ProfileEditForm {
           final ph = _attr(attrs, 'title') ?? '';
           final lbl = _labelBefore(formHtml, cm.start, id, labelsById, ph);
           final options = <ProfileSelectOption>[];
+          final seenOptVals = <String>{};
           var selected = '';
           for (final opt in RegExp(
             r'<option\b([^>]*)>(.*?)</option>',
@@ -946,7 +1020,9 @@ class ProfileEditForm {
             final oa = opt.group(1)!;
             final v = _attr(oa, 'value') ?? _text(opt.group(2)!);
             final optLbl = _text(opt.group(2)!);
-            options.add(ProfileSelectOption(v, optLbl));
+            if (seenOptVals.add(v)) {
+              options.add(ProfileSelectOption(v, optLbl));
+            }
             if (oa.toLowerCase().contains('selected')) {
               selected = v;
             }
@@ -968,7 +1044,19 @@ class ProfileEditForm {
           continue;
         }
 
-        // 3. <input>
+        // 3. <button type="submit" name="...">
+        if (cm.group(6) != null) {
+          final attrs = cm.group(6)!;
+          final type = (_attr(attrs, 'type') ?? 'submit').toLowerCase();
+          final name = _attr(attrs, 'name') ?? '';
+          if (type == 'submit' && name.isNotEmpty && !capturedSubmit) {
+            capturedSubmit = true;
+            hidden[name] = _attr(attrs, 'value') ?? '1';
+          }
+          continue;
+        }
+
+        // 4. <input>
         final attrs = cm.group(5) ?? '';
         final type = (_attr(attrs, 'type') ?? 'text').toLowerCase();
         final name = _attr(attrs, 'name') ?? '';
@@ -978,8 +1066,14 @@ class ProfileEditForm {
           hidden[name] = val;
           continue;
         }
-        if (type == 'submit' ||
-            type == 'button' ||
+        if (type == 'submit') {
+          if (!capturedSubmit) {
+            capturedSubmit = true;
+            hidden[name] = val.isEmpty ? '1' : val;
+          }
+          continue;
+        }
+        if (type == 'button' ||
             type == 'image' ||
             type == 'reset' ||
             type == 'file') {
@@ -1003,7 +1097,9 @@ class ProfileEditForm {
           final optLabel =
               (id != null ? labelsById[id] : null) ??
               (ph.isNotEmpty ? ph : val);
-          radioGroups[name]!.add(ProfileSelectOption(val, optLabel));
+          if (!radioGroups[name]!.any((o) => o.value == val)) {
+            radioGroups[name]!.add(ProfileSelectOption(val, optLabel));
+          }
           if (attrs.toLowerCase().contains('checked')) {
             radioSelected[name] = val;
           }
@@ -1074,7 +1170,7 @@ class ProfileEditForm {
       if (fields.isEmpty) continue;
       final formTitle = _text(
         RegExp(
-              r'<(?:h2|h3|div[^>]*class="[^"]*(?:maintitle|formsubtitle)[^"]*")[^>]*>(.*?)</(?:h2|h3|div)>',
+              r'<(?:h2|h3|div[^>]*class="[^"]*(?:maintitle|formsubtitle|cell\s+right\s+title)[^"]*")[^>]*>(.*?)</(?:h2|h3|div)>',
               dotAll: true,
               caseSensitive: false,
             ).firstMatch(formHtml)?.group(1) ??
@@ -1084,6 +1180,8 @@ class ProfileEditForm {
         ProfileEditForm(
           code: hidden['CODE'] ?? code,
           actionUrl: actionUrl,
+          sourceUrl: sourceUrl.isNotEmpty ? sourceUrl : actionUrl,
+          isUtf8: formUtf8,
           hiddenFields: hidden,
           fields: fields,
           title: formTitle,
@@ -1095,7 +1193,7 @@ class ProfileEditForm {
 }
 
 /// Bundle of profile edit forms (personal info, optional separate signature,
-/// and password). Duplicate forms are deduplicated automatically.
+/// password, and extra forms such as personal notepad).
 class UserProfileForms {
   const UserProfileForms({
     this.personalInfo,
@@ -1119,24 +1217,32 @@ class UserProfileForms {
 String _friendlyProfileLabel(String name, String rowLabel) {
   final known = switch (name.toLowerCase()) {
     'post' || 'signature' || 'sig' => 'Подпись',
-    'notes' => 'Личный блокнот',
-    'member_title' || 'title' => 'Звание / статус',
+    'notes' || 'note' => 'Личный блокнот',
+    'member_title' || 'title' || 'user_title' => 'Звание / статус',
     'location' || 'city' || 'gorod' => 'Город / местоположение',
     'website' || 'site' || 'url' => 'Веб-сайт',
-    'interests' || 'about' || 'aboutme' || 'custom_about' => 'О себе',
+    'interests' || 'bio' || 'about' || 'aboutme' || 'custom_about' => 'О себе',
     'day' || 'bday_day' => 'День рождения (число)',
     'month' || 'bday_month' => 'Месяц рождения',
     'year' || 'bday_year' => 'Год рождения',
     'gender' || 'sex' => 'Пол',
     'time_offset' || 'timezone' || 'u_timezone' => 'Часовой пояс',
     'dst' || 'dst_correction' => 'Летнее время (DST)',
-    'icq_number' || 'icq' => 'ICQ',
-    'aim_name' || 'telegram' => 'Telegram / AIM',
-    'yahoo' => 'Yahoo',
+    'icq_number' || 'icqnumber' || 'icq' => 'ICQ',
+    'aim_name' || 'aolname' || 'telegram' => 'Telegram / VK / AIM',
+    'yahoo' || 'yahooname' => 'Yahoo',
     'msnname' || 'jabber' => 'Jabber / MSN',
-    'current_pass' || 'cur_pass' || 'old_pass' => 'Текущий пароль',
-    'new_pass_1' || 'new_pass' || 'pass1' => 'Новый пароль',
-    'new_pass_2' || 'pass2' => 'Подтверждение нового пароля',
+    'links' => 'Ссылки',
+    'current_pass' ||
+    'cur_pass' ||
+    'old_pass' ||
+    'old_password' ||
+    'password' => 'Текущий пароль',
+    'new_pass_1' || 'new_pass' || 'new_password' || 'pass1' => 'Новый пароль',
+    'new_pass_2' ||
+    'new_password2' ||
+    'confirm_password' ||
+    'pass2' => 'Подтверждение нового пароля',
     'in_email_1' || 'email' => 'Новый E-mail',
     'in_email_2' => 'Подтверждение E-mail',
     _ => null,
@@ -1146,13 +1252,15 @@ String _friendlyProfileLabel(String name, String rowLabel) {
   return name;
 }
 
-/// Fetches a profile edit form (`code: '01'` personal info,
-/// `'22'` signature, `'28'` password).
+/// Fetches a profile edit form by URL or legacy `UserCP` code.
 Future<ProfileEditForm> fetchUserCpForm(
   WebSession s, {
   String code = '01',
 }) async {
-  final url = 'https://4pda.to/forum/index.php?act=UserCP&CODE=$code';
+  final url =
+      code == '28'
+          ? 'https://4pda.to/forum/index.php?act=auth&action=chpass'
+          : 'https://4pda.to/forum/index.php?showuser=${s.memberId}&action=edit';
   final page = await fetchWebPage(s, url);
   if (page.status != 200) {
     throw WebSiteException(
@@ -1161,12 +1269,11 @@ Future<ProfileEditForm> fetchUserCpForm(
       isCloudflare: isCloudflareChallenge(page.html),
     );
   }
-  if (!page.loggedIn) {
-    throw const WebSiteException(
-      'Веб-сессия не авторизована на сайте. Перезайдите в аккаунт.',
-    );
-  }
-  final form = ProfileEditForm.parse(page.html, code: code);
+  final form = ProfileEditForm.parse(
+    page.html,
+    code: code,
+    sourceUrl: page.finalUrl,
+  );
   if (form == null) {
     final err = extractSiteErrorMessage(page.html);
     throw WebSiteException(
@@ -1176,24 +1283,90 @@ Future<ProfileEditForm> fetchUserCpForm(
   return form;
 }
 
-/// Fetches all profile edit forms (personal info, distinct signature if any,
-/// and password change).
+/// Fetches all profile edit forms from 4PDA (`showuser=<id>&action=edit`,
+/// `act=auth&action=chpass`, and the personal notepad on `showuser=<id>`).
 Future<UserProfileForms> fetchUserProfileForms(WebSession s) async {
-  Future<List<ProfileEditForm>> load(String code) async {
+  final profileUrl = 'https://4pda.to/forum/index.php?showuser=${s.memberId}';
+  final defaultEditUrl = '$profileUrl&action=edit';
+  final defaultChpassUrl =
+      'https://4pda.to/forum/index.php?act=auth&action=chpass';
+
+  Future<WebPage?> safeFetch(String url) async {
     try {
-      final page = await fetchWebPage(
-        s,
-        'https://4pda.to/forum/index.php?act=UserCP&CODE=$code',
-      );
-      if (page.status != 200 || !page.loggedIn) return const [];
-      return ProfileEditForm.parseAll(page.html, code: code);
+      return await fetchWebPage(s, url);
     } catch (_) {
-      return const [];
+      return null;
     }
   }
 
-  final results = await Future.wait([load('01'), load('22'), load('28')]);
+  final initial = await Future.wait([
+    safeFetch(defaultEditUrl),
+    safeFetch(defaultChpassUrl),
+    safeFetch(profileUrl),
+  ]);
+
+  final editPage = initial[0];
+  final chpassPage = initial[1];
+  final profPage = initial[2];
+
   final seenSigs = <String>{};
+  final personalForms = <ProfileEditForm>[];
+  final passForms = <ProfileEditForm>[];
+  final extraForms = <ProfileEditForm>[];
+
+  void collect(WebPage? page, String code, List<ProfileEditForm> dest) {
+    if (page == null || page.status != 200) return;
+    if (page.finalUrl.toLowerCase().contains('action=login')) return;
+    dest.addAll(
+      ProfileEditForm.parseAll(page.html, code: code, sourceUrl: page.finalUrl),
+    );
+  }
+
+  collect(editPage, 'edit', personalForms);
+  collect(chpassPage, 'chpass', passForms);
+
+  // If the live profile page links to a different edit/chpass URL, fetch it too.
+  if (profPage != null && profPage.status == 200) {
+    final editLinkM = RegExp(
+      r'''href=["']([^"']*action=edit[^"']*)["']''',
+      caseSensitive: false,
+    ).firstMatch(profPage.html);
+    if (personalForms.isEmpty && editLinkM != null) {
+      final discovered = _abs4pdaUrl(_unescape(editLinkM.group(1)!));
+      if (discovered != defaultEditUrl) {
+        collect(await safeFetch(discovered), 'edit', personalForms);
+      }
+    }
+    final chpassLinkM = RegExp(
+      r'''href=["']([^"']*action=chpass[^"']*)["']''',
+      caseSensitive: false,
+    ).firstMatch(profPage.html);
+    if (passForms.isEmpty && chpassLinkM != null) {
+      final discovered = _abs4pdaUrl(_unescape(chpassLinkM.group(1)!));
+      if (discovered != defaultChpassUrl) {
+        collect(await safeFetch(discovered), 'chpass', passForms);
+      }
+    }
+    final noteForm = ProfileEditForm.parseNoteForm(
+      profPage.html,
+      memberId: s.memberId,
+    );
+    if (noteForm != null) extraForms.add(noteForm);
+  }
+
+  // Last-resort fallback for legacy IPB UserCP installations.
+  if (personalForms.isEmpty && passForms.isEmpty) {
+    collect(
+      await safeFetch('https://4pda.to/forum/index.php?act=UserCP&CODE=01'),
+      '01',
+      personalForms,
+    );
+    collect(
+      await safeFetch('https://4pda.to/forum/index.php?act=UserCP&CODE=28'),
+      '28',
+      passForms,
+    );
+  }
 
   ProfileEditForm? pickFirst(List<ProfileEditForm> list) {
     final sorted = [...list]
@@ -1204,29 +1377,59 @@ Future<UserProfileForms> fetchUserProfileForms(WebSession s) async {
     return null;
   }
 
-  final personal = pickFirst(results[0]);
-  final sig = pickFirst(results[1]);
-  final pass = pickFirst(results[2]);
+  // Separate any password-only form that came from the edit page.
+  for (final f in [...personalForms]) {
+    if (f.fields.every((fld) => fld.kind == ProfileFieldKind.password)) {
+      passForms.add(f);
+      personalForms.remove(f);
+    }
+  }
+
+  final personal = pickFirst(personalForms);
+  final pass = pickFirst(passForms);
   final extras = <ProfileEditForm>[
-    for (final f in [...results[0], ...results[1]])
+    for (final f in [...personalForms, ...extraForms])
       if (seenSigs.add(f.fieldSignature)) f,
   ];
 
   final bundle = UserProfileForms(
     personalInfo: personal,
-    signature: sig,
     password: pass,
     extraForms: extras,
   );
   if (bundle.isEmpty) {
-    throw const WebSiteException(
-      'Не удалось загрузить настройки профиля. Проверьте вход в аккаунт.',
+    final cf =
+        (editPage != null && isCloudflareChallenge(editPage.html)) ||
+        (profPage != null && isCloudflareChallenge(profPage.html));
+    if (cf) {
+      throw const WebSiteException(
+        'Сайт защищён проверкой Cloudflare — откройте редактирование в браузере.',
+        isCloudflare: true,
+      );
+    }
+    final err =
+        (editPage != null ? extractSiteErrorMessage(editPage.html) : null) ??
+        (chpassPage != null ? extractSiteErrorMessage(chpassPage.html) : null);
+    throw WebSiteException(
+      err ??
+          'Не удалось загрузить форму редактирования профиля. Перезайдите в аккаунт.',
     );
   }
   return bundle;
 }
 
-/// Submits profile changes (`act=UserCP`) encoded as Windows-1251.
+String? _extractInlineFormError(String html) {
+  final m = RegExp(
+    r'<(?:div|p|span|ul)\b[^>]*class=["\x27][^"\x27]*(?:errorwrap|form-error|err-msg|msg-box\s+error|alert-error)[^"\x27]*["\x27][^>]*>(.*?)</(?:div|p|span|ul)>',
+    dotAll: true,
+    caseSensitive: false,
+  ).firstMatch(html);
+  if (m == null) return null;
+  final msg = _text(m.group(1)!).replaceAll(RegExp(r'\s+'), ' ').trim();
+  return msg.isEmpty ? null : msg;
+}
+
+/// Submits profile/password/notepad changes to 4PDA with proper Referer and charset.
 Future<void> submitUserCpForm(
   WebSession s,
   ProfileEditForm form,
@@ -1237,30 +1440,38 @@ Future<void> submitUserCpForm(
   for (final e in values.entries) {
     merged[e.key] = e.value;
   }
+  final isXhr = form.actionUrl.toLowerCase().contains('profile-xhr');
+  final useUtf8 = form.isUtf8 || isXhr;
   final parts = <String>[];
   for (final e in merged.entries) {
-    parts.add(
-      '${Uri.encodeQueryComponent(e.key)}=${encodeFormCp1251(e.value)}',
-    );
+    final encodedVal =
+        useUtf8 ? Uri.encodeQueryComponent(e.value) : encodeFormCp1251(e.value);
+    parts.add('${Uri.encodeQueryComponent(e.key)}=$encodedVal');
   }
   final payload = parts.join('&');
   final uri = _normalizeUri(form.actionUrl);
   if (!isFourpdaHost(uri.host)) {
     throw ArgumentError('запрещённый адрес: $uri');
   }
+  final referer =
+      form.sourceUrl.isNotEmpty
+          ? form.sourceUrl
+          : 'https://4pda.to/forum/index.php?showuser=${s.memberId}&action=edit';
   final client = HttpClient()..connectionTimeout = timeout;
   try {
     final req = await client.postUrl(uri).timeout(timeout);
     req.followRedirects = false;
     req.headers.set(
       HttpHeaders.contentTypeHeader,
-      'application/x-www-form-urlencoded',
+      useUtf8
+          ? 'application/x-www-form-urlencoded; charset=utf-8'
+          : 'application/x-www-form-urlencoded',
     );
     req.headers.set(HttpHeaders.acceptLanguageHeader, 'ru,en;q=0.5');
-    req.headers.set(
-      HttpHeaders.refererHeader,
-      'https://4pda.to/forum/index.php?act=UserCP&CODE=${form.code}',
-    );
+    req.headers.set(HttpHeaders.refererHeader, referer);
+    if (isXhr) {
+      req.headers.set('X-Requested-With', 'XMLHttpRequest');
+    }
     req.headers.set(
       HttpHeaders.cookieHeader,
       'member_id=${s.memberId}; pass_hash=${s.passHash.trim()}',
@@ -1271,12 +1482,28 @@ Future<void> submitUserCpForm(
     await for (final chunk in res.timeout(timeout)) {
       raw.addAll(chunk);
     }
-    if (res.statusCode >= 300 && res.statusCode < 400) return;
+    if (res.statusCode >= 300 && res.statusCode < 400) {
+      final loc =
+          (res.headers.value(HttpHeaders.locationHeader) ?? '').toLowerCase();
+      if (loc.contains('action=login')) {
+        throw const WebSiteException(
+          'Сессия не авторизована на сайте. Перезайдите в аккаунт.',
+        );
+      }
+      return;
+    }
     final html = decodeWebBody(
       raw,
       res.headers.value(HttpHeaders.contentTypeHeader),
     );
-    final err = extractSiteErrorMessage(html);
+    if (isXhr) {
+      if (res.statusCode == 200 && html.trim() != '0') return;
+      throw WebSiteException(
+        'Не удалось сохранить заметку (HTTP ${res.statusCode})',
+        statusCode: res.statusCode,
+      );
+    }
+    final err = extractSiteErrorMessage(html) ?? _extractInlineFormError(html);
     if (err != null) {
       throw WebSiteException(
         err,
